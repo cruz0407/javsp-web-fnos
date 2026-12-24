@@ -172,6 +172,36 @@ func (r *fakeRepo) UpdateFanartCount(ctx context.Context, filmID string, count i
 	return nil
 }
 
+func (r *fakeRepo) ArtworkVersion(ctx context.Context, filmID string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var artworkVersions, updatedAts, finishedAts []string
+	collect := func(item map[string]any) {
+		if item == nil {
+			return
+		}
+		artworkVersions = append(artworkVersions, stringOf(item["artwork_version"]))
+		updatedAts = append(updatedAts, stringOf(item["updated_at"]))
+		finishedAts = append(finishedAts, stringOf(item["finished_at"]))
+	}
+	collect(r.records[filmID])
+	collect(r.catalog[filmID])
+	collect(r.items[filmID])
+	return tasks.PickArtworkVersion(artworkVersions, updatedAts, finishedAts)
+}
+
+func (r *fakeRepo) TouchArtworkVersion(ctx context.Context, filmID string) error {
+	stamp := tasks.NowISO()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, item := range []map[string]any{r.records[filmID], r.catalog[filmID], r.items[filmID]} {
+		if item != nil {
+			item["artwork_version"] = stamp
+		}
+	}
+	return nil
+}
+
 func (r *fakeRepo) DeleteCatalogEntries(ctx context.Context, ids []string) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

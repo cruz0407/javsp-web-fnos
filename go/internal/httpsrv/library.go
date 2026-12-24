@@ -906,9 +906,18 @@ func localCollection(local []*OrderedMap, mappings []PathMapping) ([]*OrderedMap
 	for _, root := range groupOrder {
 		members := groups[root]
 		representative := ordered[members[0]]
+		// The canonical artwork version comes from the owning film record
+		// (the representative, non-auxiliary row), never from the newest
+		// merged sibling task's updated_at: an auxiliary copy/preview task
+		// merged into the same film must not make the overview snapshot
+		// disagree with the film detail (and linked task detail).
+		artworkVersion, hasArtworkVersion := representative.Get("_artwork_version")
 		mergeTimes(representative, representative)
 		for _, memberIndex := range members[1:] {
 			mergeFilm(representative, ordered[memberIndex])
+		}
+		if hasArtworkVersion {
+			representative.Set("artwork_version", toStringValue(artworkVersion))
 		}
 		taskIDs := append([]any{}, representative.List("task_ids")...)
 		for _, memberIndex := range members {
@@ -1641,6 +1650,7 @@ func (l *LibraryService) buildCollection(libraries []Library, mappings []PathMap
 		item.Delete("_video_paths")
 		item.Delete("_original_paths")
 		item.Delete("_file_keys")
+		item.Delete("_artwork_version")
 		item.SetDefault("added_at", "")
 		item.SetDefault("updated_at", "")
 	}
@@ -2092,7 +2102,10 @@ func (l *LibraryService) groupKeyIndex(entry *collectionEntry, by string, librar
 }
 
 func coverRef(item *OrderedMap) *OrderedMap {
-	value := mustGet(item, "updated_at")
+	value := mustGet(item, "artwork_version")
+	if !Truthy(value) {
+		value = mustGet(item, "updated_at")
+	}
 	if !Truthy(value) {
 		value = mustGet(item, "finished_at")
 	}

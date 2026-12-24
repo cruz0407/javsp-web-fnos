@@ -8,7 +8,7 @@ import { filmLibraryReturn, filmVersionState } from '../../film-summary';
 import { actressRoutes, seriesPrefix, seriesRoute } from '../../library-url';
 import { client, useApi } from '../../query';
 import type { ImageSearchVersion, Task } from '../../types';
-import { Artwork, Button, Facts, SyncPanel, artwork, filmRoute, list, metadata, stateLabel, title } from '../../ui';
+import { Artwork, Button, Facts, SyncPanel, artwork, backdrop, filmRoute, list, metadata, stateLabel, title } from '../../ui';
 import { FilmStills } from './FilmStills';
 import { PosterRefresh } from '../fnos/PosterRefresh';
 import { isFc2Film } from './stills';
@@ -32,13 +32,10 @@ function elapsed(value?: string | number) {
 
 // The hero and the blurred base share this srcset, so the browser fetches one
 // viewport-appropriate fanart derivative instead of the full source twice.
-const backdropSources = (task: Task) => {
-  const source = (width: number) => {
-    const params = new URLSearchParams({ v: task.updated_at || task.finished_at || '', width: String(width) });
-    return `${taskUrl(task.id)}/backdrop?${params}`;
-  };
-  return { src: source(1280), srcSet: `${source(768)} 768w, ${source(1280)} 1280w` };
-};
+const backdropSources = (task: Task) => ({
+  src: backdrop(task, 1280),
+  srcSet: `${backdrop(task, 768)} 768w, ${backdrop(task, 1280)} 1280w`,
+});
 
 function FilmBackdrop({ task, alt = '' }: { task: Task; alt?: string }) {
   const [failed, setFailed] = useState(false);

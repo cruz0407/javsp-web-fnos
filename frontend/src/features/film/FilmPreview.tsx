@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { RefreshCw, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import { errorMessage, post, taskUrl } from '../../api';
-import { artworkId } from '../../artwork';
+import { artworkId, artworkVersion, previewArtwork } from '../../artwork';
 import { client, useApi } from '../../query';
 import type { Task } from '../../types';
 import { Button } from '../../ui';
@@ -94,7 +94,10 @@ export function FilmPreview({ task, refresh, compact = false }: {
     if (previewPhase(status.data?.status) !== 'running') setTracking(false);
   }, [tracking, generate.isPending, status.data, status.dataUpdatedAt, generate.submittedAt]);
 
-  // Switching films must not keep the previous film's geometry, bitmap or job.
+  const baseVersion = artworkVersion(task);
+  // Switching films (or resolving a linked film id) must not keep the previous
+  // film's geometry, bitmap or job. A same-artwork response update keeps the
+  // component state and URL unchanged.
   useEffect(() => {
     lastPhase.current = undefined;
     lastStatus.current = undefined;
@@ -105,7 +108,7 @@ export function FilmPreview({ task, refresh, compact = false }: {
     setImageLoading(true);
     setVersion(0);
     setTracking(false);
-  }, [task.id]);
+  }, [task.id, previewId, baseVersion]);
 
   // Leaving the film cancels an in-flight preview bitmap fetch (the original
   // preview.jpg is a full-size image); keep the last node because onError may
@@ -305,7 +308,7 @@ export function FilmPreview({ task, refresh, compact = false }: {
   }
 
   const done = Math.min(previewFrameValue(current.frames_done), total);
-  const imageUrl = `${taskUrl(previewId)}/preview?v=${encodeURIComponent(task.updated_at || task.finished_at || '')}-${version}`;
+  const imageUrl = previewArtwork(task, version);
   const generateError = generate.isError ? errorMessage(generate.error) : '';
   const imageSize = fit > 0 ? { width: fit * box.width, height: fit * box.height } : undefined;
   return <section className={`film-preview${compact ? ' is-compact' : ''}`} aria-labelledby={headingId}
@@ -351,7 +354,7 @@ export function FilmPreview({ task, refresh, compact = false }: {
         onPointerUp={endPointer} onPointerCancel={endPointer} onDoubleClick={toggleZoom}>
         {imageLoading && <span className="film-preview-loading" role="status">正在加载预览…</span>}
         <img ref={node => { imageRef.current = node; if (node) lastImage.current = node; }}
-          key={`${task.id}-${version}`} src={imageUrl} draggable={false}
+          key={`${previewId}-${baseVersion}-${version}`} src={imageUrl} draggable={false}
           loading="eager" decoding="async" fetchPriority="auto"
           alt={`${task.name || task.title || '影片'} 40 帧预览拼图`}
           style={{

@@ -53,11 +53,27 @@ func (s *librarySources) Catalog() ([]*httpsrv.OrderedMap, error) {
 	if db == nil {
 		return nil, errors.New("tasks.db 不可用")
 	}
-	rows, err := db.QueryContext(ctx, `SELECT summary,
-		coalesce(json_extract(payload,'$.file_organizer.organized_files'), '[]'),
-		coalesce(json_extract(payload,'$.input_files'), '[]'),
-		coalesce(json_extract(payload,'$.file_organizer.original_files'), '[]')
-		FROM library_films`)
+	rows, err := db.QueryContext(ctx, `SELECT lf.summary,
+		coalesce(json_extract(lf.summary,'$.artwork_version'),''),
+		coalesce(json_extract(lf.summary,'$.updated_at'),''),
+		coalesce(json_extract(lf.summary,'$.finished_at'),''),
+		coalesce(json_extract(lf.summary,'$.status'),''),
+		coalesce(json_extract(lf.payload,'$.artwork_version'),''),
+		coalesce(json_extract(lf.payload,'$.updated_at'),''),
+		coalesce(json_extract(lf.payload,'$.finished_at'),''),
+		coalesce(json_extract(lf.payload,'$.status'),''),
+		coalesce(json_extract(t.summary,'$.artwork_version'),''),
+		coalesce(json_extract(t.summary,'$.updated_at'),''),
+		coalesce(json_extract(t.summary,'$.finished_at'),''),
+		coalesce(json_extract(t.summary,'$.status'),''),
+		coalesce(json_extract(t.payload,'$.artwork_version'),''),
+		coalesce(json_extract(t.payload,'$.updated_at'),''),
+		coalesce(json_extract(t.payload,'$.finished_at'),''),
+		coalesce(json_extract(t.payload,'$.status'),''),
+		coalesce(json_extract(lf.payload,'$.file_organizer.organized_files'), '[]'),
+		coalesce(json_extract(lf.payload,'$.input_files'), '[]'),
+		coalesce(json_extract(lf.payload,'$.file_organizer.original_files'), '[]')
+		FROM library_films lf LEFT JOIN tasks t ON t.id = lf.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -65,13 +81,28 @@ func (s *librarySources) Catalog() ([]*httpsrv.OrderedMap, error) {
 	items := make([]*httpsrv.OrderedMap, 0)
 	for rows.Next() {
 		var summaryText, organizedText, inputsText, originalsText string
-		if err := rows.Scan(&summaryText, &organizedText, &inputsText, &originalsText); err != nil {
+		var lfSummaryAV, lfSummaryUpdated, lfSummaryFinished, lfSummaryStatus string
+		var lfPayloadAV, lfPayloadUpdated, lfPayloadFinished, lfPayloadStatus string
+		var tSummaryAV, tSummaryUpdated, tSummaryFinished, tSummaryStatus string
+		var tPayloadAV, tPayloadUpdated, tPayloadFinished, tPayloadStatus string
+		if err := rows.Scan(&summaryText,
+			&lfSummaryAV, &lfSummaryUpdated, &lfSummaryFinished, &lfSummaryStatus,
+			&lfPayloadAV, &lfPayloadUpdated, &lfPayloadFinished, &lfPayloadStatus,
+			&tSummaryAV, &tSummaryUpdated, &tSummaryFinished, &tSummaryStatus,
+			&tPayloadAV, &tPayloadUpdated, &tPayloadFinished, &tPayloadStatus,
+			&organizedText, &inputsText, &originalsText); err != nil {
 			return nil, err
 		}
 		item, err := orderedObject(summaryText)
 		if err != nil {
 			return nil, err
 		}
+		item.Set("_artwork_version", tasks.PickArtworkVersionSources(
+			tasks.ArtworkVersionSource{ArtworkVersion: lfSummaryAV, UpdatedAt: lfSummaryUpdated, FinishedAt: lfSummaryFinished, Status: lfSummaryStatus},
+			tasks.ArtworkVersionSource{ArtworkVersion: lfPayloadAV, UpdatedAt: lfPayloadUpdated, FinishedAt: lfPayloadFinished, Status: lfPayloadStatus},
+			tasks.ArtworkVersionSource{ArtworkVersion: tSummaryAV, UpdatedAt: tSummaryUpdated, FinishedAt: tSummaryFinished, Status: tSummaryStatus},
+			tasks.ArtworkVersionSource{ArtworkVersion: tPayloadAV, UpdatedAt: tPayloadUpdated, FinishedAt: tPayloadFinished, Status: tPayloadStatus},
+		))
 		organized := decodeJSONList(organizedText)
 		inputs := decodeJSONList(inputsText)
 		originals := decodeJSONList(originalsText)
@@ -641,6 +672,14 @@ func (t *taskRepo) CatalogDiscoveryMany(ctx context.Context, items []map[string]
 
 func (t *taskRepo) UpdateFanartCount(ctx context.Context, filmID string, count int) error {
 	return t.app.Tasks.UpdateFanartCount(ctx, filmID, count)
+}
+
+func (t *taskRepo) ArtworkVersion(ctx context.Context, filmID string) string {
+	return t.app.Tasks.ArtworkVersion(ctx, filmID)
+}
+
+func (t *taskRepo) TouchArtworkVersion(ctx context.Context, filmID string) error {
+	return t.app.Tasks.TouchArtworkVersion(ctx, filmID)
 }
 
 func (t *taskRepo) DeleteCatalogEntries(ctx context.Context, ids []string) (int, error) {

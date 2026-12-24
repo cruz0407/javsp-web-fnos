@@ -1045,6 +1045,9 @@ func (s *Service) handleStillsGenerate(w http.ResponseWriter, r *http.Request) e
 	if s.deps.Tasks != nil {
 		_ = s.deps.Tasks.UpdateFanartCount(r.Context(), taskID, result.Total)
 	}
+	if result.Generated > 0 {
+		s.touchArtworkVersion(r.Context(), taskID, item)
+	}
 	writeJSON(w, http.StatusOK, httpsrv.NewOrderedMap().
 		Set("ok", true).
 		Set("generated", result.Generated).

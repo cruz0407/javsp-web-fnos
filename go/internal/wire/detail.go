@@ -69,6 +69,7 @@ func (q *taskQuery) TaskDetailContext(ctx context.Context, taskID string) (*http
 		return nil, false
 	}
 	q.unifyArtworkVersion(ctx, taskID, item)
+	q.assignArtworkVersion(ctx, taskID, item)
 	if ctx.Err() != nil {
 		return nil, false
 	}
@@ -95,6 +96,8 @@ func (q *taskQuery) TaskDetailContext(ctx context.Context, taskID string) (*http
 // Taking the newer of the two keeps overview and detail on one artwork version.
 // Replacement still invalidates: artwork writes go through TaskStore.Upsert,
 // which rewrites `tasks` and `library_films` together, so both move forward.
+// Newer clients read the canonical `artwork_version` field set by
+// assignArtworkVersion, which also covers linked auxiliary tasks.
 func (q *taskQuery) unifyArtworkVersion(ctx context.Context, taskID string, item *httpsrv.OrderedMap) {
 	catalog := q.catalogSummaryUpdatedAt(ctx, taskID)
 	if catalog == "" {
@@ -107,6 +110,24 @@ func (q *taskQuery) unifyArtworkVersion(ctx context.Context, taskID string, item
 		return
 	}
 	item.Set("updated_at", catalog)
+}
+
+// assignArtworkVersion attaches the same canonical artwork version every view
+// of the same film must use. A linked auxiliary task (copy/preview/repair) uses
+// the associated film record's version so its URLs match the film detail
+// instead of carrying the auxiliary task's own updated_at. Media-server items
+// keep their existing updated_at fallback because they have no local film row.
+func (q *taskQuery) assignArtworkVersion(ctx context.Context, taskID string, item *httpsrv.OrderedMap) {
+	if item == nil || strings.HasPrefix(taskID, "media-") || item.String("task_type") == "media" {
+		return
+	}
+	target := taskID
+	if tasks.IsAuxiliaryTaskType(item.String("task_type")) && item.String("linked_film_status") == "available" {
+		if linkedID := strings.TrimSpace(item.String("linked_film_id")); linkedID != "" {
+			target = linkedID
+		}
+	}
+	item.Set("artwork_version", q.store().ArtworkVersion(ctx, target))
 }
 
 // catalogSummaryUpdatedAt reads `library_films.summary.updated_at` — the stamp

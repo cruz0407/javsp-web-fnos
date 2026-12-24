@@ -176,6 +176,9 @@ func TestPreviewGenerateQueueAndServe(t *testing.T) {
 	if stringOf(state["output_digest"]) != fileDigestHex(wantTarget) {
 		t.Errorf("output_digest = %v", state["output_digest"])
 	}
+	if stored := f.repo.getRecord(f.taskID); stringOf(stored["artwork_version"]) == "" || stringOf(stored["artwork_version"]) == stringOf(stored["updated_at"]) {
+		t.Errorf("preview generation must move artwork_version forward: %v", stored["artwork_version"])
+	}
 	status := f.service.previewPublicStatus(f.taskID, item)
 	if status.String("status") != "done" || intOf(mustGet(status, "frames_done"), 0) != result.FramesDone || intOf(mustGet(status, "columns"), 0) != 4 {
 		t.Errorf("publicStatus = %v", status)

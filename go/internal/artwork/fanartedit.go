@@ -533,7 +533,7 @@ func (s *Service) fanartEditInfo(ctx context.Context, context *editContext, edit
 			blocked = writableReason
 		}
 	}
-	updatedAt := stringOf(task["updated_at"])
+	updatedAt := s.canonicalArtworkVersion(ctx, context.FilmID, task)
 	suggested := fanartDefaultRatio
 	if ratio >= fanartMinRatio && ratio <= fanartMaxRatio {
 		bestDiff := math.Inf(1)
@@ -986,6 +986,7 @@ func (s *Service) applyFanartRecords(ctx context.Context, filmID, fanart string,
 	hasSource := len(source) > 0
 	mutate := func(item map[string]any) {
 		item["updated_at"] = timestamp
+		item["artwork_version"] = timestamp
 		output := deepCopyMap(mapValue(item, "image_output"))
 		if output == nil {
 			output = map[string]any{}
@@ -1154,6 +1155,7 @@ func (s *Service) fanartSave(ctx context.Context, context *editContext, rotation
 	context.Fanart = output
 	context.Task = deepCopyMap(context.Task)
 	context.Task["updated_at"] = updatedAt
+	context.Task["artwork_version"] = updatedAt
 	s.invalidateDerivatives(output)
 	s.clearFanartSelected(context.FilmID)
 	taskID := trimmedOr(stringOf(context.Task["id"]), context.FilmID)
@@ -1241,6 +1243,7 @@ func (s *Service) fanartRestore(ctx context.Context, context *editContext) (*htt
 	context.Fanart = original
 	context.Task = deepCopyMap(context.Task)
 	context.Task["updated_at"] = updatedAt
+	context.Task["artwork_version"] = updatedAt
 	s.invalidateDerivatives(original)
 	s.clearFanartSelected(context.FilmID)
 	info := s.fanartEditInfo(ctx, context, nil, "")

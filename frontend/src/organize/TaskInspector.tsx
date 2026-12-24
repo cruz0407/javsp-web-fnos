@@ -123,7 +123,7 @@ function TaskCover({ task, images }: { task: Task; images?: ArtworkProgress }) {
   const linkedMissing = linked && task.linked_film_status === 'missing';
   const linkedPending = linked && linkedMissing && ['queued', 'running'].includes(task.status);
   const src = artworkCount(task, 'cover')
-    ? artwork(task, 'cover', 0, false, undefined, linked ? undefined : 'task') : undefined;
+    ? artwork(task, 'cover', 0, true, undefined, linked ? undefined : 'task') : undefined;
   const failed = src ? failedSrc === src : images?.cover_status === 'failed';
   const label = linked
     ? linkedPending ? '正在匹配关联影片'

@@ -79,3 +79,19 @@ func (s *Service) runPreviewTask(ctx context.Context, m *tasks.Manager, task tas
 	task["finished_at"] = tasks.NowISO()
 	return finish()
 }
+
+// touchLinkedArtwork moves the owning film's artwork revision forward after a
+// handler writes artwork files (repair/preview) so every view of the film
+// invalidates its artwork URLs together.
+func (s *Service) touchLinkedArtwork(ctx context.Context, task tasks.Task) {
+	if s.store == nil || task == nil {
+		return
+	}
+	target := task.ID()
+	if tasks.IsAuxiliaryTaskType(task.String("task_type")) {
+		if linked, _ := s.store.ResolveLinkedFilm(ctx, map[string]any(task)); linked != nil && linked.ID != "" {
+			target = linked.ID
+		}
+	}
+	_ = s.store.TouchArtworkVersion(ctx, target)
+}
