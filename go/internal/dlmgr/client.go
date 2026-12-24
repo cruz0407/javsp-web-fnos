@@ -16,6 +16,45 @@ import (
 
 const maxServiceResponseBytes = 8 << 20
 
+// integrationDisabledMessage is the single actionable hint for Guangyapan's
+// explicit "integration API disabled" response (HTTP 404 + code=disabled). It
+// stays distinct from an ordinary 404 (wrong address / older service without
+// the integration routes), which keeps the "未找到联动接口" meaning.
+const integrationDisabledMessage = "光鸭设置页「联动授权」未启用，请在光鸭设置页打开“启用联动接口”开关后重试"
+
+// isIntegrationDisabled identifies Guangyapan's explicit disabled-integration
+// 404. Only that exact response (code=disabled or the known disabled text) is
+// classified as disabled; any other 404 remains an ordinary missing route.
+func isIntegrationDisabled(status int, code, message string) bool {
+	if status != http.StatusNotFound {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(code), "disabled") {
+		return true
+	}
+	hint := strings.ToLower(strings.TrimSpace(message))
+	return strings.Contains(hint, "联动接口未启用") ||
+		strings.Contains(hint, "联动授权未启用") ||
+		strings.Contains(hint, "integration disabled")
+}
+
+// probeDisabled inspects the raw probe response map (never containing any
+// credential) for the same disabled signature.
+func probeDisabled(status int, health map[string]any) bool {
+	if status != http.StatusNotFound || health == nil {
+		return false
+	}
+	code, _ := health["code"].(string)
+	message := ""
+	for _, key := range []string{"error", "message", "detail"} {
+		if text, ok := health[key].(string); ok && strings.TrimSpace(text) != "" {
+			message = text
+			break
+		}
+	}
+	return isIntegrationDisabled(status, code, message)
+}
+
 // ServiceError is a classified error from the Guangyapan integration API.
 type ServiceError struct {
 	Status  int

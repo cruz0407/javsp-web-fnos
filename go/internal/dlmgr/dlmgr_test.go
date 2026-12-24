@@ -58,6 +58,10 @@ type fakeService struct {
 	cancelCalls        []string
 	revokeCalls        []string
 	revokeFail         bool
+	revokeAbort        bool
+	revokeAttempts     int
+	lastRevokeToken    string
+	disableIntegration bool
 	failGet            bool
 	seq                int
 	lastCreate         map[string]any
@@ -92,8 +96,13 @@ func (f *fakeService) authorize(r *http.Request) bool {
 func (f *fakeService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.lastAuthHeader = strings.TrimSpace(r.Header.Get("X-Integration-Token"))
+	disabled := f.disableIntegration
 	f.mu.Unlock()
 	path := r.URL.Path
+	if disabled && strings.HasPrefix(path, "/api/integration/") {
+		f.writeJSON(w, http.StatusNotFound, map[string]any{"code": "disabled", "error": "联动接口未启用"})
+		return
+	}
 
 	// ---- pairing endpoints (public, poll token protected) ----
 	if r.Method == http.MethodPost && path == "/api/integration/pair/requests" {
@@ -186,6 +195,15 @@ func (f *fakeService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if r.Method == http.MethodPost && path == "/api/integration/clients/self/revoke" {
+		f.mu.Lock()
+		f.revokeAttempts++
+		f.lastRevokeToken = strings.TrimSpace(r.Header.Get("X-Integration-Token"))
+		abort := f.revokeAbort
+		f.mu.Unlock()
+		if abort {
+			// Simulate a dropped connection without a response.
+			panic(http.ErrAbortHandler)
+		}
 		if !f.authorize(r) {
 			f.writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "未授权", "code": "unauthorized"})
 			return
@@ -402,6 +420,24 @@ func (f *fakeService) setRevokeFail(fail bool) {
 	f.mu.Lock()
 	f.revokeFail = fail
 	f.mu.Unlock()
+}
+
+func (f *fakeService) setRevokeAbort(abort bool) {
+	f.mu.Lock()
+	f.revokeAbort = abort
+	f.mu.Unlock()
+}
+
+func (f *fakeService) setIntegrationDisabled(disabled bool) {
+	f.mu.Lock()
+	f.disableIntegration = disabled
+	f.mu.Unlock()
+}
+
+func (f *fakeService) revokeState() (calls []string, attempts int, token string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string{}, f.revokeCalls...), f.revokeAttempts, f.lastRevokeToken
 }
 
 func (f *fakeService) revokeCallList() []string {
@@ -981,7 +1017,8 @@ func TestPairApprovedUnmappedDirRejectedWithoutSavingCredential(t *testing.T) {
 		t.Fatalf("StartPair: %v", httpErr.Detail)
 	}
 	// Administrator approves an unrelated host directory not reachable via the
-	// existing scrape root/path map -> JavSP must refuse and store nothing.
+	// existing scrape root/path map -> JavSP must refuse, revoke the remote
+	// client with the one-time credential and store nothing.
 	env.service.approvePending("/vol1/other/unmapped")
 	refused, httpErr := svc.PollPair(ctx)
 	if httpErr != nil {
@@ -990,12 +1027,183 @@ func TestPairApprovedUnmappedDirRejectedWithoutSavingCredential(t *testing.T) {
 	if refused.Status != "rejected" || refused.Connected || !strings.Contains(refused.Message, "不在现有刮削路径映射内") {
 		t.Fatalf("expected unmapped approved dir rejection snapshot, got %+v", refused)
 	}
+	if !strings.Contains(refused.Message, "已撤销光鸭侧授权") {
+		t.Fatalf("rejection message should report remote revoke, got %q", refused.Message)
+	}
+	if refused.RemoteRevoked == nil || !*refused.RemoteRevoked {
+		t.Fatalf("expected remote_revoked=true, got %+v", refused.RemoteRevoked)
+	}
+	calls, attempts, token := env.service.revokeState()
+	if attempts != 1 || len(calls) != 1 || calls[0] != testClientID {
+		t.Fatalf("expected one self-revoke call for %s, attempts=%d calls=%v", testClientID, attempts, calls)
+	}
+	if token != testCredential {
+		t.Fatalf("self-revoke must use the one-time pair credential, got %q", token)
+	}
 	if svc.Settings().Connected {
 		t.Fatal("unmapped approval must not connect")
 	}
 	raw, _ := os.ReadFile(filepath.Join(env.dataDir, configFileName))
-	if strings.Contains(string(raw), testCredential) {
-		t.Fatal("unmapped approval wrote credential")
+	if strings.Contains(string(raw), testCredential) || strings.Contains(string(raw), testClientID) {
+		t.Fatal("unmapped approval wrote client identity or credential")
+	}
+	public, _ := json.Marshal(refused)
+	if strings.Contains(string(public), testCredential) {
+		t.Fatal("rejected snapshot leaked the one-time credential")
+	}
+	// The pending request is consumed exactly once; the next poll returns the
+	// same rejection without contacting Guangyapan again.
+	again, httpErr := svc.PollPair(ctx)
+	if httpErr != nil || again.Status != "rejected" || !strings.Contains(again.Message, "已撤销光鸭侧授权") {
+		t.Fatalf("expected persisted rejection snapshot, got %+v err=%+v", again, httpErr)
+	}
+	if _, attemptsAfter, _ := env.service.revokeState(); attemptsAfter != 1 {
+		t.Fatalf("poll must not retry revoke outside the request, attempts=%d", attemptsAfter)
+	}
+}
+
+func TestPairApprovedUnmappedDirRevokeFailureStillRejectsLocally(t *testing.T) {
+	cases := []struct {
+		name  string
+		setup func(*fakeService)
+	}{
+		{name: "server error", setup: func(f *fakeService) { f.setRevokeFail(true) }},
+		{name: "network error", setup: func(f *fakeService) { f.setRevokeAbort(true) }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newFakeEnv(t)
+			svc := env.newService()
+			ctx := context.Background()
+			if _, httpErr := svc.StartPair(ctx, env.server.URL); httpErr != nil {
+				t.Fatalf("StartPair: %v", httpErr.Detail)
+			}
+			env.service.approvePending("/vol1/other/unmapped")
+			tc.setup(env.service)
+
+			refused, httpErr := svc.PollPair(ctx)
+			if httpErr != nil {
+				t.Fatalf("PollPair unmapped: %v", httpErr.Detail)
+			}
+			if refused.Status != "rejected" || refused.Connected {
+				t.Fatalf("expected local rejection, got %+v", refused)
+			}
+			if !strings.Contains(refused.Message, "不在现有刮削路径映射内") ||
+				!strings.Contains(refused.Message, "光鸭设置页") || !strings.Contains(refused.Message, "撤销") {
+				t.Fatalf("expected admin cleanup hint on revoke failure, got %q", refused.Message)
+			}
+			if refused.RemoteRevoked == nil || *refused.RemoteRevoked {
+				t.Fatalf("expected remote_revoked=false, got %+v", refused.RemoteRevoked)
+			}
+			if svc.Settings().Connected {
+				t.Fatal("revoke failure must not connect locally")
+			}
+			if raw, _ := os.ReadFile(filepath.Join(env.dataDir, configFileName)); strings.Contains(string(raw), testCredential) {
+				t.Fatal("revoke failure wrote credential to disk")
+			}
+			public, _ := json.Marshal(refused)
+			if strings.Contains(string(public), testCredential) || strings.Contains(string(public), "未授权") {
+				t.Fatalf("rejection leaked credential details: %s", public)
+			}
+			if _, attempts, _ := env.service.revokeState(); attempts != 1 {
+				t.Fatalf("expected exactly one self-revoke attempt, got %d", attempts)
+			}
+		})
+	}
+}
+
+func TestDisabledIntegrationHintDistinctFromOrdinaryNotFound(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. Unconnected probe: disabled 404 gives the actionable Guangyapan switch hint.
+	env := newFakeEnv(t)
+	svc := env.newService()
+	if _, httpErr := svc.UpdateSettings(SettingsUpdate{ServiceURL: strPtr(env.server.URL)}); httpErr != nil {
+		t.Fatalf("set service url: %v", httpErr.Detail)
+	}
+	env.service.setIntegrationDisabled(true)
+	_, httpErr := svc.TestConnection(ctx)
+	if httpErr == nil || httpErr.Status != http.StatusBadRequest ||
+		!strings.Contains(httpErr.Detail, "未启用") || !strings.Contains(httpErr.Detail, "启用联动接口") {
+		t.Fatalf("disabled probe should hint the integration switch, got %+v", httpErr)
+	}
+
+	// 2. Ordinary 404 (wrong address / older service without the route) keeps
+	// the existing missing-integration meaning.
+	ordinary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"code":"not_found","error":"接口不存在"}`))
+	}))
+	defer ordinary.Close()
+	svcOrdinary := New(Deps{DataDir: t.TempDir()})
+	if _, httpErr := svcOrdinary.UpdateSettings(SettingsUpdate{ServiceURL: strPtr(ordinary.URL)}); httpErr != nil {
+		t.Fatalf("set ordinary url: %v", httpErr.Detail)
+	}
+	if _, httpErr := svcOrdinary.TestConnection(ctx); httpErr == nil || httpErr.Status != http.StatusBadRequest ||
+		!strings.Contains(httpErr.Detail, "未找到联动接口") || strings.Contains(httpErr.Detail, "启用联动接口") {
+		t.Fatalf("ordinary 404 must keep missing-route hint, got %+v", httpErr)
+	}
+
+	// 3. StartPair against a disabled integration gives the same clear hint and
+	// never stores a pending request or service URL.
+	envPair := newFakeEnv(t)
+	svcPair := envPair.newService()
+	envPair.service.setIntegrationDisabled(true)
+	_, httpErr = svcPair.StartPair(ctx, envPair.server.URL)
+	if httpErr == nil || httpErr.Status != http.StatusBadRequest || !strings.Contains(httpErr.Detail, "启用联动接口") {
+		t.Fatalf("disabled pair start should hint the integration switch, got %+v", httpErr)
+	}
+	if svcPair.Settings().Connected {
+		t.Fatal("disabled pair start must not connect")
+	}
+	if snap, _ := svcPair.PollPair(ctx); snap.Status == "pending" {
+		t.Fatalf("disabled pair start must not leave a pending request: %+v", snap)
+	}
+
+	// 4. Poll returning disabled (switch turned off mid-pairing) surfaces the
+	// hint, clears pending and does not retry the same token.
+	envPoll := newFakeEnv(t)
+	svcPoll := envPoll.newService()
+	if _, httpErr := svcPoll.StartPair(ctx, envPoll.server.URL); httpErr != nil {
+		t.Fatalf("StartPair: %v", httpErr.Detail)
+	}
+	envPoll.service.setIntegrationDisabled(true)
+	snap, httpErr := svcPoll.PollPair(ctx)
+	if httpErr != nil || snap.Status != "rejected" || snap.Connected || !strings.Contains(snap.Message, "启用联动接口") {
+		t.Fatalf("disabled poll should reject with switch hint, got %+v err=%+v", snap, httpErr)
+	}
+	again, httpErr := svcPoll.PollPair(ctx)
+	if httpErr != nil || again.Status != snap.Status || again.Message != snap.Message {
+		t.Fatalf("pending should be cleared after disabled poll, got %+v err=%+v", again, httpErr)
+	}
+
+	// 5. Connected health returning disabled maps to the same hint.
+	envConn := newTestEnv(t, false, 0)
+	svcConn := envConn.newService()
+	envConn.service.setIntegrationDisabled(true)
+	_, httpErr = svcConn.TestConnection(ctx)
+	if httpErr == nil || httpErr.Status != http.StatusBadRequest ||
+		!strings.Contains(httpErr.Detail, "未启用") || !strings.Contains(httpErr.Detail, "启用联动接口") {
+		t.Fatalf("disabled connected health should hint the integration switch, got %+v", httpErr)
+	}
+
+	// 6. Error-mapping helpers keep ordinary 404 and 401/403/410 semantics.
+	if mapped := serviceErrToHTTP(&ServiceError{Status: http.StatusNotFound, Code: "not_found", Message: "接口不存在"}); mapped.Status != http.StatusBadRequest ||
+		!strings.Contains(mapped.Detail, "接口不存在") || strings.Contains(mapped.Detail, "启用联动接口") {
+		t.Fatalf("ordinary 404 on connected path must not be treated as disabled: %+v", mapped)
+	}
+	if mapped := serviceErrToHTTP(&ServiceError{Status: http.StatusNotFound, Code: "disabled", Message: "联动接口未启用"}); mapped.Status != http.StatusBadRequest ||
+		!strings.Contains(mapped.Detail, "启用联动接口") {
+		t.Fatalf("disabled connected error should map to switch hint: %+v", mapped)
+	}
+	if mapped := pairErrToHTTP(&ServiceError{Status: http.StatusForbidden, Code: "rejected", Message: "管理员拒绝"}); mapped.Status != http.StatusBadRequest ||
+		!strings.Contains(mapped.Detail, "拒绝配对请求") {
+		t.Fatalf("403 pair error mapping changed: %+v", mapped)
+	}
+	if mapped := pairErrToHTTP(&ServiceError{Status: http.StatusNotFound, Code: "not_found", Message: "接口不存在"}); mapped.Status != http.StatusBadRequest ||
+		strings.Contains(mapped.Detail, "启用联动接口") {
+		t.Fatalf("ordinary pair 404 must not be treated as disabled: %+v", mapped)
 	}
 }
 

@@ -2,6 +2,8 @@ package dlmgr
 
 import (
 	"context"
+	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -98,6 +100,9 @@ func (s *Service) decoratePublic(base PublicSettings) PublicSettings {
 
 func pairErrToHTTP(err error) *httpsrv.HTTPError {
 	svcErr := asServiceError(err)
+	if isIntegrationDisabled(svcErr.Status, svcErr.Code, svcErr.Message) {
+		return httpsrv.ErrHTTP(http.StatusBadRequest, integrationDisabledMessage)
+	}
 	switch svcErr.Status {
 	case 0:
 		return httpsrv.ErrHTTP(http.StatusBadGateway, "无法连接光鸭服务，请检查服务地址")
@@ -228,6 +233,15 @@ func (s *Service) PollPair(ctx context.Context) (PairSnapshot, *httpsrv.HTTPErro
 				Message: msg}
 			s.lastPair = snap
 			return *snap, nil
+		case isIntegrationDisabled(svcErr.Status, svcErr.Code, svcErr.Message):
+			// Guangyapan disabled the integration switch after pairing started:
+			// the poll token cannot be used while it is off, so surface the
+			// actionable hint instead of a missing-route/expired message.
+			s.pending = nil
+			snap := &PairSnapshot{Status: "rejected", ServiceURL: pending.serviceURL, LinkedDir: linkedDirCopy(pending.proposed),
+				Message: integrationDisabledMessage}
+			s.lastPair = snap
+			return *snap, nil
 		case svcErr.Status == http.StatusNotFound || svcErr.Status == http.StatusGone:
 			// 410 is returned for expired and already-consumed requests.
 			s.pending = nil
@@ -279,9 +293,17 @@ func (s *Service) PollPair(ctx context.Context) (PairSnapshot, *httpsrv.HTTPErro
 		approvedService = cleanServicePath(approvedService)
 		localDir, mapErr := resolveApprovedLocal(approvedService, pending.proposed, s.deps.Getenv)
 		if mapErr != nil {
+			// The approval already minted a one-time credential on Guangyapan.
+			// JavSP cannot use it (no local scrape path), so revoke the remote
+			// client right away with that credential and never persist it.
+			revoked := s.revokeUnmappedApproval(ctx, pending.serviceURL, clientID, credential)
 			s.pending = nil
+			msg := fmt.Sprintf("批准目录无法映射到 JavSP 现有刮削路径: %s；已撤销光鸭侧授权，请调整路径映射后重新连接光鸭", mapErr.Error())
+			if !revoked {
+				msg = fmt.Sprintf("批准目录无法映射到 JavSP 现有刮削路径: %s；本地已拒绝，但撤销光鸭侧授权失败，请管理员在光鸭设置页确认并撤销残留客户端", mapErr.Error())
+			}
 			snap := &PairSnapshot{Status: "rejected", ServiceURL: pending.serviceURL, LinkedDir: linkedDirCopy(pending.proposed),
-				Message: mapErr.Error()}
+				Message: msg, RemoteRevoked: &revoked}
 			s.lastPair = snap
 			return *snap, nil
 		}
@@ -339,6 +361,27 @@ func (s *Service) PollPair(ctx context.Context) (PairSnapshot, *httpsrv.HTTPErro
 func linkedDirCopy(dir LinkedDir) *LinkedDir {
 	copied := dir
 	return &copied
+}
+
+// revokeUnmappedApproval revokes the just-issued client on Guangyapan when an
+// approved directory cannot be mapped locally. It uses an ephemeral client so
+// the one-time credential stays in memory, never enters the config, and never
+// appears in logs. The returned flag reports whether the remote side is clean:
+// a 401/403/410 means the credential is already unusable there.
+func (s *Service) revokeUnmappedApproval(ctx context.Context, serviceURL, clientID, credential string) bool {
+	ephemeral := newServiceClient(Config{ServiceURL: serviceURL, Credential: credential}, s.deps.HTTPClient)
+	if err := ephemeral.revokeClient(ctx, clientID); err != nil {
+		svcErr := asServiceError(err)
+		switch svcErr.Status {
+		case http.StatusUnauthorized, http.StatusForbidden, http.StatusGone:
+			return true
+		}
+		// Deliberately log only the classified status: no credential, no token,
+		// no directory path.
+		log.Printf("dlmgr: self-revoke after rejected unmapped approval failed (status=%d)", svcErr.Status)
+		return false
+	}
+	return true
 }
 
 // CancelPair drops a waiting pairing request locally. Guangyapan pending

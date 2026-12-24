@@ -396,6 +396,10 @@ func (s *Service) TestConnection(ctx context.Context) (map[string]any, *httpsrv.
 	switch {
 	case status == http.StatusOK:
 		return map[string]any{"connected": false, "reachable": true, "health": health}, nil
+	case probeDisabled(status, health):
+		// Guangyapan answered, but its integration switch is off. This is a
+		// different problem from a wrong address, so give the actionable hint.
+		return nil, httpsrv.ErrHTTP(http.StatusBadRequest, integrationDisabledMessage)
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
 		return map[string]any{"connected": false, "reachable": true, "message": "光鸭服务地址可访问，尚未连接光鸭"}, nil
 	case status == http.StatusNotFound:
@@ -812,6 +816,9 @@ func (s *Service) pollWithCurrentConfig(ctx context.Context) {
 
 func serviceErrToHTTP(err error) *httpsrv.HTTPError {
 	svcErr := asServiceError(err)
+	if isIntegrationDisabled(svcErr.Status, svcErr.Code, svcErr.Message) {
+		return httpsrv.ErrHTTP(http.StatusBadRequest, integrationDisabledMessage)
+	}
 	switch svcErr.Status {
 	case 0:
 		return httpsrv.ErrHTTP(http.StatusBadGateway, svcErr.Message)
