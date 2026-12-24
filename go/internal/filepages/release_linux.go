@@ -196,6 +196,19 @@ func readCgroupDigest(procRoot, cgroupRoot string) CgroupDigest {
 				}
 			}
 		}
+		// High-water mark (memory.peak on v2, memory.max_usage_in_bytes on v1)
+		// so release events can be correlated with the memory monitor's peak.
+		for _, name := range []string{"memory.peak", "memory.max_usage_in_bytes"} {
+			if raw, err := os.ReadFile(filepath.Join(candidate, name)); err == nil {
+				if peak, err := strconv.ParseUint(strings.TrimSpace(string(raw)), 10, 64); err == nil {
+					if digest.Version == 1 && bytesSentinel(peak) {
+						continue
+					}
+					digest.Peak = &peak
+					break
+				}
+			}
+		}
 		return digest
 	}
 	return CgroupDigest{

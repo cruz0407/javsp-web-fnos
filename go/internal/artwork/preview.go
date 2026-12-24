@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"javsp-go/internal/filepages"
 	"javsp-go/internal/httpsrv"
 	"javsp-go/internal/imaging"
 	"javsp-go/internal/readtrace"
@@ -711,16 +712,35 @@ func (s *Service) generatePreview(taskID string, item map[string]any, force bool
 		logf = func(string) {}
 	}
 	opStarted := time.Now()
-	s.LogOperation("preview_start", map[string]any{"task_id": taskID, "status": "running", "columns": columns})
+	// Correlate the preview window with the cgroup high-water mark: these
+	// fields (plus the per-batch/final file_release events) let a later log
+	// review attribute a peak to the exact preview without per-second
+	// sampling. Read-only; missing cgroup simply omits them.
+	peakStart, peakStartOK := filepages.PeakBytes()
+	startFields := map[string]any{"task_id": taskID, "status": "running", "columns": columns}
+	if peakStartOK {
+		startFields["peak_before_bytes"] = peakStart
+	}
+	s.LogOperation("preview_start", startFields)
 	defer func() {
 		status := result.Status
 		if retErr != nil || status == "" {
 			status = "failed"
 		}
-		s.LogOperation("preview_end", map[string]any{
+		endFields := map[string]any{
 			"task_id": taskID, "status": status, "frames": result.FramesDone,
 			"duration_ms": operationDurationMS(opStarted),
-		})
+		}
+		if peakStartOK {
+			endFields["peak_before_bytes"] = peakStart
+		}
+		if peakEnd, ok := filepages.PeakBytes(); ok {
+			endFields["peak_after_bytes"] = peakEnd
+			if peakStartOK {
+				endFields["peak_delta_bytes"] = int64(peakEnd) - int64(peakStart)
+			}
+		}
+		s.LogOperation("preview_end", endFields)
 	}()
 	if item == nil {
 		return PreviewResult{}, &PreviewError{Message: "任务不存在或已失效"}
@@ -887,6 +907,15 @@ func (s *Service) generatePreview(taskID string, item map[string]any, force bool
 		}
 		if expired {
 			break
+		}
+		if last < total {
+			// Targeted page release of only this task's video between batches:
+			// the pages faulted in by this 8-frame FFmpeg run are dropped
+			// before the next run seeks to different offsets, so the transient
+			// file-page peak tracks one batch instead of all 40 frames. The
+			// existing root/in-use checks still apply, and other tasks are
+			// never touched.
+			s.ReleaseTaskFiles(taskID, "preview_batch_release", []string{video}, []string{filepath.Dir(video)})
 		}
 	}
 	if len(accepted) == 0 {

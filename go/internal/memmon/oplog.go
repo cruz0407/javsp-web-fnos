@@ -20,6 +20,8 @@ var opTopLevelKeys = map[string]bool{
 	"error": true, "reason": true, "duration_ms": true, "mode": true,
 	"trigger": true, "delta_bytes": true, "threshold_bytes": true,
 	"file_bytes": true, "before_file_bytes": true, "after_file_bytes": true,
+	"peak_before_bytes": true, "peak_after_bytes": true, "peak_delta_bytes": true,
+	"peak_threshold_bytes": true, "cooldown_ms": true, "merges": true,
 	"samples": true, "burst_ms": true, "end_reason": true,
 	"short_lived_count": true, "short_lived": true, "kinds": true,
 	"cgroup_before": true, "cgroup_after": true, "cgroup_delta": true,

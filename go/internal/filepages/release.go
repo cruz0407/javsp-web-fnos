@@ -55,6 +55,7 @@ type CgroupDigest struct {
 	Available    bool    `json:"available"`
 	Version      int     `json:"version,omitempty"`
 	File         *uint64 `json:"file,omitempty"`
+	Peak         *uint64 `json:"peak,omitempty"`
 	ActiveFile   *uint64 `json:"active_file,omitempty"`
 	InactiveFile *uint64 `json:"inactive_file,omitempty"`
 	Anon         *uint64 `json:"anon,omitempty"`
@@ -118,11 +119,20 @@ func (r Report) Fields() map[string]any {
 	}
 	if r.CgroupBefore != nil {
 		out["cgroup_before"] = digestMap(r.CgroupBefore)
+		if r.CgroupBefore.Peak != nil {
+			out["peak_before_bytes"] = *r.CgroupBefore.Peak
+		}
 	}
 	if r.CgroupAfter != nil {
 		out["cgroup_after"] = digestMap(r.CgroupAfter)
+		if r.CgroupAfter.Peak != nil {
+			out["peak_after_bytes"] = *r.CgroupAfter.Peak
+		}
 		if r.CgroupBefore != nil {
 			out["cgroup_delta"] = digestDelta(r.CgroupBefore, r.CgroupAfter)
+			if r.CgroupBefore.Peak != nil && r.CgroupAfter.Peak != nil {
+				out["peak_delta_bytes"] = int64(*r.CgroupAfter.Peak) - int64(*r.CgroupBefore.Peak)
+			}
 		}
 	}
 	return out
@@ -139,6 +149,7 @@ func digestMap(d *CgroupDigest) map[string]any {
 		}
 	}
 	add("file", d.File)
+	add("peak", d.Peak)
 	add("active_file", d.ActiveFile)
 	add("inactive_file", d.InactiveFile)
 	add("anon", d.Anon)
@@ -157,6 +168,7 @@ func digestDelta(before, after *CgroupDigest) map[string]any {
 		}
 	}
 	diff("file", before.File, after.File)
+	diff("peak", before.Peak, after.Peak)
 	diff("active_file", before.ActiveFile, after.ActiveFile)
 	diff("inactive_file", before.InactiveFile, after.InactiveFile)
 	diff("anon", before.Anon, after.Anon)
@@ -346,6 +358,20 @@ func Release(opts Options) Report {
 	report.DurationMS = float64(finished.Sub(started).Microseconds()) / 1000.0
 	return report
 }
+
+// PeakBytes returns the cgroup memory high-water mark (cgroup v2 memory.peak
+// or v1 memory.max_usage_in_bytes). It is read-only and never touches files,
+// caches or processes. ok=false when no readable cgroup exists on this host.
+func PeakBytes() (uint64, bool) {
+	digest := readCgroupDigest("", "")
+	if !digest.Available || digest.Peak == nil {
+		return 0, false
+	}
+	return *digest.Peak, true
+}
+
+// bytesSentinel reports the cgroup v1 "unlimited" sentinel value.
+func bytesSentinel(value uint64) bool { return value >= 1<<60 }
 
 func resolveAllowedRoots(values []string) ([]string, []string) {
 	var roots []string
