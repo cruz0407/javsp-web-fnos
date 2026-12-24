@@ -6,75 +6,130 @@ const { chromium } = require('../frontend/node_modules/playwright');
 
 const root = path.resolve(__dirname, '..');
 const webDir = path.join(root, 'javsp_web', 'web');
+const linkedDir = { local_path: '/video', service_path: '/vol1/1000/飞牛影视/11' };
 
 function nowSeconds() {
   return Math.floor(Date.now() / 1000);
 }
 
-function baseSettings() {
-  return {
+function createFixtureState() {
+  const settings = {
     enabled: false,
     service_url: '',
-    token_set: false,
-    root_map: [],
-    allowed_roots: [],
-    service_target_dir: '',
+    connected: false,
+    client_id: '',
+    client_name: '',
+    linked_dir: linkedDir,
     auto_scrape: false,
     preset_id: 'default',
     poll_interval_seconds: 10,
     stability_seconds: 15,
   };
-}
-
-function createFixtureState() {
-  const settings = baseSettings();
   const jobs = [];
   const calls = [];
+  const bodies = [];
+  const state = { pairStatus: 'disconnected', pairMessage: '', pairExpiresAt: 0 };
+
+  function currentPair() {
+    if (settings.connected) {
+      return {
+        status: 'approved', connected: true, service_url: settings.service_url,
+        linked_dir: linkedDir, client_id: settings.client_id, client_name: settings.client_name,
+      };
+    }
+    return {
+      status: state.pairStatus, connected: false,
+      expires_at: state.pairExpiresAt || undefined,
+      service_url: settings.service_url || undefined,
+      linked_dir: linkedDir, message: state.pairMessage,
+    };
+  }
+
+  function settingsView() {
+    return { ...settings, pair: currentPair() };
+  }
+
   return {
     settings,
     jobs,
     calls,
+    bodies,
+    state,
+    approvePair() {
+      settings.connected = true;
+      settings.enabled = true;
+      settings.client_id = 'javsp-browser-1';
+      settings.client_name = 'JavSP';
+      state.pairStatus = 'approved';
+      state.pairMessage = '';
+    },
+    rejectPair(message) {
+      state.pairStatus = 'rejected';
+      state.pairMessage = message || '光鸭管理员拒绝了连接请求';
+    },
+    expirePair() {
+      state.pairStatus = 'expired';
+      state.pairMessage = '配对请求已过期，请重新连接光鸭';
+    },
     handler(request, body) {
       const url = new URL(request.url, 'http://127.0.0.1');
       const pathname = url.pathname;
       calls.push(`${request.method} ${pathname}`);
+      bodies.push({ method: request.method, pathname, body });
       if (request.method === 'GET' && pathname === '/api/auth/me') {
         return [200, { username: 'preview-admin', display_name: '预览管理员', role: 'admin' }];
       }
-      if (request.method === 'GET' && pathname === '/api/image-search/settings') {
-        return [200, { enabled: false }];
-      }
-      if (request.method === 'GET' && pathname === '/api/downloads') {
-        return [200, { takeover_enabled: false, downloaders: [] }];
-      }
       if (request.method === 'GET' && pathname === '/api/download-manager/settings') {
-        return [200, settings];
+        return [200, settingsView()];
       }
       if (request.method === 'PUT' && pathname === '/api/download-manager/settings') {
-        const token = String(body.token || '');
-        settings.enabled = Boolean(body.enabled);
-        settings.service_url = String(body.service_url || '');
-        settings.token_set = settings.token_set || token.length > 0;
-        settings.root_map = Array.isArray(body.root_map) ? body.root_map : settings.root_map;
-        settings.service_target_dir = String(body.service_target_dir || '');
+        if (typeof body.service_url === 'string') settings.service_url = body.service_url.trim();
         settings.auto_scrape = Boolean(body.auto_scrape);
         settings.preset_id = String(body.preset_id || 'default');
         settings.poll_interval_seconds = Number(body.poll_interval_seconds || 10);
         settings.stability_seconds = Number(body.stability_seconds || 15);
-        return [200, settings];
+        return [200, settingsView()];
       }
-      if (request.method === 'POST' && pathname === '/api/download-manager/test') {
-        return [200, { ok: true, health: { version: '1.2.18', allowed_roots_count: 1 } }];
+      if (request.method === 'POST' && pathname === '/api/download-manager/pair') {
+        const serviceUrl = String(body.service_url || '').trim();
+        if (!/^https?:\/\/[^\s]+$/i.test(serviceUrl)) {
+          return [400, { detail: '光鸭服务地址必须是 http(s) URL' }];
+        }
+        settings.service_url = serviceUrl;
+        state.pairStatus = 'pending';
+        state.pairMessage = '等待光鸭管理员确认';
+        state.pairExpiresAt = nowSeconds() + 300;
+        return [200, currentPair()];
+      }
+      if (request.method === 'GET' && pathname === '/api/download-manager/pair/status') {
+        return [200, currentPair()];
+      }
+      if (request.method === 'DELETE' && pathname === '/api/download-manager/pair') {
+        state.pairStatus = 'disconnected';
+        state.pairMessage = '已取消等待光鸭确认';
+        state.pairExpiresAt = 0;
+        return [200, { ...currentPair(), status: 'disconnected', message: '已取消等待光鸭确认' }];
+      }
+      if (request.method === 'DELETE' && pathname === '/api/download-manager/connection') {
+        settings.connected = false;
+        settings.enabled = false;
+        settings.client_id = '';
+        settings.client_name = '';
+        state.pairStatus = 'disconnected';
+        state.pairMessage = '';
+        state.pairExpiresAt = 0;
+        return [200, { status: 'disconnected', connected: false, service_url: settings.service_url, linked_dir: linkedDir, remote_revoked: true, message: '' }];
       }
       if (request.method === 'GET' && pathname === '/api/download-manager/jobs') {
         return [200, { jobs }];
       }
       if (request.method === 'POST' && pathname === '/api/download-manager/jobs') {
+        if (!settings.connected) return [403, { detail: '请先连接光鸭' }];
         const magnet = String(body.magnet || '');
         if (!magnet.startsWith('magnet:') || !magnet.includes('urn:btih:')) {
           return [400, { detail: '仅支持磁力链接 (magnet:)' }];
         }
-        if (!settings.enabled) return [403, { detail: '下载管理已关闭' }];
+        const landing = `${linkedDir.service_path}/gy-browser-1`;
         const job = {
           id: 'gy-browser-1',
           name: String(body.name || 'ABC-123'),
@@ -82,8 +137,8 @@ function createFixtureState() {
           status: 'downloading',
           stage: '下载到本地',
           cloud_task_id: 'cloud-browser-1',
-          target_dir: settings.service_target_dir,
-          landing_dir: `${settings.service_target_dir}/gy-browser-1`,
+          target_dir: linkedDir.service_path,
+          landing_dir: landing,
           attempts: 0,
           error: '',
           poll_error: '',
@@ -107,8 +162,8 @@ function createFixtureState() {
           job.stage = '下载完成，刮削待核对';
           job.progress = { completed_files: 2, verified_files: 2, total_files: 2, percent: 100 };
           job.files = [
-            { file_id: 'f1', file_name: 'ABC-123-A.mp4', size: 10, service_path: '/vol1/downloads/guangya/magnet/gy-browser-1/ABC-123-A.mp4', local_path: '/video/Downloads/guangya/magnet/gy-browser-1/ABC-123-A.mp4', state: 'verified', verified_size: 10 },
-            { file_id: 'f2', file_name: 'ABC-123-B.mp4', size: 12, service_path: '/vol1/downloads/guangya/magnet/gy-browser-1/ABC-123-B.mp4', local_path: '/video/Downloads/guangya/magnet/gy-browser-1/ABC-123-B.mp4', state: 'verified', verified_size: 12 },
+            { file_id: 'f1', file_name: 'ABC-123-A.mp4', size: 10, service_path: `${linkedDir.service_path}/gy-browser-1/ABC-123-A.mp4`, local_path: `${linkedDir.local_path}/gy-browser-1/ABC-123-A.mp4`, state: 'verified', verified_size: 10 },
+            { file_id: 'f2', file_name: 'ABC-123-B.mp4', size: 12, service_path: `${linkedDir.service_path}/gy-browser-1/ABC-123-B.mp4`, local_path: `${linkedDir.local_path}/gy-browser-1/ABC-123-B.mp4`, state: 'verified', verified_size: 12 },
           ];
           job.scrape = {
             status: 'needs_review', task_id: 'task-abc', external_ref: job.id, reused: false, files: [],
@@ -182,41 +237,80 @@ async function startServer() {
   return { fixture, server, url: `http://127.0.0.1:${address.port}` };
 }
 
-async function main() {
-  const appJs = path.join(webDir, 'assets', 'next', 'app.js');
-  await stat(appJs).catch(() => {
-    throw new Error('missing built frontend assets: run npm --prefix frontend run build first');
-  });
+async function runViewport(browser, name, width, height) {
   const { fixture, server, url } = await startServer();
-  const browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const page = await browser.newPage({ viewport: { width, height } });
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.stack || String(error)));
-  page.setDefaultTimeout(10000);
+  page.setDefaultTimeout(12000);
   try {
     await page.goto(`${url}/#/downloads`);
     await page.getByRole('heading', { name: '下载管理', exact: true }).waitFor();
     await page.getByRole('link', { name: '磁链下载', exact: true }).click();
     await page.waitForURL('**#/downloads?tab=magnet');
     await page.getByRole('heading', { name: '光鸭联动设置', exact: true }).waitFor();
-    await page.getByText('请先启用下载管理').waitFor();
-    assert.equal(await page.getByRole('button', { name: '一键提交下载' }).count(), 0, 'paste submit hidden/disabled while disabled');
-    assert.equal(await page.getByLabel('联动令牌').inputValue(), '', 'token is never prefilled');
-    assert.equal(await page.getByLabel('联动令牌').getAttribute('type'), 'password');
 
-    await page.getByLabel('启用下载管理').check();
+    // Removed manual token and directory fields must never appear.
+    for (const label of ['联动令牌', '服务端下载根目录', 'JavSP 本地根目录', '服务端目标目录']) {
+      assert.equal(await page.getByLabel(label).count(), 0, `${name}: removed field still present: ${label}`);
+    }
+    assert.equal(await page.locator('input[type="password"]').count(), 0, `${name}: unexpected password/token field`);
+    // Submission is disabled with a clear reason before connecting.
+    await page.getByText('请先连接光鸭').first().waitFor();
+    assert.equal(await page.getByRole('button', { name: '一键提交下载' }).count(), 0, `${name}: submit visible before connect`);
+    // Read-only linked directory shows the derived scrape location pair.
+    await page.getByText('/video', { exact: true }).waitFor();
+    await page.getByText('/vol1/1000/飞牛影视/11', { exact: true }).waitFor();
+
+    // Bad address is rejected and explained.
+    await page.getByLabel('光鸭服务地址').fill('ftp://bad-address');
+    await page.getByRole('button', { name: '连接光鸭', exact: true }).click();
+    await page.getByText('光鸭服务地址必须是 http(s) URL').waitFor();
+
+    // Connect -> waiting for Guangyapan administrator confirmation with countdown.
     await page.getByLabel('光鸭服务地址').fill('http://127.0.0.1:8998');
-    await page.getByLabel('联动令牌').fill(['browser', 'token', Date.now().toString(36)].join('-'));
-    await page.getByLabel('服务端下载根目录').fill('/vol1/downloads/guangya');
-    await page.getByLabel('JavSP 本地根目录').fill('/video/Downloads/guangya');
-    await page.getByLabel('服务端目标目录').fill('/vol1/downloads/guangya/magnet');
-    await page.getByLabel('刮削预设 ID').fill('default');
+    await page.getByRole('button', { name: '连接光鸭', exact: true }).click();
+    await page.getByText(/等待光鸭管理员确认/).first().waitFor();
+    await page.getByText(/剩余 \d+:\d{2}/).first().waitFor();
+    await page.getByRole('button', { name: '取消等待', exact: true }).waitFor();
+
+    // Cancel waiting clears the pending state and allows retrying.
+    await page.getByRole('button', { name: '取消等待', exact: true }).click();
+    await page.getByText('已取消等待光鸭确认').first().waitFor();
+    await page.getByRole('button', { name: '连接光鸭', exact: true }).waitFor();
+
+    // Reject path surfaces the reason and stays disconnected.
+    await page.getByRole('button', { name: '连接光鸭', exact: true }).click();
+    await page.getByText(/等待光鸭管理员确认/).first().waitFor();
+    fixture.rejectPair('管理员拒绝连接测试');
+    await page.getByText('管理员拒绝连接测试').first().waitFor({ timeout: 8000 });
+    await page.getByRole('button', { name: '连接光鸭', exact: true }).waitFor();
+
+    // Expire path surfaces the reason and allows retrying.
+    await page.getByRole('button', { name: '连接光鸭', exact: true }).click();
+    await page.getByText(/等待光鸭管理员确认/).first().waitFor();
+    fixture.expirePair();
+    await page.getByText(/配对请求已过期/).first().waitFor({ timeout: 8000 });
+    await page.getByRole('button', { name: '连接光鸭', exact: true }).waitFor();
+
+    // Admin approves on Guangyapan -> JavSP flips to connected automatically.
+    await page.getByRole('button', { name: '连接光鸭', exact: true }).click();
+    await page.getByText(/等待光鸭管理员确认/).first().waitFor();
+    fixture.approvePair();
+    await page.getByText(/已连接光鸭/).first().waitFor({ timeout: 10000 });
+    await page.getByRole('button', { name: '断开连接', exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: '连接光鸭' }).count(), 0, `${name}: connect button still visible when connected`);
+    assert.equal(await page.getByLabel('光鸭服务地址').isDisabled(), true, `${name}: service url editable while connected`);
+
+    // Settings save keeps auto-scrape and advanced fields; no token is sent.
+    await page.getByText('高级设置').click();
+    await page.getByLabel('刮削预设 ID').waitFor();
     await page.getByLabel('下载本地完成且校验通过后自动精确刮削').check();
     await page.getByRole('button', { name: '保存设置', exact: true }).click();
-    await page.getByText('已保存下载管理配置').waitFor();
-    await page.getByRole('button', { name: '测试已保存连接', exact: true }).click();
-    await page.getByText(/连接成功：光鸭联动接口 1\.2\.18/).waitFor();
+    await page.getByText('已保存下载管理配置').first().waitFor();
+    assert.equal(fixture.settings.auto_scrape, true);
 
+    // Connected: magnet submission works and existing job/reconcile flow remains.
     await page.getByRole('heading', { name: '粘贴磁链提交', exact: true }).waitFor();
     await page.getByLabel('磁力链接').fill('magnet:?xt=urn:btih:0123456789ABCDEF0123456789ABCDEF01234567&dn=Browser');
     await page.getByLabel('显示名称（可选）').fill('浏览器测试');
@@ -231,23 +325,48 @@ async function main() {
     await page.getByRole('link', { name: '查看刮削任务', exact: true }).waitFor();
     await page.getByRole('button', { name: '核对并恢复刮削', exact: true }).click();
     await page.getByText('已提交精确刮削（任务 task-abc，复用已有任务）').waitFor();
-    assert.equal(await page.getByRole('button', { name: '核对并恢复刮削' }).count(), 0, 'recovery button hides after submitted');
-    await page.getByRole('link', { name: '查看刮削任务', exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: '核对并恢复刮削' }).count(), 0, `${name}: recovery button hides after submitted`);
 
-    const state = fixture;
-    assert.equal(state.settings.enabled, true);
-    assert.equal(state.settings.auto_scrape, true);
-    assert.ok(state.calls.includes('PUT /api/download-manager/settings'));
-    assert.ok(state.calls.includes('POST /api/download-manager/jobs'));
-    assert.ok(state.calls.includes('POST /api/download-manager/jobs/gy-browser-1/refresh'));
-    assert.ok(state.calls.includes('POST /api/download-manager/jobs/gy-browser-1/scrape'));
-    assert.equal(state.jobs.length, 1);
-    assert.equal(state.jobs[0].scrape.status, 'submitted');
-    assert.deepEqual(pageErrors, [], 'no page errors');
-    console.log('浏览器入口验证通过：下载管理→磁链下载标签页→启用/保存/测试连接→粘贴提交→刷新待核对→核对并恢复刮削');
+    // Disconnect clears the connection; jobs stay visible, submit is disabled again.
+    await page.getByRole('button', { name: '断开连接', exact: true }).click();
+    await page.getByText('已断开光鸭连接').first().waitFor();
+    await page.getByText('请先连接光鸭').first().waitFor();
+    assert.equal(await page.getByRole('button', { name: '一键提交下载' }).count(), 0, `${name}: submit visible after disconnect`);
+    await page.getByText('浏览器测试', { exact: true }).waitFor();
+    assert.equal(fixture.settings.connected, false);
+    assert.equal(fixture.calls.includes('DELETE /api/download-manager/connection'), true);
+
+    // Never send legacy token/directory fields from the browser.
+    for (const entry of fixture.bodies) {
+      const text = JSON.stringify(entry.body || {});
+      for (const forbidden of ['token', 'root_map', 'allowed_roots', 'service_target_dir', 'credential']) {
+        assert.equal(text.includes(`"${forbidden}"`), false, `${name}: browser sent removed field ${forbidden} on ${entry.method} ${entry.pathname}`);
+      }
+    }
+    assert.ok(fixture.calls.includes('POST /api/download-manager/pair'), 'pair start not called');
+    assert.ok(fixture.calls.includes('GET /api/download-manager/pair/status'), 'pair status not polled');
+    assert.ok(fixture.calls.includes('DELETE /api/download-manager/pair'), 'pair cancel not called');
+    assert.ok(fixture.calls.includes('PUT /api/download-manager/settings'), 'settings not saved');
+    assert.ok(fixture.calls.includes('POST /api/download-manager/jobs'), 'job not submitted');
+    assert.deepEqual(pageErrors, [], `${name}: page errors`);
+    console.log(`${name}: 光鸭配对等待/取消/拒绝/过期/自动已连接/断开/无令牌字段 浏览器验证通过`);
+  } finally {
+    await page.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+}
+
+async function main() {
+  const appJs = path.join(webDir, 'assets', 'next', 'app.js');
+  await stat(appJs).catch(() => {
+    throw new Error('missing built frontend assets: run npm --prefix frontend run build first');
+  });
+  const browser = await chromium.launch({ headless: true });
+  try {
+    await runViewport(browser, 'desktop', 1440, 900);
+    await runViewport(browser, 'mobile', 390, 844);
   } finally {
     await browser.close();
-    await new Promise(resolve => server.close(resolve));
   }
 }
 

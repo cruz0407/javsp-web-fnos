@@ -20,6 +20,10 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	}
 	mux.Handle("GET /api/download-manager/settings", s.admin(s.handleGetSettings))
 	mux.Handle("PUT /api/download-manager/settings", s.admin(s.handlePutSettings))
+	mux.Handle("POST /api/download-manager/pair", s.admin(s.handleStartPair))
+	mux.Handle("GET /api/download-manager/pair/status", s.admin(s.handlePairStatus))
+	mux.Handle("DELETE /api/download-manager/pair", s.admin(s.handleCancelPair))
+	mux.Handle("DELETE /api/download-manager/connection", s.admin(s.handleDisconnect))
 	mux.Handle("POST /api/download-manager/test", s.admin(s.handleTest))
 	mux.Handle("GET /api/download-manager/jobs", s.admin(s.handleListJobs))
 	mux.Handle("POST /api/download-manager/jobs", s.admin(s.handleCreateJob))
@@ -87,6 +91,44 @@ func (s *Service) handleTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpsrv.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "health": health})
+}
+
+func (s *Service) handleStartPair(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ServiceURL string `json:"service_url"`
+	}
+	if err := decodeJSONBody(r, &body); err != nil {
+		httpsrv.WriteHTTPError(w, httpsrv.ErrHTTP(http.StatusUnprocessableEntity, err.Error()))
+		return
+	}
+	snapshot, httpErr := s.StartPair(r.Context(), body.ServiceURL)
+	if httpErr != nil {
+		httpsrv.WriteHTTPError(w, httpErr)
+		return
+	}
+	httpsrv.WriteJSON(w, http.StatusOK, snapshot)
+}
+
+func (s *Service) handlePairStatus(w http.ResponseWriter, r *http.Request) {
+	snapshot, httpErr := s.PollPair(r.Context())
+	if httpErr != nil {
+		httpsrv.WriteHTTPError(w, httpErr)
+		return
+	}
+	httpsrv.WriteJSON(w, http.StatusOK, snapshot)
+}
+
+func (s *Service) handleCancelPair(w http.ResponseWriter, r *http.Request) {
+	httpsrv.WriteJSON(w, http.StatusOK, s.CancelPair())
+}
+
+func (s *Service) handleDisconnect(w http.ResponseWriter, r *http.Request) {
+	snapshot, httpErr := s.Disconnect(r.Context())
+	if httpErr != nil {
+		httpsrv.WriteHTTPError(w, httpErr)
+		return
+	}
+	httpsrv.WriteJSON(w, http.StatusOK, snapshot)
 }
 
 func (s *Service) handleListJobs(w http.ResponseWriter, r *http.Request) {

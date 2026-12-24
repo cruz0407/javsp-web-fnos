@@ -1,13 +1,15 @@
 // Package dlmgr implements JavSP's optional magnet download scheduler.
 //
-// JavSP is the only entry point: it submits magnet jobs to an external
-// Guangyapan download service (token-protected generic job API), persists only
-// jobs it created itself, polls their stage, verifies the completed file
-// manifest against its own path whitelist, and triggers a single precise scan
-// (exact input_files list) through taskscan.
+// JavSP is the only entry point: it pairs with an external Guangyapan download
+// service through an admin-approved pairing request, submits magnet jobs with
+// the issued credential, persists only jobs it created itself, polls their
+// stage, verifies the completed file manifest against its own linked-directory
+// whitelist, and triggers a single precise scan (exact input_files list)
+// through taskscan.
 //
-// The package is disabled by default and never exposes the service token to
-// the browser or to logs.
+// The package is disabled by default and never exposes the pairing credential
+// to the browser or to logs. The linked directory is derived from the existing
+// fnOS scrape root and path map instead of user-maintained directory fields.
 package dlmgr
 
 import (
@@ -48,24 +50,37 @@ const (
 
 var btihPattern = regexp.MustCompile(`(?i)urn:btih:([A-Za-z0-9]{32,40})`)
 
-// PathMapping maps a service-side download root to a local JavSP path.
+// PathMapping maps a service-side download root to a local JavSP path. It is
+// internal only: the single linked directory is derived from the existing
+// fnOS media root + host path map and approved through pairing.
 type PathMapping struct {
 	ServicePath string `json:"service_path"`
 	LocalPath   string `json:"local_path"`
 }
 
-// Config is data/download-manager.json. Token is write-only through the API.
+// LinkedDir is the single read-only download linkage directory. LocalPath is
+// where JavSP sees the files; ServicePath is the Guangyapan host path that is
+// submitted as the job target_dir.
+type LinkedDir struct {
+	LocalPath   string `json:"local_path"`
+	ServicePath string `json:"service_path"`
+}
+
+// Config is data/download-manager.json (server-only, 0600). Credential is
+// issued by pairing after the Guangyapan administrator approves the request
+// and must never be returned to the browser or written to logs.
 type Config struct {
-	Enabled             bool          `json:"enabled"`
-	ServiceURL          string        `json:"service_url"`
-	Token               string        `json:"token"`
-	RootMap             []PathMapping `json:"root_map"`
-	AllowedRoots        []string      `json:"allowed_roots"`
-	ServiceTargetDir    string        `json:"service_target_dir"`
-	AutoScrape          bool          `json:"auto_scrape"`
-	PresetID            string        `json:"preset_id"`
-	PollIntervalSeconds int           `json:"poll_interval_seconds"`
-	StabilitySeconds    int           `json:"stability_seconds"`
+	Enabled             bool   `json:"enabled"`
+	ServiceURL          string `json:"service_url"`
+	ClientID            string `json:"client_id,omitempty"`
+	ClientName          string `json:"client_name,omitempty"`
+	Credential          string `json:"credential,omitempty"`
+	LinkedLocalDir      string `json:"linked_local_dir,omitempty"`
+	LinkedServiceDir    string `json:"linked_service_dir,omitempty"`
+	AutoScrape          bool   `json:"auto_scrape"`
+	PresetID            string `json:"preset_id"`
+	PollIntervalSeconds int    `json:"poll_interval_seconds"`
+	StabilitySeconds    int    `json:"stability_seconds"`
 }
 
 func defaultConfig() Config {
@@ -76,18 +91,35 @@ func defaultConfig() Config {
 	}
 }
 
-// PublicSettings is returned by GET /api/download-manager/settings (never Token).
+// PublicSettings is returned by GET /api/download-manager/settings. It never
+// contains the pairing credential, the old manual token, or manual directory
+// fields: the linked directory is read-only and derived from existing config.
 type PublicSettings struct {
 	Enabled             bool          `json:"enabled"`
 	ServiceURL          string        `json:"service_url"`
-	TokenSet            bool          `json:"token_set"`
-	RootMap             []PathMapping `json:"root_map"`
-	AllowedRoots        []string      `json:"allowed_roots"`
-	ServiceTargetDir    string        `json:"service_target_dir"`
+	Connected           bool          `json:"connected"`
+	ClientID            string        `json:"client_id,omitempty"`
+	ClientName          string        `json:"client_name,omitempty"`
+	LinkedDir           *LinkedDir    `json:"linked_dir,omitempty"`
 	AutoScrape          bool          `json:"auto_scrape"`
 	PresetID            string        `json:"preset_id"`
 	PollIntervalSeconds int           `json:"poll_interval_seconds"`
 	StabilitySeconds    int           `json:"stability_seconds"`
+	Pair                *PairSnapshot `json:"pair,omitempty"`
+}
+
+// PairSnapshot is the browser-facing pairing/connection state. It never
+// contains request_id, poll_token or credential.
+type PairSnapshot struct {
+	Status        string     `json:"status"`
+	Connected     bool       `json:"connected"`
+	ExpiresAt     int64      `json:"expires_at,omitempty"`
+	ServiceURL    string     `json:"service_url,omitempty"`
+	LinkedDir     *LinkedDir `json:"linked_dir,omitempty"`
+	ClientID      string     `json:"client_id,omitempty"`
+	ClientName    string     `json:"client_name,omitempty"`
+	Message       string     `json:"message,omitempty"`
+	RemoteRevoked *bool      `json:"remote_revoked,omitempty"`
 }
 
 // Selection optionally restricts multi-file resources.
@@ -175,6 +207,9 @@ type Job struct {
 	Scrape         ScrapeState   `json:"scrape"`
 	CreatedAt      int64         `json:"created_at"`
 	UpdatedAt      int64         `json:"updated_at"`
+	// Legacy marks a job migrated from the removed manual-token configuration.
+	// It is kept for review and is never auto-scraped or silently dropped.
+	Legacy bool `json:"legacy,omitempty"`
 }
 
 type jobsFile struct {
@@ -224,6 +259,7 @@ type PublicJob struct {
 	Files       []PublicFile `json:"files"`
 	Scrape      PublicScrape `json:"scrape"`
 	CanScrape   bool         `json:"can_scrape"`
+	Legacy      bool         `json:"legacy,omitempty"`
 }
 
 func normalizeStatus(value string) string {
@@ -270,6 +306,7 @@ func stageLabel(status string, scrape ScrapeState) string {
 }
 
 func (s *Service) publicLocked(job *Job) PublicJob {
+	rootMap := s.cfg.linkedRootMap()
 	out := PublicJob{
 		ID:          job.ID,
 		Name:        job.Name,
@@ -297,13 +334,14 @@ func (s *Service) publicLocked(job *Job) PublicJob {
 			SubmittedAt: job.Scrape.SubmittedAt,
 		},
 		CanScrape: job.Status == statusLocalDone && job.Scrape.Status != scrapeSubmitted && job.Scrape.Status != scrapeSubmitting,
+		Legacy:    job.Legacy,
 	}
 	if out.Scrape.Status == "" {
 		out.Scrape.Status = scrapeNone
 	}
 	for _, file := range job.Files {
 		local := ""
-		if mapped, ok := mapServicePath(file.Path, s.cfg.RootMap); ok {
+		if mapped, ok := mapServicePath(file.Path, rootMap); ok {
 			local = mapped
 		}
 		out.Files = append(out.Files, PublicFile{
@@ -319,22 +357,42 @@ func (s *Service) publicLocked(job *Job) PublicJob {
 	return out
 }
 
-func (c Config) public() PublicSettings {
-	roots := c.RootMap
-	if roots == nil {
-		roots = []PathMapping{}
+// connected reports whether a pairing-approved credential is stored.
+func (c Config) connected() bool {
+	return strings.TrimSpace(c.Credential) != "" &&
+		strings.TrimSpace(c.ClientID) != "" &&
+		strings.TrimSpace(c.ServiceURL) != ""
+}
+
+// linkedDir returns the persisted read-only linkage directory, if connected.
+func (c Config) linkedDir() *LinkedDir {
+	if strings.TrimSpace(c.LinkedLocalDir) == "" || strings.TrimSpace(c.LinkedServiceDir) == "" {
+		return nil
 	}
-	allowed := c.AllowedRoots
-	if allowed == nil {
-		allowed = []string{}
+	local := strings.TrimSpace(c.LinkedLocalDir)
+	service := strings.TrimSpace(c.LinkedServiceDir)
+	return &LinkedDir{LocalPath: local, ServicePath: service}
+}
+
+// linkedRootMap is the single internal path mapping derived from the approved
+// linkage directory.
+func (c Config) linkedRootMap() []PathMapping {
+	local := cleanLocalPath(c.LinkedLocalDir)
+	service := cleanServicePath(c.LinkedServiceDir)
+	if local == "" || service == "" {
+		return nil
 	}
+	return []PathMapping{{ServicePath: service, LocalPath: local}}
+}
+
+func (c Config) publicBase() PublicSettings {
 	return PublicSettings{
 		Enabled:             c.Enabled,
 		ServiceURL:          c.ServiceURL,
-		TokenSet:            strings.TrimSpace(c.Token) != "",
-		RootMap:             roots,
-		AllowedRoots:        allowed,
-		ServiceTargetDir:    c.ServiceTargetDir,
+		Connected:           c.connected(),
+		ClientID:            strings.TrimSpace(c.ClientID),
+		ClientName:          strings.TrimSpace(c.ClientName),
+		LinkedDir:           c.linkedDir(),
 		AutoScrape:          c.AutoScrape,
 		PresetID:            c.PresetID,
 		PollIntervalSeconds: c.PollIntervalSeconds,
@@ -342,18 +400,13 @@ func (c Config) public() PublicSettings {
 	}
 }
 
-// effectiveAllowedRoots returns the explicit whitelist or the mapped locals.
+// effectiveAllowedRoots returns the linked local root only.
 func (c Config) effectiveAllowedRoots() []string {
-	if len(c.AllowedRoots) > 0 {
-		return c.AllowedRoots
+	local := cleanLocalPath(c.LinkedLocalDir)
+	if local == "" {
+		return nil
 	}
-	roots := make([]string, 0, len(c.RootMap))
-	for _, mapping := range c.RootMap {
-		if strings.TrimSpace(mapping.LocalPath) != "" {
-			roots = append(roots, mapping.LocalPath)
-		}
-	}
-	return roots
+	return []string{local}
 }
 
 func cleanServicePath(value string) string {
@@ -382,7 +435,7 @@ func cleanLocalPath(value string) string {
 }
 
 // mapServicePath maps a service-side absolute path to a local path using the
-// longest matching root_map entry.
+// longest matching root mapping entry.
 func mapServicePath(servicePath string, rootMap []PathMapping) (string, bool) {
 	cleaned := cleanServicePath(servicePath)
 	if cleaned == "" || len(rootMap) == 0 {

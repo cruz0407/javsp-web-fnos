@@ -13,15 +13,15 @@ import (
 	"javsp-go/internal/taskscan"
 )
 
-// TestCrossServiceE2E runs JavSP's download manager against a real Guangyapan
-// integration HTTP server (started by tests/e2e_dlmgr_guangyapan.py) and the
-// real taskscan/TaskStore scan creation (tasks.db), not a mock callback.
+// TestCrossServiceE2E runs JavSP's download manager against an isolated fake
+// Guangyapan pairing + integration HTTP server (started by
+// tests/e2e_dlmgr_guangyapan.py) and the real taskscan/TaskStore scan creation
+// (tasks.db), not a mock callback. No real Guangyapan/cloud/NAS is involved.
 func TestCrossServiceE2E(t *testing.T) {
 	serviceURL := strings.TrimSpace(os.Getenv("DLMGR_E2E_URL"))
 	if serviceURL == "" {
 		t.Skip("set DLMGR_E2E_URL to run the cross-service E2E")
 	}
-	token := os.Getenv("DLMGR_E2E_TOKEN")
 	localRoot := os.Getenv("DLMGR_E2E_LOCAL_ROOT")
 	serviceRoot := os.Getenv("DLMGR_E2E_SERVICE_ROOT")
 	magnet := os.Getenv("DLMGR_E2E_MAGNET")
@@ -41,18 +41,51 @@ func TestCrossServiceE2E(t *testing.T) {
 		DataDir:    dataDir,
 		LookupScan: scanner.LookupExternalScan,
 		SubmitScan: scanner.SubmitExternalScan,
+		LinkedDirResolver: func() (LinkedDir, error) {
+			return LinkedDir{LocalPath: localRoot, ServicePath: serviceRoot}, nil
+		},
+		Getenv: func(string) string { return "" },
 	})
+
+	ctx := context.Background()
+	started, httpErr := svc.StartPair(ctx, serviceURL)
+	if httpErr != nil {
+		t.Fatalf("StartPair: %v", httpErr.Detail)
+	}
+	if started.Status != "pending" || started.LinkedDir == nil || started.LinkedDir.ServicePath != cleanServicePath(serviceRoot) {
+		t.Fatalf("unexpected pair start: %+v", started)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	var connected PairSnapshot
+	for {
+		snapshot, pollErr := svc.PollPair(ctx)
+		if pollErr != nil {
+			t.Fatalf("PollPair: %v", pollErr.Detail)
+		}
+		if snapshot.Connected {
+			connected = snapshot
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timeout waiting for fake Guangyapan approval: %+v", snapshot)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if connected.ClientID == "" || connected.LinkedDir == nil || connected.LinkedDir.ServicePath != cleanServicePath(serviceRoot) {
+		t.Fatalf("unexpected connected snapshot: %+v", connected)
+	}
+	// Public settings never expose the pairing credential.
+	settingsRaw, _ := json.Marshal(svc.Settings())
+	if strings.Contains(string(settingsRaw), "E2E-CREDENTIAL") {
+		t.Fatalf("credential leaked in settings: %s", settingsRaw)
+	}
+
 	enabled := true
 	preset := "default"
 	stability := 0
 	interval := 2
-	target := serviceRoot + "/magnet"
-	_, httpErr := svc.UpdateSettings(SettingsUpdate{
+	_, httpErr = svc.UpdateSettings(SettingsUpdate{
 		Enabled:             &enabled,
-		ServiceURL:          &serviceURL,
-		Token:               &token,
-		RootMap:             &[]PathMapping{{ServicePath: serviceRoot, LocalPath: localRoot}},
-		ServiceTargetDir:    &target,
 		AutoScrape:          &enabled,
 		PresetID:            &preset,
 		StabilitySeconds:    &stability,
@@ -61,14 +94,17 @@ func TestCrossServiceE2E(t *testing.T) {
 	if httpErr != nil {
 		t.Fatalf("UpdateSettings: %v", httpErr.Detail)
 	}
-	job, deduplicated, createErr := svc.CreateJob(context.Background(), CreateRequest{Magnet: magnet})
+	job, deduplicated, createErr := svc.CreateJob(ctx, CreateRequest{Magnet: magnet})
 	if createErr != nil {
 		t.Fatalf("CreateJob: %v", createErr.Detail)
 	}
 	if deduplicated {
 		t.Fatal("first submission must not be deduplicated")
 	}
-	again, dedupAgain, againErr := svc.CreateJob(context.Background(), CreateRequest{Magnet: magnet})
+	if job.TargetDir != cleanServicePath(serviceRoot) {
+		t.Fatalf("job target_dir = %q, want approved linked dir %q", job.TargetDir, cleanServicePath(serviceRoot))
+	}
+	again, dedupAgain, againErr := svc.CreateJob(ctx, CreateRequest{Magnet: magnet})
 	if againErr != nil {
 		t.Fatalf("duplicate CreateJob: %v", againErr.Detail)
 	}
@@ -76,8 +112,7 @@ func TestCrossServiceE2E(t *testing.T) {
 		t.Fatalf("duplicate submission not deduplicated: %+v vs %+v", again, job)
 	}
 
-	ctx := context.Background()
-	deadline := time.Now().Add(25 * time.Second)
+	deadline = time.Now().Add(25 * time.Second)
 	var current PublicJob
 	for {
 		svc.PollOnce(ctx)
@@ -133,5 +168,14 @@ func TestCrossServiceE2E(t *testing.T) {
 	}
 	if current.Scrape.Reused {
 		t.Fatalf("first reconciliation should have created the task, got reused: %+v", current.Scrape)
+	}
+
+	// Disconnect revokes the client on the fake service and clears local creds.
+	disconnected, httpErr := svc.Disconnect(ctx)
+	if httpErr != nil {
+		t.Fatalf("Disconnect: %v", httpErr.Detail)
+	}
+	if disconnected.Status != "disconnected" || disconnected.Connected {
+		t.Fatalf("unexpected disconnect snapshot: %+v", disconnected)
 	}
 }

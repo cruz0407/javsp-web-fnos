@@ -49,7 +49,7 @@ func validateScrapeFiles(job *Job, cfg Config, now time.Time) (files []string, p
 		if err := checkPathSegments(servicePath); err != nil {
 			return nil, false, err
 		}
-		mapped, ok := mapServicePath(servicePath, cfg.RootMap)
+		mapped, ok := mapServicePath(servicePath, cfg.linkedRootMap())
 		if !ok {
 			return nil, false, fmt.Errorf("路径不在根目录映射内: %s", servicePath)
 		}
@@ -151,15 +151,16 @@ func (s *Service) maybeAutoScrape(ctx context.Context, id string) {
 		return
 	}
 	status := job.Scrape.Status
-	auto := s.cfg.Enabled && s.cfg.AutoScrape && s.deps.SubmitScan != nil
+	connected := s.cfg.connected()
+	auto := s.cfg.Enabled && connected && s.cfg.AutoScrape && s.deps.SubmitScan != nil
 	due := false
 	if status == scrapeSubmitting {
+		due = connected
+	}
+	if job.Status == statusLocalDone && auto && !job.Legacy && (status == scrapeNone || status == scrapeNeedsReview) {
 		due = true
 	}
-	if job.Status == statusLocalDone && auto && (status == scrapeNone || status == scrapeNeedsReview) {
-		due = true
-	}
-	if (job.Status == statusCancelled || job.Status == statusFailed) && status == scrapeNeedsReview {
+	if connected && (job.Status == statusCancelled || job.Status == statusFailed) && status == scrapeNeedsReview {
 		due = true
 	}
 	s.mu.Unlock()
@@ -258,6 +259,11 @@ func (s *Service) reconcileScrape(ctx context.Context, id string, manual bool) (
 		return PublicJob{}, httpsrv.ErrHTTP(http.StatusNotFound, "下载作业不存在")
 	}
 	cfg := s.cfg
+	if !cfg.connected() {
+		public := s.publicLocked(job)
+		s.mu.Unlock()
+		return public, httpsrv.ErrHTTP(http.StatusForbidden, "请先连接光鸭")
+	}
 	if !cfg.Enabled {
 		public := s.publicLocked(job)
 		s.mu.Unlock()

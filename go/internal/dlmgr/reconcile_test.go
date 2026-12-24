@@ -30,8 +30,8 @@ func (e *testEnv) stageLocalDone(svc *Service, fileCount int, content string, ol
 	locals := make([]string, 0, fileCount)
 	for idx := 0; idx < fileCount; idx++ {
 		name := fmt.Sprintf("STAGE-%d-F%d.mp4", e.stageSeq, idx)
-		servicePath := e.svcRoot + "/magnet/" + job.ID + "/" + name
-		local := filepath.Join(e.localRoot, "magnet", job.ID, name)
+		servicePath := e.svcRoot + "/" + job.ID + "/" + name
+		local := filepath.Join(e.localRoot, job.ID, name)
 		if err := os.MkdirAll(filepath.Dir(local), 0o755); err != nil {
 			e.t.Fatal(err)
 		}
@@ -526,31 +526,43 @@ func TestHelperReconcileProcess(t *testing.T) {
 	svc.PollOnce(context.Background())
 }
 
-// TestCreateJobRejectsUnmappedTargetDir keeps the service-side directory
-// restriction mirrored on JavSP: only target dirs under a mapped service root
-// can be sent to the download service.
-func TestCreateJobRejectsUnmappedTargetDir(t *testing.T) {
+// TestCreateJobUsesApprovedLinkedDir verifies the job target_dir always comes
+// from the pairing-approved linked directory; a client-supplied target_dir in
+// the HTTP payload is ignored and can never redirect downloads outside it.
+func TestCreateJobUsesApprovedLinkedDir(t *testing.T) {
 	env := newTestEnv(t, false, 0)
 	svc := env.newService()
-	_, _, httpErr := svc.CreateJob(context.Background(), CreateRequest{
-		Magnet:    testMagnet,
-		TargetDir: "/etc/escape",
-	})
-	if httpErr == nil || httpErr.Status != http.StatusBadRequest || !strings.Contains(httpErr.Detail, "目标目录不在映射的服务根目录内") {
-		t.Fatalf("expected unmapped target rejection, got %+v", httpErr)
+	job, _, httpErr := svc.CreateJob(context.Background(), CreateRequest{Magnet: testMagnet})
+	if httpErr != nil {
+		t.Fatalf("CreateJob: %v", httpErr.Detail)
+	}
+	if job.TargetDir != env.svcRoot {
+		t.Fatalf("target dir = %q, want approved linked dir %q", job.TargetDir, env.svcRoot)
+	}
+	env.service.mu.Lock()
+	lastTarget := env.service.lastCreate["target_dir"]
+	env.service.mu.Unlock()
+	if lastTarget != env.svcRoot {
+		t.Fatalf("service target_dir = %v, want %q", lastTarget, env.svcRoot)
+	}
+
+	// Raw HTTP body with an arbitrary target_dir is ignored.
+	mux := http.NewServeMux()
+	svc.RegisterRoutes(mux)
+	body := `{"magnet":"magnet:?xt=urn:btih:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB&dn=ESCAPE","target_dir":"/etc/escape"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/download-manager/jobs", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("HTTP create failed: %d %s", rec.Code, rec.Body.String())
+	}
+	env.service.mu.Lock()
+	secondTarget := env.service.lastCreate["target_dir"]
+	env.service.mu.Unlock()
+	if secondTarget != env.svcRoot {
+		t.Fatalf("client-supplied target_dir leaked to service: %v", secondTarget)
 	}
 	if env.totalTaskCount() != 0 {
-		t.Fatalf("rejected target created tasks: %d", env.totalTaskCount())
-	}
-	// A mapped target under the configured root is accepted.
-	job, _, ok := svc.CreateJob(context.Background(), CreateRequest{
-		Magnet:    testMagnet,
-		TargetDir: env.svcRoot + "/subdir",
-	})
-	if ok != nil {
-		t.Fatalf("mapped target rejected: %v", ok.Detail)
-	}
-	if job.TargetDir != env.svcRoot+"/subdir" {
-		t.Fatalf("unexpected target dir %q", job.TargetDir)
+		t.Fatalf("unexpected scan tasks created: %d", env.totalTaskCount())
 	}
 }
