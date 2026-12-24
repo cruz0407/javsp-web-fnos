@@ -2048,7 +2048,7 @@ func TestTaskDetailEnrichmentFields(t *testing.T) {
 	}
 	for _, want := range []string{"log_tail", "log_entries", "manual_verification", "nfo_status", "subtitle_files",
 		"preview_status", "frames_done", "frames_total", "preview_columns", "preview_error", "preview_stage",
-		"added_at", "collection"} {
+		"workflow", "added_at", "collection"} {
 		if !detail.Has(want) {
 			t.Fatalf("detail missing enrich key %q: %s", want, payload)
 		}
@@ -2076,6 +2076,16 @@ func TestTaskDetailEnrichmentFields(t *testing.T) {
 	if detail.String("preview_status") != "missing" || detail.String("frames_done") != "0" || detail.String("preview_columns") != "4" {
 		t.Fatalf("preview fields: status=%q done=%q columns=%q", detail.String("preview_status"),
 			detail.String("frames_done"), detail.String("preview_columns"))
+	}
+	workflowValue, _ := detail.Get("workflow")
+	workflow, _ := workflowValue.(*pyjson.OrderedMap)
+	if workflow == nil || workflow.String("kind") != "scrape" {
+		t.Fatalf("workflow = %v", workflowValue)
+	}
+	nodesValue, _ := workflow.Get("nodes")
+	nodes, _ := nodesValue.([]any)
+	if len(nodes) < 4 {
+		t.Fatalf("workflow nodes = %v", nodesValue)
 	}
 	// No NFO in this empty folder: "missing" with no nfo_file key.
 	if detail.String("nfo_status") != "missing" {

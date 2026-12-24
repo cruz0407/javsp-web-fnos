@@ -8,6 +8,7 @@ import { activeTask, refreshRecords, useApi, useTask } from '../query';
 import type { ArtworkProgress, BatchRetryResult, Decision, Task } from '../types';
 import { Artwork, Button, Facts, Failure, Modal, State, artwork, filmRoute, leaf, list, metadata, stateLabel, taskRoute, title } from '../ui';
 import { FilmStills } from '../features/film/FilmStills';
+import { TaskWorkflow } from './TaskWorkflow';
 import { FilmPreview } from '../features/film/FilmPreview';
 import { artworkCount } from '../features/film/stills';
 import { isAuxiliaryTask, linkedFilmAvailable } from '../features/film/linked';
@@ -481,6 +482,11 @@ function TaskDetails({ task, refresh, onClose, onSelect, modal = false }: {
         {(task.metadata_override || task.backfill) && <p className="notice">此任务有人工提供的资料。</p>}
       </div>
     </div>
+    {task.task_type !== 'scan' && <TaskWorkflow task={task}
+      onRetryImages={task.image_retry_available ? () => retry.mutate() : undefined}
+      retryImagesBusy={retry.isPending || Boolean(task.image_retry_running)}
+      onRetryTask={['failed', 'cancelled'].includes(task.status) ? () => void taskAction('retry') : undefined}
+      retryTaskBusy={busy === 'retry'} />}
     {task.task_type !== 'scan' && <FilmPreview task={task} refresh={refresh} compact />}
     {task.task_type !== 'scan' && (modal ? <>
       <div className="task-stills"><FilmStills task={task} refresh={refresh} plain retry={false} previewLimit={8} /></div>

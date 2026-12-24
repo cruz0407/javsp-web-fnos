@@ -1,3 +1,5 @@
+import type { TaskWorkflow } from './organize/workflow';
+
 export type User = { username: string; display_name?: string; role: 'admin' | 'operator' };
 export type Metadata = {
   dvdid?: string; title?: string; actress?: string[] | string; tags?: string[] | string; genre?: string[] | string;
@@ -10,7 +12,8 @@ export type Decision = {
   manual_plot?: boolean; availability?: Record<string, boolean | number>;
 };
 export type ArtworkProgress = {
-  cover_status?: string; fanart_done?: number; fanart_total?: number; fanart_status?: string;
+  cover_status?: string; cover_done?: number; failed?: boolean;
+  fanart_done?: number; fanart_total?: number; fanart_status?: string;
   fanart_failures?: number[];
   fanart_results?: Record<string, { status: string; error?: string }>;
   errors?: { kind: string; current?: number; error: string }[];
@@ -53,7 +56,7 @@ export type AttemptSummary = {
 
 export type Task = {
   id: string; status: string; task_type?: string; name?: string; title?: string; file_name?: string;
-  source?: string; created_at?: string; added_at?: string; batch_id?: string;
+  source?: string; created_at?: string; added_at?: string; started_at?: string; batch_id?: string;
   updated_at?: string; finished_at?: string; artwork_version?: string; cover_count?: number; fanart_count?: number;
   input_directory?: string; input_files?: string[]; preset_id?: string; preset_name?: string;
   library_id?: string;
@@ -65,9 +68,13 @@ export type Task = {
   copywriting_enabled?: boolean; copywriting_translate?: boolean;
   preview_status?: string; frames_done?: number; frames_total?: number;
   preview_columns?: number; preview_error?: string; preview_stage?: string;
+  preview_gap?: boolean; copy_gap?: boolean; workflow?: TaskWorkflow;
+  actor_backfill?: { status?: string; reason?: string; actress_count?: number; records_updated?: number; };
   google_cover_search_running?: boolean;
   progress?: {
     metadata?: Metadata; output?: { save_dir?: string }; images?: ArtworkProgress;
+    stages?: Record<string, { done?: number; total?: number; percent?: number }>;
+    subtitles?: { status?: string; messages?: string[] };
     image_sources?: {
       cover_urls?: string[]; preview_pics?: string[];
       preview_pic_groups?: { source?: string; urls?: string[] }[];

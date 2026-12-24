@@ -454,7 +454,7 @@ func New(opts Options) (*App, error) {
 		LibrarySources:   sources,
 		TaskSource:       &taskQuery{app: app},
 		Collection:       collectionStore,
-		DetailDecorator:  app.decorateDetailPreview,
+		DetailDecorator:  app.decorateDetail,
 		MediaRoots:       app.mediaRoots,
 		DiscoverySource:  &discoverySource{app: app},
 		ImageSearch:      app.ImageSearch,
@@ -658,6 +658,31 @@ func (a artworkMediaCatalog) CatalogTask(ctx context.Context, taskID string) map
 		return nil
 	}
 	return plainItem(item)
+}
+
+// decorateDetail appends the presentation fields the task detail renders:
+// local_preview.decorate's contract fields and the structured workflow node
+// projection. Both read only fields already loaded by the detail path, so no
+// extra request, file read or log parse is introduced.
+func (a *App) decorateDetail(item *httpsrv.OrderedMap) {
+	if item == nil {
+		return
+	}
+	a.decorateDetailPreview(item)
+	a.decorateDetailWorkflow(item)
+}
+
+// decorateDetailWorkflow attaches the structured primary-task workflow derived
+// from the task record, progress and preview fields already present on item.
+func (a *App) decorateDetailWorkflow(item *httpsrv.OrderedMap) {
+	if item == nil {
+		return
+	}
+	workflow := tasks.WorkflowFor(plainItem(item))
+	if workflow == nil {
+		return
+	}
+	item.Set("workflow", workflow)
 }
 
 // decorateDetailPreview appends local_preview.decorate's contract fields
