@@ -175,7 +175,12 @@ async function verifyFilm(browser, url) {
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
   const errors = [];
+  const apiPaths = [];
   page.on('pageerror', error => errors.push(error.message));
+  page.on('request', request => {
+    const parsed = new URL(request.url());
+    if (parsed.pathname.startsWith('/api/')) apiPaths.push(parsed.pathname);
+  });
   const images = await installRoutes(page);
   try {
     await page.goto(url);
@@ -185,10 +190,30 @@ async function verifyFilm(browser, url) {
     // for the first visible artwork images to decode, then scroll the strip.
     await page.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks/film-66');
     await page.waitForFunction(() => {
-      const hero = document.querySelectorAll('.film-detail-backdrop img, .film-artwork img');
+      const hero = document.querySelectorAll('.film-artwork img');
+      const base = document.querySelector('.film-detail-backdrop-image');
+      const background = base ? getComputedStyle(base).backgroundImage : '';
       const preview = document.querySelectorAll('.film-preview-viewport img');
-      return hero.length >= 2 && preview.length === 1 && [...hero, ...preview].every(image => image.complete && image.naturalWidth > 0);
+      return hero.length === 1 && background.includes('/backdrop?') && preview.length === 1
+        && [...hero, ...preview].every(image => image.complete && image.naturalWidth > 0);
     });
+    // One decoded backdrop: the blurred base is a CSS background using the
+    // exact URL the hero selected, so no second <img> or request exists.
+    const backdrop = await page.evaluate(() => {
+      const hero = document.querySelector('.film-artwork img');
+      const base = document.querySelector('.film-detail-backdrop-image');
+      const background = base ? getComputedStyle(base).backgroundImage : '';
+      return {
+        imgs: document.querySelectorAll('.film-detail-backdrop img').length,
+        hero: hero ? hero.currentSrc : '',
+        background: background === 'none' ? ''
+          : background.replace(/^url\(["']?/, '').replace(/["']?\)$/, ''),
+        filter: base ? getComputedStyle(base).filter : '',
+      };
+    });
+    assert.equal(backdrop.imgs, 0, 'no second decoded backdrop image element');
+    assert.equal(backdrop.background, backdrop.hero, 'blurred base reuses the hero backdrop URL');
+    assert.match(backdrop.filter, /blur\(42px\)/, 'blurred base keeps its blur filter');
     await scrollStillsToEnd(page);
     await page.waitForTimeout(350);
     const summary = summarize(images);
@@ -201,7 +226,12 @@ async function verifyFilm(browser, url) {
     assert.equal(kinds.get('fanart'), 10, 'all ten still slices load once while scrolling');
     assert.equal(kinds.get('cover'), 1, 'cover loads once');
     assert.equal(kinds.get('preview'), 1, 'preview loads once');
-    assert.ok((kinds.get('backdrop') || 0) >= 1, 'backdrop loads');
+    assert.equal(kinds.get('backdrop'), 1, 'one backdrop derivative serves both hero and blurred base');
+    // The detail payload already carries the preview state; the summary does
+    // not, so no extra /preview/status (or repeated playback) is requested.
+    assert.equal(apiPaths.filter(path => path.endsWith('/preview/status')).length, 0,
+      'detail preview fields settle the state without an extra status request');
+    assert.equal(apiPaths.filter(path => path.endsWith('/playback')).length, 1, 'playback stays one first-screen request');
     assert.deepEqual(errors, []);
     return { urls: summary.downloads.map(item => item.url).sort(), summary };
   } finally {

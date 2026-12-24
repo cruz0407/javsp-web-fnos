@@ -89,7 +89,7 @@ const style = (page, selector, property) => page.locator(selector).first()
         await page.getByRole('heading', { name: '午夜信号', exact: true }).waitFor();
         await page.locator('.film-artwork img').waitFor();
         assert.equal(await style(page, '.film-artwork img', 'filter'), 'blur(18px)', 'detail fanart hero is masked');
-        assert.match(await style(page, '.film-backdrop img', 'filter'), /blur\(40px\) brightness\(0\.3\)/, 'detail backdrop is darkened');
+        assert.match(await style(page, '.film-detail-backdrop-image', 'filter'), /blur\(40px\) brightness\(0\.3\)/, 'detail backdrop is darkened');
         await page.locator('.stills .still img').first().waitFor();
         assert.equal(await style(page, '.stills .still img', 'filter'), 'blur(18px)', 'stills are masked');
         await page.locator('.stills .still').first().click();

@@ -79,12 +79,15 @@ async function painted(page) {
   }));
 }
 
-async function openFromLibrary(page, url, { query, title }) {
+async function openFromLibrary(page, url, { query, title, filmId }) {
   await page.goto(`${url}/next#/library?q=${encodeURIComponent(query)}`);
   await page.locator('.masonry .poster-card').first().waitFor();
   await markClick(page);
   const wall = Date.now();
-  await page.getByRole('link', { name: new RegExp(title) }).first().click();
+  const link = filmId
+    ? page.locator(`.poster-card[data-film-id="${filmId}"] a`)
+    : page.getByRole('link', { name: new RegExp(title) }).first();
+  await link.click();
   await page.waitForFunction(value => document.querySelector('[data-testid=film-title]')?.textContent === value, title);
   const click = await page.evaluate(() => window.__filmFirstOpen.click);
   const paint = await painted(page);
@@ -168,7 +171,7 @@ async function verifyNoPreviousFilm(browser, live, size, viewport) {
   try {
     await login(page, live.url);
     const held = await holdDetail(page, 'preview-001');
-    await openFromLibrary(page, live.url, { query: 'DEMO-001', title: '午夜信号' });
+    await openFromLibrary(page, live.url, { query: 'DEMO-001', title: '午夜信号', filmId: 'preview-001' });
     await waitUntil(() => held.pending.length === 1, `${size}: another film's detail request stayed pending`);
     assert.equal(await page.locator('[data-testid=film-title]').textContent(), '午夜信号');
     assert.equal(await page.getByRole('heading', { name: '海岸放映室', exact: true }).count(), 0, `${size}: no previous film data leaks in`);
@@ -246,7 +249,7 @@ async function verifyPrivacyFirstPaint(browser, live, size, viewport, records) {
     await waitUntil(() => held.pending.length === 1, `${size}: privacy first paint kept the detail response pending`);
     assert.match(await page.locator('.film-artwork img').evaluate(image => getComputedStyle(image).filter), /blur\(18px\)/,
       `${size}: summary fanart hero stays masked at first paint`);
-    assert.match(await page.locator('.film-backdrop img').evaluate(image => getComputedStyle(image).filter), /blur\(40px\) brightness\(0\.3\)/,
+    assert.match(await page.locator('.film-detail-backdrop-image').evaluate(image => getComputedStyle(image).filter), /blur\(40px\) brightness\(0\.3\)/,
       `${size}: summary backdrop stays masked at first paint`);
     await waitArtwork(page);
     await shot(page, size, 'privacy-first-paint', viewport);

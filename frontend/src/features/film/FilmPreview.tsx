@@ -18,8 +18,8 @@ const GENERATE_LABELS = { missing: '生成预览', failed: '重新生成', ready
 const FIT_VIEW = { scale: previewScaleMin, pan: { x: 0, y: 0 } };
 const EMPTY_SIZE: PreviewSize = { width: 0, height: 0 };
 
-export function FilmPreview({ task, refresh, compact = false }: {
-  task: Task; refresh?: () => unknown; compact?: boolean;
+export function FilmPreview({ task, refresh, compact = false, complete = true, liveDetail = false }: {
+  task: Task; refresh?: () => unknown; compact?: boolean; complete?: boolean; liveDetail?: boolean;
 }) {
   const headingId = useId();
   // Backfill children show the associated film's preview endpoints when the
@@ -42,11 +42,18 @@ export function FilmPreview({ task, refresh, compact = false }: {
   const [dragging, setDragging] = useState(false);
   const [tracking, setTracking] = useState(false);
   // The film detail payload already carries the server-validated preview state,
-  // so a second status read is only needed while a job runs or the state is
-  // unknown. The compact task inspector stays a live view: a job may have been
-  // queued from another surface after its payload was read.
-  const pollsStatus = compact || tracking || task.preview_status === undefined
-    || previewPhase(task.preview_status) === 'running';
+  // so a second status read is only needed when the payload lacks it, while the
+  // preview job runs, or from the compact task inspector. While the parent task
+  // detail is actively polling (2.5s) that single request is the live source:
+  // the 1.5s status poll must not overlap it. A library summary has no preview
+  // fields, so wait for the detail instead of asking status for the same state.
+  const previewRunning = previewPhase(task.preview_status) === 'running';
+  const pollsStatus = !liveDetail && (
+    tracking
+    || previewRunning
+    || (compact && complete)
+    || (complete && task.preview_status === undefined)
+  );
   const statusUrl = `${taskUrl(previewId)}/preview/status`;
   const status = useApi<PreviewStatus>(pollsStatus ? statusUrl : null,
     data => previewPhase(data?.status) === 'running' ? 1500 : false);

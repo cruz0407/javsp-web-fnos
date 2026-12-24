@@ -487,7 +487,7 @@ function TaskDetails({ task, refresh, onClose, onSelect, modal = false }: {
       retryImagesBusy={retry.isPending || Boolean(task.image_retry_running)}
       onRetryTask={['failed', 'cancelled'].includes(task.status) ? () => void taskAction('retry') : undefined}
       retryTaskBusy={busy === 'retry'} />}
-    {task.task_type !== 'scan' && <FilmPreview task={task} refresh={refresh} compact />}
+    {task.task_type !== 'scan' && <FilmPreview task={task} refresh={refresh} compact liveDetail={Boolean(activeTask(task))} />}
     {task.task_type !== 'scan' && (modal ? <>
       <div className="task-stills"><FilmStills task={task} refresh={refresh} plain retry={false} previewLimit={8} /></div>
       <details className="task-fold" name="film-result">

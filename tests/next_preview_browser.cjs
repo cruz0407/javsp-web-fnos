@@ -118,6 +118,11 @@ async function verify(browser, live, empty, size, viewport) {
       const params = new URL(route.request().url()).searchParams;
       const offset = Number(params.get('offset'));
       const group = params.get('group');
+      // The 1-item liveness probe shares the overview path but is not a list page.
+      if (params.get('limit') === '1') {
+        await route.continue();
+        return;
+      }
       offsets.push([offset, params.get('sort'), params.get('direction'), params.get('query'), group]);
       if (group === 'DEMO') assert.equal(params.get('group_by'), 'producer');
       if (group === '2026') assert.equal(params.get('group_by'), 'year');
@@ -605,14 +610,21 @@ async function verifyFilm(browser, live, size, viewport) {
       const bitmap = await createImageBitmap(await (await fetch(image.currentSrc)).blob());
       return [bitmap.width, bitmap.height];
     }), [640, 360], 'detail hero decodes the small fanart derivative without upscaling');
-    const backdrop = page.locator('.film-backdrop img');
+    const backdrop = page.locator('.film-detail-backdrop-image');
     await backdrop.waitFor();
+    await page.waitForFunction(() => {
+      const element = document.querySelector('.film-detail-backdrop-image');
+      return Boolean(element && getComputedStyle(element).backgroundImage.includes('/backdrop?'));
+    });
     assert.equal((await backdropResponse).status(), 200, 'backdrop lookup runs on open');
-    assert.match(await backdrop.getAttribute('src'), /\/backdrop\?/, 'backdrop requests the wide fanart entry');
-    assert.doesNotMatch(await backdrop.getAttribute('src'), /\/fanart\/|\/cover\//, 'backdrop is not a still or poster');
-    assert.deepEqual(await backdrop.evaluate(async image => {
-      await image.decode();
-      const bitmap = await createImageBitmap(await (await fetch(image.currentSrc)).blob());
+    const backdropBackground = await backdrop.evaluate(element => getComputedStyle(element).backgroundImage);
+    assert.match(backdropBackground, /\/backdrop\?/, 'backdrop requests the wide fanart entry');
+    assert.doesNotMatch(backdropBackground, /\/fanart\/|\/cover\//, 'backdrop is not a still or poster');
+    assert.equal(await page.locator('.film-detail-backdrop img').count(), 0, 'blurred base decodes no second image');
+    assert.deepEqual(await backdrop.evaluate(async element => {
+      const background = getComputedStyle(element).backgroundImage;
+      const url = background.replace(/^url\(["']?/, '').replace(/["']?\)$/, '');
+      const bitmap = await createImageBitmap(await (await fetch(url)).blob());
       return [bitmap.width, bitmap.height];
     }), [640, 360], 'backdrop decodes the small fanart derivative without upscaling');
     await shot('detail-fanart-hero');
@@ -663,8 +675,11 @@ async function verifyFilm(browser, live, size, viewport) {
     await page.route(missingBackdrop, route => route.fulfill({ status: 404, body: '' }));
     await film('preview-006');
     await page.locator('.film-detail:not(.film-detail-skeleton)').waitFor();
-    await page.waitForFunction(() => !document.querySelector('.film-artwork img') && !document.querySelector('.film-backdrop img'));
+    await page.waitForFunction(() => !document.querySelector('.film-artwork img')
+      && !(document.querySelector('.film-detail-backdrop-image')?.style.backgroundImage || '').includes('/backdrop?'));
     await page.waitForFunction(() => getComputedStyle(document.querySelector('.film-detail:not(.film-detail-skeleton) .film-detail-backdrop')).backgroundColor === 'rgb(38, 35, 36)');
+    assert.equal(await page.locator('.film-detail-backdrop-image').evaluate(element => getComputedStyle(element).backgroundImage), 'none',
+      'missing fanart leaves the blurred base without a background image');
     assert.equal(await page.locator('.film-artwork').evaluate(element => getComputedStyle(element).backgroundColor),
       'rgb(38, 35, 36)', 'missing fanart.jpg keeps the hero base color');
     assert.equal(await page.locator('.film-detail-backdrop').evaluate(element => getComputedStyle(element).backgroundColor),

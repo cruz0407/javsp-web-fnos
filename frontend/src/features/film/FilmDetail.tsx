@@ -6,7 +6,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ApiError, errorMessage, httpLink, post, put, taskUrl } from '../../api';
 import { filmLibraryReturn, filmVersionState } from '../../film-summary';
 import { actressRoutes, seriesPrefix, seriesRoute } from '../../library-url';
-import { client, useApi } from '../../query';
+import { client, activeTask, patchFilmCollection, useApi } from '../../query';
 import type { ImageSearchVersion, Task } from '../../types';
 import { Artwork, Button, Facts, SyncPanel, artwork, backdrop, filmRoute, list, metadata, stateLabel, title } from '../../ui';
 import { FilmStills } from './FilmStills';
@@ -30,17 +30,18 @@ function elapsed(value?: string | number) {
   return /^\d+$/.test(String(value)) ? `${value} 分钟` : String(value);
 }
 
-// The hero and the blurred base share this srcset, so the browser fetches one
-// viewport-appropriate fanart derivative instead of the full source twice.
+// The hero is the single backdrop bitmap; the blurred base reuses the selected
+// URL as a CSS background so only one 1280/768 JPEG is decoded and retained.
 const backdropSources = (task: Task) => ({
   src: backdrop(task, 1280),
   srcSet: `${backdrop(task, 768)} 768w, ${backdrop(task, 1280)} 1280w`,
 });
 
-function FilmBackdrop({ task, alt = '' }: { task: Task; alt?: string }) {
+function FilmBackdrop({ task, alt = '', onSrc }: { task: Task; alt?: string; onSrc?: (src?: string) => void }) {
   const [failed, setFailed] = useState(false);
   const image = useRef<HTMLImageElement | null>(null);
   const lastImage = useRef<HTMLImageElement | null>(null);
+  const { src, srcSet } = backdropSources(task);
   // Leaving the film must cancel an in-flight backdrop request; removing the
   // attributes aborts the fetch in Chromium even if onError later clears the
   // element (the last node is kept for that case, like Artwork).
@@ -50,13 +51,19 @@ function FilmBackdrop({ task, alt = '' }: { task: Task; alt?: string }) {
     node.removeAttribute('srcset');
     node.removeAttribute('src');
   }, []);
+  // A cached bitmap can be complete before its load event is observed.
+  useEffect(() => {
+    const node = image.current;
+    if (node?.complete && node.naturalWidth > 0 && node.currentSrc) onSrc?.(node.currentSrc);
+  }, [src, srcSet, onSrc]);
   if (failed) return null;
-  const { src, srcSet } = backdropSources(task);
   // The hero is the first-screen image: keep it ahead of the below-the-fold
   // still slices, which load two at a time at low priority (FilmStills).
   return <img data-artwork ref={node => { image.current = node; if (node) lastImage.current = node; }}
     src={src} srcSet={srcSet} sizes="100vw" alt={alt} loading="eager"
-    fetchPriority={alt ? 'high' : 'low'} decoding="async" onError={() => setFailed(true)} />;
+    fetchPriority={alt ? 'high' : 'low'} decoding="async"
+    onLoad={event => onSrc?.(event.currentTarget.currentSrc || undefined)}
+    onError={() => { setFailed(true); onSrc?.(undefined); }} />;
 }
 
 /** Vertical poster stays a bounded thumbnail; the wide fanart keeps the hero. */
@@ -122,6 +129,7 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
   const [collectionBusy, setCollectionBusy] = useState(false);
   const [stillsMessage, setStillsMessage] = useState('');
   const [managementOpen, setManagementOpen] = useState(false);
+  const [backdropSrc, setBackdropSrc] = useState<string>();
   const management = useRef<HTMLDetailsElement | null>(null);
   const folder = task.progress?.output?.save_dir;
   const series = seriesPrefix(meta.dvdid);
@@ -148,9 +156,13 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
     setCollectionBusy(true);
     setCollectionMessage('');
     try {
-      if (action === 'recompute') await post(`${taskUrl(task.id)}/collection/recompute`);
-      else await put(`${taskUrl(task.id)}/collection`, { manual: action });
-      await client.invalidateQueries({ predicate: query => String(query.queryKey[0] ?? '').startsWith('/api/tasks') });
+      const result = action === 'recompute'
+        ? await post<{ collection?: NonNullable<Task['collection']> }>(`${taskUrl(task.id)}/collection/recompute`)
+        : await put<{ collection?: NonNullable<Task['collection']> }>(`${taskUrl(task.id)}/collection`, { manual: action });
+      // Patch the current detail and cached overview cards in place: a manual
+      // judgement does not change playback, preview status or the loaded pages.
+      if (result?.collection) patchFilmCollection(task.id, result.collection);
+      else await client.invalidateQueries({ queryKey: [taskUrl(task.id)], exact: true });
       let message = '已恢复自动判定。';
       if (action === 'recompute') message = '已重新判定，人工标记保持不变。';
       else if (action) message = '已保存人工判定。';
@@ -165,15 +177,17 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
     try { await navigator.clipboard.writeText(value); setCopy('已复制文件夹路径。'); }
     catch { setCopy('无法访问剪贴板，请手动复制目录。'); }
   }
+  const previewLive = complete && activeTask(task);
   return <article className="film-detail">
     <div className="film-backdrop film-detail-backdrop" aria-hidden>
-      <FilmBackdrop task={task} />
+      <div className="film-detail-backdrop-image"
+        style={backdropSrc ? { backgroundImage: `url("${backdropSrc}")` } : undefined} />
       <span className="film-detail-veil" />
     </div>
     <div className="film-detail-shell">
       <FilmBack />
       <header className="film-detail-hero">
-        <div className="film-artwork"><FilmBackdrop task={task} alt={`${title(task)} 横版主图`} /></div>
+        <div className="film-artwork"><FilmBackdrop task={task} alt={`${title(task)} 横版主图`} onSrc={setBackdropSrc} /></div>
         <FilmPoster task={task} />
       </header>
       <div className="film-detail-heading">
@@ -222,7 +236,7 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
         <section className="film-detail-stills" aria-label="剧照区">
           <FilmStills task={task} refresh={refresh} showAll />
         </section>
-        <FilmPreview task={task} refresh={refresh} />
+        <FilmPreview task={task} refresh={refresh} complete={complete} liveDetail={previewLive} />
         <section className="film-detail-section" aria-labelledby="film-summary">
           <h2 id="film-summary">简介</h2>
           <p>{meta.plot || '暂无简介。'}</p>

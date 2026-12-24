@@ -71,7 +71,7 @@ async function layout(page) {
       seriesCount: document.querySelectorAll('.film-code-link').length,
       ratingCount: document.querySelectorAll('.film-rating').length,
       actorLinks: [...document.querySelectorAll('.film-actresses a')].map(link => link.textContent),
-      backdropFilter: getComputedStyle(document.querySelector('.film-backdrop img')).filter,
+      backdropFilter: getComputedStyle(document.querySelector('.film-detail-backdrop-image')).filter,
       heroFilter: getComputedStyle(document.querySelector('.film-artwork img')).filter,
     };
   });
@@ -96,6 +96,28 @@ async function decodedResource(page, selector) {
       size: [bitmap.width, bitmap.height], url: image.currentSrc,
       type: response.headers.get('content-type'),
     };
+  }, selector);
+}
+
+// The blurred base is a CSS background over the hero's already decoded URL; no
+// second <img> decodes the same 1280-wide JPEG.
+async function waitBackdrop(page) {
+  await page.waitForFunction(() => {
+    const element = document.querySelector('.film-detail-backdrop-image');
+    return Boolean(element && getComputedStyle(element).backgroundImage.includes('/backdrop?'));
+  });
+}
+
+async function decodedBackground(page, selector) {
+  return page.evaluate(async value => {
+    const element = document.querySelector(value);
+    const background = element ? getComputedStyle(element).backgroundImage : '';
+    const url = background && background !== 'none'
+      ? background.replace(/^url\(["']?/, '').replace(/["']?\)$/, '') : '';
+    if (!url) throw Error(`no background image on ${value}`);
+    const response = await fetch(url);
+    const bitmap = await createImageBitmap(await response.blob());
+    return { size: [bitmap.width, bitmap.height], url, type: response.headers.get('content-type') };
   }, selector);
 }
 
@@ -179,20 +201,22 @@ async function verifyStillSwitch(browser, live, size, viewport, records) {
     assert.match(layoutResult.backdropFilter, /blur\(42px\)/, `${size}: fanart backdrop is blurred`);
     assert.equal(await page.locator('.film-tools').count(), 0, `${size}: film-tools bar removed`);
     assert.equal(await page.locator('.film-series-card').count(), 0, `${size}: top series card removed`);
-    const backdrop = page.locator('.film-backdrop img');
+    const backdrop = page.locator('.film-detail-backdrop-image');
     const hero = page.locator('.film-artwork img');
     await backdrop.waitFor();
     await hero.waitFor();
+    await waitBackdrop(page);
     assert.equal(await hero.isVisible(), true, `${size}: the wide hero image is visible`);
     assert.equal(backdropResponse.status(), 200, `${size}: backdrop lookup succeeds`);
-    assert.match(await backdrop.getAttribute('src'), /\/backdrop\?/, `${size}: backdrop requests the wide fanart entry`);
-    assert.doesNotMatch(await backdrop.getAttribute('src'), /\/fanart\/|\/cover\//, `${size}: backdrop is not a still or poster`);
+    assert.match(await backdrop.evaluate(element => getComputedStyle(element).backgroundImage), /\/backdrop\?/, `${size}: backdrop requests the wide fanart entry`);
+    assert.doesNotMatch(await backdrop.evaluate(element => getComputedStyle(element).backgroundImage), /\/fanart\/|\/cover\//, `${size}: backdrop is not a still or poster`);
     assert.match(await hero.getAttribute('src'), /\/backdrop\?/, `${size}: the visible hero requests the wide fanart entry`);
     assert.doesNotMatch(await hero.getAttribute('src'), /\/fanart\/|\/cover\//, `${size}: the visible hero is not a still or poster`);
+    assert.equal(await page.locator('.film-detail-backdrop img').count(), 0, `${size}: the blurred base decodes no second image`);
     const expectedTier = desktop ? [1280, 720] : [768, 432];
     const expectedWidth = desktop ? 1280 : 768;
     const resources = {
-      backdrop: await decodedResource(page, '.film-backdrop img'),
+      backdrop: await decodedBackground(page, '.film-detail-backdrop-image'),
       hero: await decodedResource(page, '.film-artwork img'),
     };
     for (const [name, resource] of Object.entries(resources)) {
@@ -261,7 +285,7 @@ async function verifyStillSwitch(browser, live, size, viewport, records) {
     await privacy.check();
     assert.match(await page.locator('.film-artwork img').evaluate(image => getComputedStyle(image).filter), /blur\(18px\)/,
       `${size}: the fanart hero is masked`);
-    assert.match(await page.locator('.film-backdrop img').evaluate(image => getComputedStyle(image).filter), /blur\(40px\) brightness\(0\.3\)/);
+    assert.match(await page.locator('.film-detail-backdrop-image').evaluate(image => getComputedStyle(image).filter), /blur\(40px\) brightness\(0\.3\)/);
     assert.match(await page.locator('.stills .still img').first().evaluate(image => getComputedStyle(image).filter), /blur\(18px\)/);
     await shot(page, size, 'detail-privacy', viewport);
     await privacy.uncheck();
@@ -312,9 +336,10 @@ async function verifyStillSwitch(browser, live, size, viewport, records) {
     await page.getByRole('link', { name: /海岸放映室/ }).first().click();
     await page.getByRole('heading', { name: '海岸放映室', exact: true }).waitFor();
     await page.getByText('暂无剧照。').waitFor();
-    const fanartOnly = page.locator('.film-backdrop img');
+    const fanartOnly = page.locator('.film-detail-backdrop-image');
     await fanartOnly.waitFor();
-    assert.deepEqual((await decodedResource(page, '.film-backdrop img')).size, expectedTier,
+    await waitBackdrop(page);
+    assert.deepEqual((await decodedBackground(page, '.film-detail-backdrop-image')).size, expectedTier,
       `${size}: fanart derivative remains the backdrop without stills`);
     const heroWithoutStills = page.locator('.film-artwork img');
     assert.match(await heroWithoutStills.getAttribute('src'), /\/backdrop\?/, `${size}: the hero still uses fanart without stills`);
@@ -331,7 +356,10 @@ async function verifyStillSwitch(browser, live, size, viewport, records) {
     await page.goto(`${live.url}/next#/film/preview-002`);
     await page.reload();
     await page.getByRole('heading', { name: '海岸放映室', exact: true }).waitFor();
-    await page.waitForFunction(() => !document.querySelector('.film-artwork img') && !document.querySelector('.film-backdrop img'));
+    await page.waitForFunction(() => !document.querySelector('.film-artwork img')
+      && !(document.querySelector('.film-detail-backdrop-image')?.style.backgroundImage || '').includes('/backdrop?'));
+    assert.equal(await page.locator('.film-detail-backdrop-image').evaluate(element => getComputedStyle(element).backgroundImage), 'none',
+      `${size}: missing fanart leaves the blurred base as the base colour`);
     assert.equal(await page.locator('.film-artwork').evaluate(element => getComputedStyle(element).backgroundColor),
       'rgb(38, 35, 36)', `${size}: missing fanart keeps the hero base color`);
     assert.equal(await page.locator('.film-artwork img').count(), 0,

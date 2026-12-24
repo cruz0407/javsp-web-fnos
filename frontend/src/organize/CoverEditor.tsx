@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { ImageOff, LoaderCircle, RotateCcw, RotateCw } from 'lucide-react';
 import { errorMessage, post, request, taskUrl } from '../api';
-import { client, useApi } from '../query';
+import { client, refreshOverviews, useApi } from '../query';
 import type { CoverCrop, CoverEditInfo, FanartCandidate } from '../types';
 import { Button } from '../ui';
 import { usePrivacyMode } from '../privacy';
@@ -315,11 +315,11 @@ export function CoverEditor({ taskId }: { taskId: string }) {
   }
 
   function refreshRecords(filmId?: string) {
-    void client.invalidateQueries({ queryKey: [taskUrl(taskId)] });
-    if (filmId) void client.invalidateQueries({ queryKey: [taskUrl(filmId)] });
-    void client.invalidateQueries({
-      predicate: value => typeof value.queryKey[0] === 'string' && /^\/api\/tasks\?/.test(value.queryKey[0]),
-    });
+    void client.invalidateQueries({ queryKey: [taskUrl(taskId)], exact: true });
+    if (filmId && filmId !== taskId) void client.invalidateQueries({ queryKey: [taskUrl(filmId)], exact: true });
+    // Only the overview list reports the new cover; the visible task records
+    // list and the 1-item probe are not reloaded by a cover edit.
+    void refreshOverviews();
   }
 
   async function save() {

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { post } from '../../api';
-import { useApi } from '../../query';
+import { invalidateFilmDetails, refreshOverviews, useApi } from '../../query';
 import { Button } from '../../ui';
 import { formAction, put, QueryContent, text, useCommand } from './controls';
 
@@ -47,7 +47,10 @@ export function CollectionRules() {
     setReset(value => value + 1);
     if (!recompute) return '合集判定规则已保存。';
     const recomputed = await post<{ updated: number }>('/api/library/collection/recompute');
-    await client.invalidateQueries({ predicate: value => String(value.queryKey[0] ?? '').startsWith('/api/tasks') });
+    // Recompute changes film details and overview cards; sub-resources
+    // (playback, preview status, children) and task lists are untouched.
+    await refreshOverviews();
+    await invalidateFilmDetails();
     return `规则已保存并重算 ${recomputed.updated} 部影片；人工标记保持不变。`;
   }
 

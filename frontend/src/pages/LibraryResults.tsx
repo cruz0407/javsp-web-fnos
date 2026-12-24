@@ -1,9 +1,11 @@
-import { useEffect, useId, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
+import type { InfiniteData } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { request } from '../api';
-import { useApi } from '../query';
+import { client, getRecordsVersion, subscribeRecords, useApi } from '../query';
+import { firstInfinitePage, overviewProbePath } from '../query-scope';
 import { resolveLibraryScroll } from '../library-position';
 import type { LibraryPosition } from '../library-position';
 import { libraryRequest, nextLibraryOffset, uniqueLibraryFilms } from '../library-url';
@@ -22,8 +24,9 @@ export function LibraryResults({ filters, clear, restore, locationKey, search, a
   const tail = useRef<HTMLDivElement>(null);
   const restored = useRef(false);
   const restoreCleanup = useRef<(() => void) | undefined>(undefined);
+  const queryKey = useMemo(() => [libraryRequest(filters), instance], [filters, instance]);
   const result = useInfiniteQuery({
-    queryKey: [libraryRequest(filters), instance],
+    queryKey,
     initialPageParam: 0,
     queryFn: ({ signal, pageParam }) => request<TaskList>(libraryRequest(filters, pageParam), { signal }),
     getNextPageParam: (last, _pages, offset) => nextLibraryOffset(last, offset),
@@ -33,22 +36,35 @@ export function LibraryResults({ filters, clear, restore, locationKey, search, a
   const { data, error, fetchNextPage, hasNextPage, isError, isFetching, isFetchingNextPage, isFetchNextPageError, refetch } = result;
   // Per-film library sync: a 1-item overview probe reports the task counters
   // that move when any single task lands a library_films record. When that
-  // changes, the visible list refetches right away instead of waiting for the
-  // whole scrape batch to end or a manual reload.
+  // changes, only the first screen is reloaded: later pages are dropped so they
+  // fetch again when the reader scrolls instead of replaying every loaded page.
   const watch = useApi<{ total?: number; metrics?: { succeeded?: number; failed?: number; running?: number; queued?: number } }>(
-    active ? '/api/tasks?view=overview&limit=1&offset=0' : null,
+    active ? overviewProbePath : null,
     value => (value?.metrics?.running ?? 0) > 0 ? 2500 : 10000,
   );
   const watchKey = watch.data
     ? `${watch.data.total ?? ''}:${watch.data.metrics?.succeeded ?? ''}:${watch.data.metrics?.failed ?? ''}`
     : '';
   const landedKey = useRef<string | undefined>(undefined);
+  const recordsVersion = useSyncExternalStore(subscribeRecords, getRecordsVersion, getRecordsVersion);
+  const seenRecords = useRef(recordsVersion);
+  const refreshFirstPage = useCallback(() => {
+    seenRecords.current = getRecordsVersion();
+    client.setQueryData<InfiniteData<TaskList>>(queryKey, data => firstInfinitePage(data));
+    return refetch();
+  }, [queryKey, refetch]);
   useEffect(() => {
     if (!watchKey) return;
     const previous = landedKey.current;
     landedKey.current = watchKey;
-    if (previous !== undefined && previous !== watchKey) void refetch();
-  }, [watchKey, refetch]);
+    if (previous !== undefined && previous !== watchKey) void refreshFirstPage();
+  }, [watchKey, refreshFirstPage]);
+  // A write flushed while a film detail covered the list waits until the list
+  // is visible again, so the hidden DOM keeps its loaded range and position.
+  useEffect(() => {
+    if (!active || recordsVersion === seenRecords.current) return;
+    void refreshFirstPage();
+  }, [active, recordsVersion, refreshFirstPage]);
   const films = useMemo(() => data && uniqueLibraryFilms(data.pages), [data]);
   const latest = data?.pages.at(-1);
   const filtered = Boolean(filters.query) || filters.group !== null;
