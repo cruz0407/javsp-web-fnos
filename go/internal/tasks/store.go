@@ -1287,6 +1287,89 @@ func (s *TaskStore) DeleteSelected(ctx context.Context, ids []string, activeIDs 
 	return outcome, nil
 }
 
+// ReconcilePairedPreviewChildren marks historical (207-era) failed/cancelled
+// paired preview children as reconciled once their primary task itself has
+// generated the film's preview.jpg. The child keeps its original status/error
+// for audit; only explicit reconciliation fields are added to payload/summary
+// (257 compatibility, no new paired children are created).
+func (s *TaskStore) ReconcilePairedPreviewChildren(ctx context.Context, primaryID, reason string) (int, error) {
+	primaryID = strings.TrimSpace(primaryID)
+	if s == nil || primaryID == "" {
+		return 0, nil
+	}
+	now := NowISO()
+	count := 0
+	err := s.withImmediate(ctx, func(conn *sql.Conn) error {
+		type pairedRow struct {
+			id          string
+			payloadText string
+			summaryText string
+		}
+		rows, err := conn.QueryContext(ctx,
+			`SELECT id, coalesce(payload,''), coalesce(summary,'') FROM tasks
+			 WHERE json_extract(payload,'$.parallel_preview_of')=? AND status IN ('failed','cancelled')`,
+			primaryID)
+		if err != nil {
+			return err
+		}
+		var list []pairedRow
+		for rows.Next() {
+			var row pairedRow
+			if scanErr := rows.Scan(&row.id, &row.payloadText, &row.summaryText); scanErr != nil {
+				rows.Close()
+				return scanErr
+			}
+			list = append(list, row)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
+		for _, row := range list {
+			payload := decodeLinkedJSON(row.payloadText)
+			if payload == nil {
+				continue
+			}
+			if rawString(payload, "preview_reconciled_by") == primaryID {
+				continue
+			}
+			payload["preview_reconciled_by"] = primaryID
+			payload["preview_reconciled_at"] = now
+			payload["preview_reconciled_reason"] = reason
+			encodedPayload, dumpErr := DumpJSON(payload)
+			if dumpErr != nil {
+				return dumpErr
+			}
+			encodedSummary := encodedPayload
+			if summary := decodeLinkedJSON(row.summaryText); summary != nil {
+				summary["preview_reconciled_by"] = primaryID
+				summary["preview_reconciled_at"] = now
+				summary["preview_reconciled_reason"] = reason
+				if _, ok := summary["parallel_preview_of"]; !ok {
+					summary["parallel_preview_of"] = rawString(payload, "parallel_preview_of")
+				}
+				if encoded, dumpErr := DumpJSON(summary); dumpErr == nil {
+					encodedSummary = encoded
+				}
+			}
+			if _, execErr := conn.ExecContext(ctx, "UPDATE tasks SET payload=?, summary=? WHERE id=?",
+				encodedPayload, encodedSummary, row.id); execErr != nil {
+				return execErr
+			}
+			count++
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	if count > 0 {
+		s.bumpGeneration()
+	}
+	return count, nil
+}
+
 // RecordNoLogs returns payload only (mirrors record(task_id, logs=False)).
 func (s *TaskStore) RecordNoLogs(ctx context.Context, id string) (Task, error) {
 	return s.Record(ctx, id, false)
@@ -1715,12 +1798,13 @@ func (s *TaskStore) metricsTx(ctx context.Context, conn *sql.Conn) (map[string]a
 		coalesce(sum(status='failed'),0) AS failed,
 		coalesce(sum(status='cancelled'),0) AS cancelled,
 		coalesce(sum(status='succeeded'),0) AS succeeded
-		FROM tasks`).Scan(&total, &running, &executing, &queued, &failed, &cancelled, &succeeded)
+		FROM tasks WHERE coalesce(json_extract(payload,'$.parallel_preview_of'),'')=''`).
+		Scan(&total, &running, &executing, &queued, &failed, &cancelled, &succeeded)
 	if err != nil {
 		return nil, err
 	}
 	latest := ""
-	_ = conn.QueryRowContext(ctx, "SELECT status FROM tasks ORDER BY created_at DESC,id LIMIT 1").Scan(&latest)
+	_ = conn.QueryRowContext(ctx, "SELECT status FROM tasks WHERE coalesce(json_extract(payload,'$.parallel_preview_of'),'')='' ORDER BY created_at DESC,id LIMIT 1").Scan(&latest)
 	return map[string]any{
 		"total": total, "running": running, "executing": executing, "queued": queued,
 		"failed": failed, "cancelled": cancelled, "succeeded": succeeded, "latest_status": latest,
@@ -1894,6 +1978,14 @@ func taskConditions(f TaskFilters) ([]string, []any) {
 		conditions = append(conditions, "julianday(created_at)<=julianday(?)")
 		params = append(params, f.DateTo)
 	}
+	// 257 compatibility: historical (207-era) paired preview children are an
+	// internal substep of their primary task, never a separate top-level
+	// workbench row/selection item. New plans no longer create them. Overview
+	// queries apply the same predicate inside eligibleCTE (outer table has no
+	// payload column).
+	if f.View != "overview" {
+		conditions = append(conditions, "coalesce(json_extract(payload,'$.parallel_preview_of'),'')=''")
+	}
 	return conditions, params
 }
 
@@ -1937,6 +2029,7 @@ func (s *TaskStore) Selection(ctx context.Context, view, query, field, status st
 const eligibleCTE = `WITH eligible AS (SELECT id,created_at,summary,status,group_key, json_group_array(id) OVER (PARTITION BY group_key) AS task_ids, row_number() OVER (
 	PARTITION BY group_key ORDER BY (status='succeeded') DESC,created_at DESC,id) AS rank
 	FROM tasks WHERE status IN ('succeeded','failed','cancelled') AND
+	coalesce(json_extract(payload,'$.parallel_preview_of'),'')='' AND
 	(json_extract(summary,'$.cover_count')>0 OR json_extract(summary,'$.fanart_count')>0 OR json_extract(summary,'$.has_artwork_sources')=1)) `
 
 // Page mirrors task_store.page (high-risk #12 SQL pagination/grouping).

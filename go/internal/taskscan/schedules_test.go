@@ -150,22 +150,21 @@ func TestAutoScrapeScheduleManualRun(t *testing.T) {
 		t.Fatalf("manual run = %d %s", rec.Code, rec.Body.String())
 	}
 	run := decodeJSONMap(t, rec)
-	// 207: the new film gets a scrape task plus its paired preview task.
-	if run["schedule_id"] != id || run["count"].(float64) != 2 || run["skipped"] != false {
+	// 257: the new film gets one primary scrape task (preview is internal).
+	if run["schedule_id"] != id || run["count"].(float64) != 1 || run["skipped"] != false {
 		t.Fatalf("run response=%v", run)
 	}
 	runID, ok := run["run_id"].(string)
 	if !ok || !strings.HasPrefix(runID, "manual-") || len(runID) != len("manual-")+32 {
 		t.Fatalf("run_id=%v", run["run_id"])
 	}
-	if run["message"] != "已创建 2 个任务" {
+	if run["message"] != "已创建 1 个任务" {
 		t.Fatalf("run message=%v", run["message"])
 	}
 	taskIDs := run["task_ids"].([]any)
-	if len(taskIDs) != 2 {
+	if len(taskIDs) != 1 {
 		t.Fatalf("task_ids=%v", taskIDs)
 	}
-	sawPreview := false
 	for _, rawID := range taskIDs {
 		child := env.record(rawID.(string))
 		if child.String("source") != "schedule" || child.String("schedule_id") != id {
@@ -174,14 +173,14 @@ func TestAutoScrapeScheduleManualRun(t *testing.T) {
 		if child.String("batch_id") != rawID.(string) {
 			t.Fatalf("scheduled child batch=%q", child.String("batch_id"))
 		}
-		if child.String("task_type") == "preview" {
-			sawPreview = true
+		if child.String("task_type") == "preview" || child.String("parallel_preview_of") != "" {
+			t.Fatalf("scheduled new film must not create a separate preview task: %v", child)
+		}
+		if !child.Bool("preview_gap") {
+			t.Fatalf("scheduled new task must carry preview_gap: %v", child)
 		}
 	}
-	if !sawPreview {
-		t.Fatalf("scheduled new film missing its paired preview task: %v", taskIDs)
-	}
-	if env.manager.PendingCount() != 2 {
+	if env.manager.PendingCount() != 1 {
 		t.Fatalf("children not enqueued: pending=%d", env.manager.PendingCount())
 	}
 
@@ -189,7 +188,7 @@ func TestAutoScrapeScheduleManualRun(t *testing.T) {
 	rec = env.do(http.MethodGet, "/api/auto-scrape-schedules", nil)
 	list := decodeJSONAny(t, rec).([]any)
 	schedule := list[0].(map[string]any)
-	if schedule["last_result"] != "已创建 2 个任务" || schedule["last_run_key"] != runID {
+	if schedule["last_result"] != "已创建 1 个任务" || schedule["last_run_key"] != runID {
 		t.Fatalf("schedule after run=%v", schedule)
 	}
 	runs := schedule["runs"].([]any)
@@ -197,11 +196,11 @@ func TestAutoScrapeScheduleManualRun(t *testing.T) {
 		t.Fatalf("runs=%v", runs)
 	}
 	firstRun := runs[0].(map[string]any)
-	if firstRun["id"] != runID || firstRun["result"] != "已创建 2 个任务" {
+	if firstRun["id"] != runID || firstRun["result"] != "已创建 1 个任务" {
 		t.Fatalf("run entry=%v", firstRun)
 	}
 	counts := firstRun["counts"].(map[string]any)
-	if counts["total"].(float64) != 2 || counts["queued"].(float64) != 2 || counts["succeeded"].(float64) != 0 {
+	if counts["total"].(float64) != 1 || counts["queued"].(float64) != 1 || counts["succeeded"].(float64) != 0 {
 		t.Fatalf("run counts=%v", counts)
 	}
 
@@ -290,26 +289,26 @@ func TestAutoScrapeTickCreatesTasksOncePerMinute(t *testing.T) {
 	if err := env.svc.AutoScrapeTick(ctx); err != nil {
 		t.Fatalf("tick: %v", err)
 	}
-	// One scheduled new film -> scrape child + paired preview child.
+	// 257: one scheduled new film -> one primary scrape task carrying preview_gap.
 	ids := env.taskIDs()
-	if len(ids) != 2 {
+	if len(ids) != 1 {
 		t.Fatalf("tasks after tick=%v", ids)
 	}
-	sawScrape, sawPreview := false, false
+	sawScrape := false
 	for _, id := range ids {
 		child := env.record(id)
 		if child.String("source") != "schedule" || child.String("schedule_id") != dueID {
 			t.Fatalf("tick child=%v", child)
 		}
-		switch child.String("task_type") {
-		case "":
+		if child.String("task_type") == "preview" || child.String("parallel_preview_of") != "" {
+			t.Fatalf("tick must not create a separate preview task: %v", child)
+		}
+		if child.String("task_type") == "" && child.Bool("preview_gap") {
 			sawScrape = true
-		case "preview":
-			sawPreview = true
 		}
 	}
-	if !sawScrape || !sawPreview {
-		t.Fatalf("tick children=%v (scrape=%v preview=%v)", ids, sawScrape, sawPreview)
+	if !sawScrape {
+		t.Fatalf("tick children=%v", ids)
 	}
 
 	rec = env.do(http.MethodGet, "/api/auto-scrape-schedules", nil)
@@ -317,7 +316,7 @@ func TestAutoScrapeTickCreatesTasksOncePerMinute(t *testing.T) {
 		schedule := item.(map[string]any)
 		switch schedule["id"] {
 		case dueID:
-			if len(schedule["runs"].([]any)) != 1 || schedule["last_result"] != "已创建 2 个任务" {
+			if len(schedule["runs"].([]any)) != 1 || schedule["last_result"] != "已创建 1 个任务" {
 				t.Fatalf("due schedule=%v", schedule)
 			}
 			if !strings.HasPrefix(schedule["last_run_key"].(string), "20") || strings.Contains(schedule["last_run_key"].(string), "manual-") {
@@ -334,7 +333,7 @@ func TestAutoScrapeTickCreatesTasksOncePerMinute(t *testing.T) {
 	if err := env.svc.AutoScrapeTick(ctx); err != nil {
 		t.Fatalf("second tick: %v", err)
 	}
-	if ids := env.taskIDs(); len(ids) != 2 {
+	if ids := env.taskIDs(); len(ids) != 1 {
 		t.Fatalf("second tick duplicated tasks: %v", ids)
 	}
 	rec = env.do(http.MethodGet, "/api/auto-scrape-schedules", nil)
@@ -424,11 +423,10 @@ func TestDownloadAutoScrapeRunsEmpty(t *testing.T) {
 	}
 }
 
-// TestAutoScrapeScheduleCopyStateCreatesParallelPreview covers the scheduled
-// auto-scrape path (shared tasks.PrepareTasks child build): a state=copy film
-// with a missing preview.jpg produces the copy task plus its paired preview
-// task, both tagged with the schedule source.
-func TestAutoScrapeScheduleCopyStateCreatesParallelPreview(t *testing.T) {
+// TestAutoScrapeScheduleCopyStateSingleTask covers the scheduled auto-scrape
+// path (shared tasks.PrepareTasks child build): a state=copy film with a
+// missing preview.jpg produces one copy task carrying preview_gap.
+func TestAutoScrapeScheduleCopyStateSingleTask(t *testing.T) {
 	env := newTestEnv(t)
 	env.enableCopywritingPreset()
 	movieDir, _ := makeMovieDir(t, env.root, "movies", "ABC-123")
@@ -454,35 +452,31 @@ func TestAutoScrapeScheduleCopyStateCreatesParallelPreview(t *testing.T) {
 		t.Fatalf("manual run = %d %s", rec.Code, rec.Body.String())
 	}
 	run := decodeJSONMap(t, rec)
-	if run["count"].(float64) != 2 || run["message"] != "已创建 2 个任务" {
+	if run["count"].(float64) != 1 || run["message"] != "已创建 1 个任务" {
 		t.Fatalf("run response=%v", run)
 	}
 	taskIDs := run["task_ids"].([]any)
-	if len(taskIDs) != 2 {
+	if len(taskIDs) != 1 {
 		t.Fatalf("task_ids=%v", taskIDs)
 	}
-	var copyChild, previewChild tasks.Task
+	var copyChild tasks.Task
 	for _, rawID := range taskIDs {
 		child := env.record(rawID.(string))
 		if child.String("source") != "schedule" || child.String("schedule_id") != id {
 			t.Fatalf("scheduled child source/schedule=%q/%q", child.String("source"), child.String("schedule_id"))
 		}
 		if child.String("task_type") == "preview" {
-			previewChild = child
-			continue
+			t.Fatalf("scheduled copy state must not create a preview task: %v", child)
 		}
 		copyChild = child
 	}
 	if copyChild == nil || copyChild.String("task_type") != "copy" {
 		t.Fatalf("copy child=%v", copyChild)
 	}
-	if previewChild == nil || previewChild.String("parallel_preview_of") != copyChild.ID() || !previewChild.Bool("preview_gap") {
-		t.Fatalf("paired preview child=%v (copy=%v)", previewChild, copyChild)
+	if !copyChild.Bool("preview_gap") || copyChild.String("parallel_preview_of") != "" {
+		t.Fatalf("copy child must carry preview_gap itself: %v", copyChild)
 	}
-	if value, ok := previewChild.Int("task_concurrency"); !ok || value != 2 {
-		t.Fatalf("paired preview task_concurrency=%v (%v)", value, ok)
-	}
-	if env.manager.PendingCount() != 2 {
+	if env.manager.PendingCount() != 1 {
 		t.Fatalf("children not enqueued: pending=%d", env.manager.PendingCount())
 	}
 }

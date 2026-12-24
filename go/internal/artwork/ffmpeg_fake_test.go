@@ -23,6 +23,7 @@ type fakeFFmpegCommandRunner struct {
 	blackPrefixes  map[string]bool
 	verifyFail     bool
 	probeFail      bool
+	probeTimeouts  int // return context.DeadlineExceeded for the next N probes
 	hwaccels       string
 	initDeviceOK   bool
 	failExtraction bool // every frame extraction process exits 1
@@ -62,6 +63,15 @@ func (r *fakeFFmpegCommandRunner) Run(ctx context.Context, name string, args []s
 	r.mu.Unlock()
 	joined := strings.Join(args, " ")
 	if strings.Contains(joined, "-show_entries") {
+		r.mu.Lock()
+		timeoutNow := r.probeTimeouts > 0
+		if timeoutNow {
+			r.probeTimeouts--
+		}
+		r.mu.Unlock()
+		if timeoutNow {
+			return CommandResult{ExitCode: -1}, context.DeadlineExceeded
+		}
 		if probeFail {
 			return CommandResult{ExitCode: 1, Stderr: []byte("Invalid data found when processing input\n")}, nil
 		}

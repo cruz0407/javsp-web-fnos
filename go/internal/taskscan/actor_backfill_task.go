@@ -108,15 +108,24 @@ func (s *Service) runActorBackfillTask(ctx context.Context, m *tasks.Manager, ta
 	if err := s.persistHandlerTask(ctx, task); err != nil {
 		return err
 	}
+	// 257: run the missing preview as this task's internal parallel step and
+	// join it before persisting the terminal status.
+	var previewStep *taskPreviewStep
+	if task.Bool("preview_gap") {
+		previewStep = s.startTaskPreviewStep(task)
+	}
 	enabled, timeout := s.taskNetworkOptions(task)
 	manual, scopeRegistered := s.manualBrowserCapability(m, task, taskID, enabled, timeout)
 	defer func() {
 		if scopeRegistered && s.deps.ManualScopes != nil {
 			_ = s.deps.ManualScopes.CloseScope(taskID)
 		}
-		logs = s.queueGapPreview(task, logs)
+		logs = s.joinTaskPreviewStep(task, previewStep, logs)
 		if err := s.finishHandlerTask(ctx, task, logs); err != nil && retErr == nil {
 			retErr = err
+		}
+		if task.Status() == tasks.TaskSucceeded {
+			s.notifyFnos(task)
 		}
 	}()
 
@@ -294,7 +303,6 @@ func (s *Service) runActorBackfillTask(ctx context.Context, m *tasks.Manager, ta
 	task["error"] = nil
 	task["finished_at"] = tasks.NowISO()
 	task["nfo_path"] = writeNfoPath
-	s.notifyFnos(task)
 	return nil
 }
 

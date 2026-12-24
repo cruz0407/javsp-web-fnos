@@ -1827,9 +1827,8 @@ func SmartPlanFields(decision Decision, config map[string]any, manualRecords map
 			add(&gaps, "预览")
 		}
 	}
-	// 207: a new film's missing preview.jpg is generated in parallel with the
-	// scrape (paired preview child), so the gap list names it too and stays
-	// consistent with created_tasks (one gap per created child task).
+	// 257: a film's missing preview.jpg is generated as an internal step of the
+	// primary task, so the gap list still names it while only one task is made.
 	if state == "new" && ToBool(decision["preview_missing"]) {
 		add(&gaps, "预览")
 	}

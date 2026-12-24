@@ -794,21 +794,21 @@ func (a *App) onTaskFinish(task tasks.Task) {
 	if task.String("status") != string(contracts.TaskSucceeded) {
 		return
 	}
+	a.queueLocalPreview(task)
 	if a.FnosScheduler != nil {
 		paths := outputPaths(task)
 		if len(paths) > 0 {
 			a.FnosScheduler.QueueAutoSync(paths)
 		}
 	}
-	a.queueLocalPreview(task)
 }
 
-// queueLocalPreview mirrors tasks._queue_local_preview: only a succeeded scrape
-// task (task_type "scrape" or unset) queues the film's missing preview.jpg into
-// the local background generator (force=false). The returned log line is
-// appended to log_tail — the manager persists the task right after OnFinish —
-// and any failure (or an already present preview) is log-only: the scrape
-// status and result are never touched.
+// queueLocalPreview generates the film's missing preview.jpg as an internal
+// step of the succeeded scrape task (257): OnFinish runs before the manager
+// persists the terminal status, so the preview finishes inside the same task
+// and the task is never marked succeeded while a separate preview task/cards
+// is left behind. Failures (or an already present preview) are log-only: the
+// scrape status/result are untouched and the preview state records the error.
 func (a *App) queueLocalPreview(task tasks.Task) {
 	if taskType := task.String("task_type"); taskType != "" && taskType != "scrape" {
 		return
@@ -816,29 +816,61 @@ func (a *App) queueLocalPreview(task tasks.Task) {
 	if a.Artwork == nil {
 		return
 	}
+	appendLog := func(lines ...string) {
+		logs := tasks.ToStrings(task["log_tail"])
+		logs = append(logs, lines...)
+		task["log_tail"] = logs
+	}
 	defer func() {
 		if recover() != nil {
-			task["log_tail"] = append(tasks.ToStrings(task["log_tail"]), "影片预览图排队失败，已保留刮削结果")
+			appendLog("本地预览图生成失败，已保留刮削结果")
 		}
 	}()
-	// 207: QueueScrapePreview hands the item to a background goroutine that
-	// keeps reading the task fields (id/type/input_*/progress.output/
-	// file_organizer.organized_files/...) after this returns. Deliver an
-	// independent deep snapshot across the async boundary so appending
-	// log_tail below (and the caller's later persistence/mutation) can never
-	// race the preview worker on either the task map or its nested maps and
-	// slices.
+	// Freeze the item this synchronous step reads so the caller's later
+	// persistence/mutation cannot race nested maps/slices.
 	var snapshot map[string]any
 	if copied, ok := tasks.DeepCopyValue(map[string]any(task)).(map[string]any); ok {
 		snapshot = copied
 	} else {
 		return
 	}
-	line := a.Artwork.QueueScrapePreview(snapshot)
-	if line == "" {
+	video := a.Artwork.ResolveTaskVideo(snapshot)
+	if video == "" {
+		appendLog("预览图未生成：未找到本地视频文件")
 		return
 	}
-	task["log_tail"] = append(tasks.ToStrings(task["log_tail"]), line)
+	if !a.Artwork.TaskPreviewGap(video).Missing {
+		appendLog("预览图已存在，跳过生成")
+		if a.Tasks != nil {
+			_, _ = a.Tasks.ReconcilePairedPreviewChildren(context.Background(), task.ID(), "主任务完成时预览图已存在")
+		}
+		return
+	}
+	var lines []string
+	result, err := a.Artwork.GenerateTaskPreview(task.ID(), snapshot, false, func(line string) {
+		lines = append(lines, line)
+	})
+	appendLog(lines...)
+	if err != nil {
+		if len(lines) == 0 || !strings.Contains(lines[len(lines)-1], "失败") {
+			appendLog("本地预览图生成失败：" + err.Error())
+		}
+		return
+	}
+	if result.Reused {
+		appendLog("预览图已存在，跳过生成")
+		if a.Tasks != nil {
+			_, _ = a.Tasks.ReconcilePairedPreviewChildren(context.Background(), task.ID(), "主任务完成时预览图已存在")
+		}
+		return
+	}
+	appendLog(fmt.Sprintf("本地预览图已生成：%d/%d 帧", result.FramesDone, result.FramesTotal))
+	// Resolve any historical paired preview child once the film's preview.jpg
+	// is truly present (a failed child stays failed with its audit fields, but
+	// is marked as reconciled by this primary task).
+	if a.Tasks != nil {
+		_, _ = a.Tasks.ReconcilePairedPreviewChildren(context.Background(), task.ID(), "主任务已生成预览图")
+	}
 }
 
 // outputPaths mirrors the save_dir/organized_files extraction used by the fnos

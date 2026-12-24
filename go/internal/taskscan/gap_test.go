@@ -78,14 +78,13 @@ func TestCreateGapPlanAndRunNewMovie(t *testing.T) {
 		t.Fatalf("plan status=%s error=%s", record.String("status"), record.String("error"))
 	}
 	plan = tasks.MapValue(record["gap_plan"])
-	// 207: a new film without NFO and without preview.jpg has two gaps and two
-	// children (the scrape child plus its parallel preview child), so the gap
-	// count and created_tasks agree.
-	wantMessage := "本地缺口计划完成：检查 1 部，发现 2 项缺口；直接创建 2 个修复子任务，跳过完整片 0 部。"
+	// 257: a new film without NFO and without preview.jpg has two gaps but one
+	// primary task (the preview gap is an internal step of that task).
+	wantMessage := "本地缺口计划完成：检查 1 部，发现 2 项缺口；直接创建 1 个修复子任务，跳过完整片 0 部。"
 	if plan["phase"] != "done" || plan["message"] != wantMessage {
 		t.Fatalf("final gap_plan phase=%v message=%q", plan["phase"], plan["message"])
 	}
-	if plan["checked"].(float64) != 1 || plan["total"].(float64) != 1 || plan["created"].(float64) != 2 ||
+	if plan["checked"].(float64) != 1 || plan["total"].(float64) != 1 || plan["created"].(float64) != 1 ||
 		plan["skipped_active"].(float64) != 0 || plan["failed"].(float64) != 0 {
 		t.Fatalf("final counters=%v", plan)
 	}
@@ -114,7 +113,7 @@ func TestCreateGapPlanAndRunNewMovie(t *testing.T) {
 	}
 
 	batch := tasks.MapValue(record["gap_batch"])
-	if batch["total_films"].(float64) != 1 || batch["gap_total"].(float64) != 2 || batch["created_tasks"].(float64) != 2 ||
+	if batch["total_films"].(float64) != 1 || batch["gap_total"].(float64) != 2 || batch["created_tasks"].(float64) != 1 ||
 		batch["skipped_complete"].(float64) != 0 || batch["skipped_attention"].(float64) != 0 ||
 		batch["skipped_active"].(float64) != 0 || batch["failed"].(float64) != 0 || batch["message"] != wantMessage {
 		t.Fatalf("gap_batch=%v", batch)
@@ -132,26 +131,23 @@ func TestCreateGapPlanAndRunNewMovie(t *testing.T) {
 		t.Fatalf("log tail missing start line: %v", logs)
 	}
 
-	// Two children share the plan batch: the scrape task (owns config_path) and
-	// the paired preview task that runs in parallel with it.
+	// 257: one primary scrape child owns both gaps; no separate preview child.
 	ids := env.taskIDs()
-	if len(ids) != 3 {
+	if len(ids) != 2 {
 		t.Fatalf("task ids=%v", ids)
 	}
-	var child, previewChild tasks.Task
+	var child tasks.Task
 	for _, id := range ids {
 		if id == planID {
 			continue
 		}
-		record := env.record(id)
-		if record.String("task_type") == "preview" {
-			previewChild = record
-			continue
-		}
-		child = record
+		child = env.record(id)
 	}
 	if child == nil {
 		t.Fatal("child scrape task missing")
+	}
+	if child.String("task_type") == "preview" || child.String("parallel_preview_of") != "" {
+		t.Fatalf("new film must not create a separate preview task: %v", child)
 	}
 	if child.String("batch_id") != planID {
 		t.Fatalf("child batch_id=%q", child.String("batch_id"))
@@ -165,17 +161,10 @@ func TestCreateGapPlanAndRunNewMovie(t *testing.T) {
 	if _, err := os.Stat(child.String("config_path")); err != nil {
 		t.Fatalf("child config not written: %v", err)
 	}
-	if previewChild == nil {
-		t.Fatal("parallel preview child missing")
+	if !child.Bool("preview_gap") || child.String("preview_reason") != "缺少 preview.jpg" {
+		t.Fatalf("primary must carry the preview gap: %v", child)
 	}
-	if previewChild.String("batch_id") != planID || previewChild.String("input_directory") != video ||
-		!previewChild.Bool("preview_gap") || previewChild.String("parallel_preview_of") != child.ID() {
-		t.Fatalf("preview child=%v scrape=%v", previewChild, child)
-	}
-	if logs := previewChild.Strings("log_tail"); len(logs) != 1 || logs[0] != "任务已排队：本地生成预览（不联网）：缺少 preview.jpg" {
-		t.Fatalf("preview child log=%v", logs)
-	}
-	if env.manager.PendingCount() != 2 {
+	if env.manager.PendingCount() != 1 {
 		t.Fatalf("children not enqueued: pending=%d", env.manager.PendingCount())
 	}
 }
@@ -410,8 +399,8 @@ func TestGapPlanNewMovieParallelPreviewIsIdempotent(t *testing.T) {
 		t.Fatalf("first plan failed: %s", env.record(firstID).String("error"))
 	}
 	idsAfterFirst := append([]string(nil), env.taskIDs()...)
-	if len(idsAfterFirst) != 3 {
-		t.Fatalf("first plan should create scrape + preview children: %v", idsAfterFirst)
+	if len(idsAfterFirst) != 2 {
+		t.Fatalf("first plan should create plan + one primary scrape child: %v", idsAfterFirst)
 	}
 
 	secondRec := env.do(http.MethodPost, "/api/tasks/plan", map[string]any{"input_directory": movieDir})
@@ -455,14 +444,10 @@ func TestGapPlanNewMovieParallelPreviewIsIdempotent(t *testing.T) {
 	}
 }
 
-// TestGapPlanParallelPreviewChildIsNotBlockedByBatchConcurrency checks the
-// shape of the pair created for one new film: the scrape child keeps the preset
-// concurrency, the paired preview child carries parallel_preview_of pointing at
-// it and the retained 207 concurrency+1 field, and both await the Manager. The
-// Manager now releases the preview only after its primary task enters execution
-// (tasks.TestPairedPreviewRotatesWithItsOwnFilmTask); queued films no longer
-// pre-run preview extraction.
-func TestGapPlanParallelPreviewChildIsNotBlockedByBatchConcurrency(t *testing.T) {
+// TestGapPlanNewMovieSingleScrapeTaskWithPreviewGap checks the 257 shape for
+// one new film: only one primary scrape task is created (no paired preview
+// child), it keeps the preset concurrency and carries the preview gap.
+func TestGapPlanNewMovieSingleScrapeTaskWithPreviewGap(t *testing.T) {
 	env := newTestEnv(t)
 	env.seedPresets()
 	movieDir, _ := makeMovieDir(t, env.root, "movies", "ABC-123")
@@ -488,33 +473,26 @@ func TestGapPlanParallelPreviewChildIsNotBlockedByBatchConcurrency(t *testing.T)
 		}
 		byType[taskType] = record
 	}
-	scrape, preview := byType["scrape"], byType["preview"]
-	if scrape == nil || preview == nil {
-		t.Fatalf("paired children missing: scrape=%v preview=%v", scrape, preview)
+	scrape := byType["scrape"]
+	if scrape == nil || byType["preview"] != nil {
+		t.Fatalf("single scrape child missing or preview child still created: %v", byType)
 	}
 	if value, ok := scrape.Int("task_concurrency"); !ok || value != 1 {
 		t.Fatalf("scrape task_concurrency=%v (%v)", value, ok)
 	}
-	// Preview slot = preset concurrency + 1 so the Manager's batch cap lets the
-	// preview start while its scrape task runs (tasks.TestTakePendingAllowsPairedPreviewChild).
-	if value, ok := preview.Int("task_concurrency"); !ok || value != 2 {
-		t.Fatalf("paired preview task_concurrency=%v (%v)", value, ok)
+	if !scrape.Bool("preview_gap") || scrape.String("parallel_preview_of") != "" {
+		t.Fatalf("scrape task must carry preview_gap itself: %v", scrape)
 	}
-	if preview.String("parallel_preview_of") != scrape.ID() || preview.String("batch_id") != scrape.String("batch_id") {
-		t.Fatalf("preview child not paired in the plan batch: %v scrape=%v", preview, scrape)
-	}
-	if env.manager.PendingCount() != 2 {
+	if env.manager.PendingCount() != 1 {
 		t.Fatalf("pending=%d", env.manager.PendingCount())
 	}
 }
 
-// TestGapPlanCopyStateGetsParallelPreviewChild is the 207 rework for the
-// owner's FC2-PPV-2526023 case: state=copy with a missing preview.jpg used to
-// create only the copy child, so a failed copy left the preview ungenerated.
-// Now the film gets a paired preview child that runs in parallel; the two gaps
-// (简介 + 预览) match the two created children, and a second plan while both
-// are active creates nothing.
-func TestGapPlanCopyStateGetsParallelPreviewChild(t *testing.T) {
+// TestGapPlanCopyStateSingleTaskWithPreviewGap covers the 257 single-task
+// shape for state=copy with a missing preview.jpg: one copy child carries both
+// gaps (简介 + 预览) and runs the preview internally; a second plan while it is
+// active creates nothing.
+func TestGapPlanCopyStateSingleTaskWithPreviewGap(t *testing.T) {
 	env := newTestEnv(t)
 	env.enableCopywritingPreset()
 	movieDir, video := makeMovieDir(t, env.root, "movies", "ABC-123")
@@ -542,7 +520,7 @@ func TestGapPlanCopyStateGetsParallelPreviewChild(t *testing.T) {
 		t.Fatalf("status=%s error=%s", record.String("status"), record.String("error"))
 	}
 	plan := tasks.MapValue(record["gap_plan"])
-	if plan["message"] != "本地缺口计划完成：检查 1 部，发现 2 项缺口；直接创建 2 个修复子任务，跳过完整片 0 部。" {
+	if plan["message"] != "本地缺口计划完成：检查 1 部，发现 2 项缺口；直接创建 1 个修复子任务，跳过完整片 0 部。" {
 		t.Fatalf("message=%q", plan["message"])
 	}
 	item := plan["items"].([]any)[0].(map[string]any)
@@ -558,7 +536,7 @@ func TestGapPlanCopyStateGetsParallelPreviewChild(t *testing.T) {
 		t.Fatalf("actions=%v", actions)
 	}
 	batch := tasks.MapValue(record["gap_batch"])
-	if batch["gap_total"].(float64) != 2 || batch["created_tasks"].(float64) != 2 ||
+	if batch["gap_total"].(float64) != 2 || batch["created_tasks"].(float64) != 1 ||
 		batch["skipped_active"].(float64) != 0 || batch["message"] != plan["message"] {
 		t.Fatalf("gap_batch=%v", batch)
 	}
@@ -568,49 +546,34 @@ func TestGapPlanCopyStateGetsParallelPreviewChild(t *testing.T) {
 	}
 
 	ids := env.taskIDs()
-	if len(ids) != 3 {
+	if len(ids) != 2 {
 		t.Fatalf("task ids=%v", ids)
 	}
-	var copyChild, previewChild tasks.Task
+	var copyChild tasks.Task
 	for _, id := range ids {
 		if id == firstID {
 			continue
 		}
-		child := env.record(id)
-		if child.String("task_type") == "preview" {
-			previewChild = child
-			continue
-		}
-		copyChild = child
+		copyChild = env.record(id)
 	}
 	if copyChild == nil || copyChild.String("task_type") != "copy" || copyChild.String("batch_id") != firstID {
 		t.Fatalf("copy child=%v", copyChild)
 	}
-	// The copy task keeps preview_gap as the fallback when the paired preview
-	// child fails, and its own batch slot stays at the preset concurrency.
-	if !copyChild.Bool("preview_gap") {
-		t.Fatalf("copy child must keep preview_gap: %v", copyChild)
+	if !copyChild.Bool("preview_gap") || copyChild.String("parallel_preview_of") != "" {
+		t.Fatalf("copy child must own preview_gap and no paired preview: %v", copyChild)
+	}
+	if copyChild.String("input_directory") != video {
+		t.Fatalf("copy child video=%q", copyChild.String("input_directory"))
 	}
 	if value, ok := copyChild.Int("task_concurrency"); !ok || value != 1 {
 		t.Fatalf("copy task_concurrency=%v (%v)", value, ok)
 	}
-	if previewChild == nil || previewChild.String("batch_id") != firstID ||
-		previewChild.String("parallel_preview_of") != copyChild.ID() ||
-		previewChild.String("input_directory") != video || !previewChild.Bool("preview_gap") {
-		t.Fatalf("preview child=%v copy=%v", previewChild, copyChild)
-	}
-	if value, ok := previewChild.Int("task_concurrency"); !ok || value != 2 {
-		t.Fatalf("paired preview task_concurrency=%v (%v)", value, ok)
-	}
-	if logs := previewChild.Strings("log_tail"); len(logs) != 1 || logs[0] != "任务已排队：本地生成预览（不联网）：缺少 preview.jpg" {
-		t.Fatalf("preview child log=%v", logs)
-	}
-	if env.manager.PendingCount() != 2 {
+	if env.manager.PendingCount() != 1 {
 		t.Fatalf("children not enqueued: pending=%d", env.manager.PendingCount())
 	}
 
-	// Idempotency: while the copy + preview pair is active, another plan for
-	// the same folder creates no child (skipped counts the film once).
+	// Idempotency: while the copy task is active, another plan for the same
+	// folder creates no child (skipped counts the film once).
 	secondRec := env.do(http.MethodPost, "/api/tasks/plan", map[string]any{"input_directory": movieDir})
 	secondID := decodeJSONMap(t, secondRec)["plan_id"].(string)
 	var secondTask tasks.Task
@@ -634,15 +597,15 @@ func TestGapPlanCopyStateGetsParallelPreviewChild(t *testing.T) {
 	if secondPlan["created"].(float64) != 0 || secondPlan["skipped_active"].(float64) != 1 {
 		t.Fatalf("second plan counters=%v", secondPlan)
 	}
-	if got := env.taskIDs(); len(got) != 4 { // plan + copy + preview + second plan only
+	if got := env.taskIDs(); len(got) != 3 { // plan + copy + second plan only
 		t.Fatalf("second plan created children: %v", got)
 	}
 }
 
-// TestGapPlanRepairStateGetsParallelPreviewChild covers state=repair with a
-// missing preview.jpg: the repair child and a paired preview child run in
-// parallel, so a failed artwork repair no longer blocks the local preview.
-func TestGapPlanRepairStateGetsParallelPreviewChild(t *testing.T) {
+// TestGapPlanRepairStateSingleTaskWithPreviewGap covers state=repair with a
+// missing preview.jpg: one artwork_repair child carries preview_gap and runs
+// the preview internally.
+func TestGapPlanRepairStateSingleTaskWithPreviewGap(t *testing.T) {
 	env := newTestEnv(t)
 	env.seedPresets()
 	movieDir, video := makeMovieDir(t, env.root, "movies", "ABC-123")
@@ -672,7 +635,7 @@ func TestGapPlanRepairStateGetsParallelPreviewChild(t *testing.T) {
 		t.Fatalf("status=%s error=%s", record.String("status"), record.String("error"))
 	}
 	plan := tasks.MapValue(record["gap_plan"])
-	if plan["message"] != "本地缺口计划完成：检查 1 部，发现 2 项缺口；直接创建 2 个修复子任务，跳过完整片 0 部。" {
+	if plan["message"] != "本地缺口计划完成：检查 1 部，发现 2 项缺口；直接创建 1 个修复子任务，跳过完整片 0 部。" {
 		t.Fatalf("message=%q", plan["message"])
 	}
 	item := plan["items"].([]any)[0].(map[string]any)
@@ -685,37 +648,27 @@ func TestGapPlanRepairStateGetsParallelPreviewChild(t *testing.T) {
 	}
 
 	ids := env.taskIDs()
-	if len(ids) != 3 {
+	if len(ids) != 2 {
 		t.Fatalf("task ids=%v", ids)
 	}
-	var repairChild, previewChild tasks.Task
+	var repairChild tasks.Task
 	for _, id := range ids {
 		if id == planID {
 			continue
 		}
-		child := env.record(id)
-		if child.String("task_type") == "preview" {
-			previewChild = child
-			continue
-		}
-		repairChild = child
+		repairChild = env.record(id)
 	}
 	if repairChild == nil || repairChild.String("task_type") != "artwork_repair" ||
 		repairChild.String("batch_id") != planID || !repairChild.Bool("preview_gap") || repairChild.Bool("copy_gap") {
 		t.Fatalf("repair child=%v", repairChild)
 	}
+	if repairChild.String("input_directory") != video || repairChild.String("parallel_preview_of") != "" {
+		t.Fatalf("repair child video/pair=%q/%q", repairChild.String("input_directory"), repairChild.String("parallel_preview_of"))
+	}
 	if value, ok := repairChild.Int("task_concurrency"); !ok || value != 1 {
 		t.Fatalf("repair task_concurrency=%v (%v)", value, ok)
 	}
-	if previewChild == nil || previewChild.String("batch_id") != planID ||
-		previewChild.String("parallel_preview_of") != repairChild.ID() ||
-		previewChild.String("input_directory") != video {
-		t.Fatalf("preview child=%v repair=%v", previewChild, repairChild)
-	}
-	if value, ok := previewChild.Int("task_concurrency"); !ok || value != 2 {
-		t.Fatalf("paired preview task_concurrency=%v (%v)", value, ok)
-	}
-	if env.manager.PendingCount() != 2 {
+	if env.manager.PendingCount() != 1 {
 		t.Fatalf("pending=%d", env.manager.PendingCount())
 	}
 }

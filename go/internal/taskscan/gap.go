@@ -424,32 +424,6 @@ func (s *Service) makePreviewTask(paths []string, decision tasks.Decision, prese
 	}
 }
 
-// makeParallelPreviewTask builds the preview child paired with a film's
-// primary repair child (207/234): a "new" film's scrape child, a copy state's
-// copy child or a repair state's artwork_repair child. The local preview is
-// ffmpeg frame extraction that does not depend on the scrape, copy or artwork
-// result, so it runs in parallel once the primary task entered execution and
-// still finishes when the copy/repair task fails. The child is linked to its
-// primary task through parallel_preview_of so the active-child filter treats
-// the pair as one film instead of a duplicate AND the Manager only releases the
-// preview after its own primary task started (queued films never pre-extract
-// frames). task_concurrency keeps its 207 value (concurrency+1) for existing
-// stored rows; the Manager no longer uses it to let a paired child jump the
-// batch cap.
-func (s *Service) makeParallelPreviewTask(paths []string, decision tasks.Decision, presetID string, snapshot *tasks.PresetSnapshot, batchID, primaryID string, concurrency int) tasks.Task {
-	task := s.makePreviewTask(paths, decision, presetID, snapshot, batchID)
-	reason := rawString(map[string]any(decision), "preview_reason")
-	if strings.TrimSpace(reason) == "" {
-		reason = "缺少 preview.jpg"
-	}
-	task["incremental_reason"] = reason
-	task["preview_reason"] = reason
-	task["log_tail"] = []string{"任务已排队：本地生成预览（不联网）：" + reason}
-	task["parallel_preview_of"] = primaryID
-	task["task_concurrency"] = tasks.ClampInt(concurrency+1, 2, tasks.MaxWorkers)
-	return task
-}
-
 // makeRepairTask mirrors tasks.newRepairTask (artwork_repair child with the
 // optional copy-need merge).
 func (s *Service) makeRepairTask(paths []string, decision tasks.Decision, presetID string, snapshot *tasks.PresetSnapshot, batchID string) tasks.Task {
@@ -493,25 +467,16 @@ func (s *Service) makeRepairTask(paths []string, decision tasks.Decision, preset
 // is always false for smart-plan children).
 func (s *Service) childTasksForDecision(ctx context.Context, paths []string, decision tasks.Decision, presetID string, snapshot *tasks.PresetSnapshot, batchID string, concurrency int) ([]tasks.Task, error) {
 	state := tasks.DecisionState(decision)
-	previewMissing := tasks.ToBool(map[string]any(decision)["preview_missing"])
-	// pairPreview appends the paired preview child when the film's preview.jpg
-	// is missing: the local preview does not depend on the primary child's
-	// scrape/copy/artwork result, so it runs in parallel and survives a failed
-	// primary task (207 rework: copy/repair states, not only new).
-	pairPreview := func(primary tasks.Task) []tasks.Task {
-		children := []tasks.Task{primary}
-		if previewMissing {
-			children = append(children, s.makeParallelPreviewTask(paths, decision, presetID, snapshot, batchID, primary.ID(), concurrency))
-		}
-		return children
-	}
+	// 257: one primary task per film. A missing preview.jpg is recorded on the
+	// primary task (preview_gap/preview_reason) and generated as an internal
+	// step of that task; no separate paired preview child is created.
 	switch state {
 	case "copy":
-		return pairPreview(s.makeCopyTask(paths, decision, presetID, snapshot, batchID)), nil
+		return []tasks.Task{s.makeCopyTask(paths, decision, presetID, snapshot, batchID)}, nil
 	case "actors":
-		return pairPreview(s.makeActorBackfillTask(paths, decision, presetID, snapshot, batchID)), nil
+		return []tasks.Task{s.makeActorBackfillTask(paths, decision, presetID, snapshot, batchID)}, nil
 	case "repair":
-		return pairPreview(s.makeRepairTask(paths, decision, presetID, snapshot, batchID)), nil
+		return []tasks.Task{s.makeRepairTask(paths, decision, presetID, snapshot, batchID)}, nil
 	case "preview":
 		return []tasks.Task{s.makePreviewTask(paths, decision, presetID, snapshot, batchID)}, nil
 	case "new":
@@ -523,7 +488,9 @@ func (s *Service) childTasksForDecision(ctx context.Context, paths []string, dec
 		if err != nil {
 			return nil, err
 		}
-		return pairPreview(task), nil
+		task["preview_gap"] = tasks.ToBool(map[string]any(decision)["preview_missing"])
+		task["preview_reason"] = rawString(map[string]any(decision), "preview_reason")
+		return []tasks.Task{task}, nil
 	}
 	return nil, nil
 }

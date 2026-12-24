@@ -206,10 +206,9 @@ func TestPrepareTasksCreatesActorBackfillChild(t *testing.T) {
 	}
 }
 
-// TestPrepareTasksActorGapPairedWithMissingPreview keeps the preview pairing:
-// state=actors with a missing preview.jpg yields the actor child plus a paired
-// preview child linked through parallel_preview_of.
-func TestPrepareTasksActorGapPairedWithMissingPreview(t *testing.T) {
+// TestPrepareTasksActorGapWithMissingPreviewIsSingleTask: 257 keeps one primary
+// actor task carrying preview_gap; no separate paired preview child is made.
+func TestPrepareTasksActorGapWithMissingPreviewIsSingleTask(t *testing.T) {
 	media, _, _ := newIncrementalEnv(t)
 	folder, _ := makeMovieDir(t)
 	writeMovieNFO(t, folder, actorGapNFO)
@@ -225,18 +224,15 @@ func TestPrepareTasksActorGapPairedWithMissingPreview(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PrepareTasks: %v", err)
 	}
-	if len(result.Prepared) != 2 {
-		t.Fatalf("prepared=%d", len(result.Prepared))
+	if len(result.Prepared) != 1 {
+		t.Fatalf("prepared=%d want 1 (single actor primary): %+v", len(result.Prepared), result.Prepared)
 	}
-	actor, preview := result.Prepared[0], result.Prepared[1]
-	if actor.String("task_type") != "actor_backfill" || preview.String("task_type") != "preview" {
-		t.Fatalf("children=%s,%s", actor.String("task_type"), preview.String("task_type"))
+	actor := result.Prepared[0]
+	if actor.String("task_type") != "actor_backfill" || actor.String("parallel_preview_of") != "" {
+		t.Fatalf("child=%v", actor)
 	}
-	if preview.String("parallel_preview_of") != actor.ID() {
-		t.Fatalf("parallel_preview_of=%q want %q", preview.String("parallel_preview_of"), actor.ID())
-	}
-	if !ToBool(actor["preview_gap"]) || !ToBool(preview["preview_gap"]) {
-		t.Fatalf("preview_gap flags actor=%v preview=%v", actor["preview_gap"], preview["preview_gap"])
+	if !ToBool(actor["preview_gap"]) {
+		t.Fatalf("actor must carry preview_gap: %v", actor)
 	}
 }
 

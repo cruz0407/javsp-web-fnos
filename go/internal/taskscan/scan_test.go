@@ -417,12 +417,12 @@ func TestRunScanCreatesChildTask(t *testing.T) {
 		t.Fatalf("scan timestamps missing: %v", record)
 	}
 	scan := tasks.MapValue(record["scan"])
-	// 207: the new film gets two children (scrape + paired preview), while the
-	// discovered file is still counted once.
-	if scan["created_tasks"].(float64) != 2 || scan["discovered_files"].(float64) != 1 || scan["decisions_total"].(float64) != 1 {
+	// 257: the new film gets one primary scrape child (preview is internal),
+	// while the discovered file is still counted once.
+	if scan["created_tasks"].(float64) != 1 || scan["discovered_files"].(float64) != 1 || scan["decisions_total"].(float64) != 1 {
 		t.Fatalf("scan counters=%v", scan)
 	}
-	if scan["message"] != "扫描完成，已创建 2 个处理任务（分 P 已合并），跳过 0 个已在队列中的影片；新影片 1" {
+	if scan["message"] != "扫描完成，已创建 1 个处理任务（分 P 已合并），跳过 0 个已在队列中的影片；新影片 1" {
 		t.Fatalf("scan message=%q", scan["message"])
 	}
 	counts := scan["incremental_counts"].(map[string]any)
@@ -448,23 +448,18 @@ func TestRunScanCreatesChildTask(t *testing.T) {
 		t.Fatalf("nfo availability=%v", nfoCounts)
 	}
 
-	// Child scrape task persisted with the scan batch and an incremental check,
-	// plus the paired preview child running in parallel with it.
+	// Child scrape task persisted with the scan batch and an incremental check;
+	// no separate preview child is created.
 	ids := env.taskIDs()
-	if len(ids) != 3 {
+	if len(ids) != 2 {
 		t.Fatalf("task ids=%v", ids)
 	}
-	var child, previewChild tasks.Task
+	var child tasks.Task
 	for _, id := range ids {
 		if id == scanID {
 			continue
 		}
-		record := env.record(id)
-		if record.String("task_type") == "preview" {
-			previewChild = record
-			continue
-		}
-		child = record
+		child = env.record(id)
 	}
 	if child == nil {
 		t.Fatal("child scrape task not persisted")
@@ -485,11 +480,10 @@ func TestRunScanCreatesChildTask(t *testing.T) {
 	if child.String("preset_name") != "默认配置" {
 		t.Fatalf("child preset_name=%q", child.String("preset_name"))
 	}
-	if previewChild == nil || previewChild.String("batch_id") != scanID ||
-		previewChild.String("parallel_preview_of") != child.ID() || !previewChild.Bool("preview_gap") {
-		t.Fatalf("parallel preview child=%v", previewChild)
+	if !child.Bool("preview_gap") || child.String("parallel_preview_of") != "" {
+		t.Fatalf("primary scrape child must own preview_gap: %v", child)
 	}
-	if env.manager.PendingCount() != 2 {
+	if env.manager.PendingCount() != 1 {
 		t.Fatalf("children not enqueued: pending=%d", env.manager.PendingCount())
 	}
 }
@@ -763,11 +757,10 @@ func TestRescanAfterScanCacheInvalidationKeepsLibrary(t *testing.T) {
 	}
 }
 
-// TestRunScanCopyStateCreatesParallelPreviewChild is the 207 rework on the
+// TestRunScanCopyStateCreatesSingleTaskWithPreviewGap covers the 257
 // skip_scraped smart-scan path: a state=copy film with a missing preview.jpg
-// gets the copy child plus its paired preview child (209-style pair), both
-// counted as created tasks while the discovered file is counted once.
-func TestRunScanCopyStateCreatesParallelPreviewChild(t *testing.T) {
+// gets one copy child carrying preview_gap; the discovered file is counted once.
+func TestRunScanCopyStateCreatesSingleTaskWithPreviewGap(t *testing.T) {
 	env := newTestEnv(t)
 	env.enableCopywritingPreset()
 	movieDir, _ := makeMovieDir(t, env.root, "movies", "ABC-123")
@@ -795,10 +788,10 @@ func TestRunScanCopyStateCreatesParallelPreviewChild(t *testing.T) {
 		t.Fatalf("scan status=%s error=%s", record.String("status"), record.String("error"))
 	}
 	scan := tasks.MapValue(record["scan"])
-	if scan["created_tasks"].(float64) != 2 || scan["discovered_files"].(float64) != 1 || scan["decisions_total"].(float64) != 1 {
+	if scan["created_tasks"].(float64) != 1 || scan["discovered_files"].(float64) != 1 || scan["decisions_total"].(float64) != 1 {
 		t.Fatalf("scan counters=%v", scan)
 	}
-	if scan["message"] != "扫描完成，已创建 2 个处理任务（分 P 已合并），跳过 0 个已在队列中的影片；补简介 1" {
+	if scan["message"] != "扫描完成，已创建 1 个处理任务（分 P 已合并），跳过 0 个已在队列中的影片；补简介 1" {
 		t.Fatalf("scan message=%q", scan["message"])
 	}
 	decision := scan["decisions"].([]any)[0].(map[string]any)
@@ -814,29 +807,23 @@ func TestRunScanCopyStateCreatesParallelPreviewChild(t *testing.T) {
 		t.Fatalf("scan gap_counts=%v", gapCounts)
 	}
 
-	var copyChild, previewChild tasks.Task
+	var copyChild tasks.Task
 	for _, id := range env.taskIDs() {
 		if id == scanID {
 			continue
 		}
-		child := env.record(id)
-		if child.String("task_type") == "preview" {
-			previewChild = child
-			continue
-		}
-		copyChild = child
+		copyChild = env.record(id)
 	}
 	if copyChild == nil || copyChild.String("task_type") != "copy" || copyChild.String("batch_id") != scanID {
 		t.Fatalf("copy child=%v", copyChild)
 	}
-	if previewChild == nil || previewChild.String("batch_id") != scanID ||
-		previewChild.String("parallel_preview_of") != copyChild.ID() || !previewChild.Bool("preview_gap") {
-		t.Fatalf("paired preview child=%v (copy=%v)", previewChild, copyChild)
+	if !copyChild.Bool("preview_gap") || copyChild.String("parallel_preview_of") != "" {
+		t.Fatalf("copy child must carry preview_gap itself: %v", copyChild)
 	}
-	if value, ok := previewChild.Int("task_concurrency"); !ok || value != 2 {
-		t.Fatalf("paired preview task_concurrency=%v (%v)", value, ok)
+	if value, ok := copyChild.Int("task_concurrency"); !ok || value != 1 {
+		t.Fatalf("copy task_concurrency=%v (%v)", value, ok)
 	}
-	if env.manager.PendingCount() != 2 {
+	if env.manager.PendingCount() != 1 {
 		t.Fatalf("children not enqueued: pending=%d", env.manager.PendingCount())
 	}
 }

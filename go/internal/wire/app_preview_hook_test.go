@@ -1,10 +1,12 @@
 package wire
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -14,6 +16,7 @@ import (
 
 	"javsp-go/internal/artwork"
 	"javsp-go/internal/contracts"
+	"javsp-go/internal/imaging"
 	"javsp-go/internal/tasks"
 )
 
@@ -56,6 +59,107 @@ func writeTestPreviewJPEG(t *testing.T, path string) {
 	}
 }
 
+// previewHookSuccessFFmpeg is a deterministic fake ffprobe/ffmpeg so OnFinish's
+// synchronous preview step can be tested end to end.
+func previewHookSuccessFFmpeg() *artwork.FFmpeg {
+	runner := artwork.CommandRunner(func(ctx context.Context, name string, args []string, timeout float64) (artwork.CommandResult, error) {
+		joined := strings.Join(args, " ")
+		switch {
+		case strings.Contains(joined, "-show_entries"):
+			meta := `{"format":{"filename":"/movies/ABC-123.mp4","size":"1048576","duration":"60.0"},` +
+				`"streams":[{"codec_type":"video","codec_name":"h264","width":1920,"height":1080,"r_frame_rate":"30000/1001","duration":"60.0"},` +
+				`{"codec_type":"audio","codec_name":"aac"}]}`
+			return artwork.CommandResult{ExitCode: 0, Stdout: []byte(meta)}, nil
+		case strings.Contains(joined, "-hwaccels"):
+			return artwork.CommandResult{ExitCode: 0, Stdout: []byte("Hardware acceleration methods:\nvaapi\n")}, nil
+		case strings.Contains(joined, "-init_hw_device"):
+			return artwork.CommandResult{ExitCode: 1, Stderr: []byte("Device creation failed: -19\n")}, nil
+		case strings.Contains(joined, "-version"):
+			return artwork.CommandResult{ExitCode: 0, Stdout: []byte("ffmpeg version 6.1\n")}, nil
+		}
+		for _, arg := range args {
+			if !strings.HasSuffix(strings.ToLower(arg), ".jpg") {
+				continue
+			}
+			seed := byte(0)
+			for i := 0; i < len(filepath.Base(arg)); i++ {
+				seed = seed*31 + filepath.Base(arg)[i]
+			}
+			img := imaging.Fill(320, 180, color.NRGBA{R: 40 + seed%150, G: 60 + seed/3%150, B: 90 + seed/7%150, A: 255})
+			var buf bytes.Buffer
+			if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 85}); err != nil {
+				continue
+			}
+			_ = os.MkdirAll(filepath.Dir(arg), 0o755)
+			_ = os.WriteFile(arg, buf.Bytes(), 0o644)
+		}
+		return artwork.CommandResult{ExitCode: 0}, nil
+	})
+	ff := artwork.NewFFmpeg(artwork.FFmpegDeps{
+		Env:      func(string) string { return "" },
+		LookPath: func(name string) (string, error) { return "/usr/bin/" + name, nil },
+		Run:      runner,
+		Glob:     func(pattern string) []string { matches, _ := filepath.Glob(pattern); return matches },
+		Access:   func(string) bool { return false },
+		Platform: "linux",
+		OSName:   "linux",
+	})
+	none := "none"
+	_ = ff.SetMode(&none)
+	return ff
+}
+
+// TestOnTaskFinishGeneratesPreviewBeforeReturnAndReconcilesHistoricalChild
+// proves the 257 single-task semantics: the preview is produced synchronously
+// inside the scrape task (preview.jpg exists when OnFinish returns, log says
+// generated), and an old failed paired preview child is marked reconciled while
+// keeping its original status/error audit.
+func TestOnTaskFinishGeneratesPreviewBeforeReturnAndReconcilesHistoricalChild(t *testing.T) {
+	app := newTestApp(t)
+	t.Cleanup(func() { artwork.ConfigureStillDecisionStore("") })
+	app.Artwork = artwork.New(artwork.Deps{
+		DataDir: app.Options.DataDir,
+		Tasks:   app.Tasks,
+		FFmpeg:  previewHookSuccessFFmpeg(),
+	})
+	folder := t.TempDir()
+	video := filepath.Join(folder, "ABC-123.mp4")
+	if err := os.WriteFile(video, []byte("video"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	paired := tasks.Task{
+		"id": "old-paired-preview", "task_type": "preview", "status": string(contracts.TaskFailed),
+		"input_directory": video, "input_files": []any{video},
+		"parallel_preview_of": "scrape-sync-preview", "error": "无法读取视频信息：文件不可解码",
+		"created_at": tasks.NowISO(),
+	}
+	if err := app.Tasks.Upsert(ctx, paired); err != nil {
+		t.Fatal(err)
+	}
+	task := scrapeTaskWithVideo("scrape-sync-preview", video)
+	app.onTaskFinish(task)
+	if got := lastLog(task); !strings.HasPrefix(got, "本地预览图已生成：") {
+		t.Fatalf("preview must finish synchronously before OnFinish returns: %v", tasks.ToStrings(task["log_tail"]))
+	}
+	if !tasks.ValidateImage(filepath.Join(folder, "preview.jpg")) {
+		t.Fatalf("preview.jpg missing when OnFinish returned: %v", tasks.ToStrings(task["log_tail"]))
+	}
+	if task.String("status") != string(contracts.TaskSucceeded) || task["error"] != nil {
+		t.Fatalf("preview step changed scrape status: %v", task)
+	}
+	reconciled, err := app.Tasks.Record(ctx, "old-paired-preview", false)
+	if err != nil || reconciled == nil {
+		t.Fatalf("reconciled record: %v %v", reconciled, err)
+	}
+	if reconciled.Status() != tasks.TaskFailed || reconciled.String("error") != "无法读取视频信息：文件不可解码" {
+		t.Fatalf("reconciliation must not forge success or erase the audit: %v", reconciled)
+	}
+	if reconciled.String("preview_reconciled_by") != "scrape-sync-preview" {
+		t.Fatalf("historical paired child not reconciled: %v", reconciled)
+	}
+}
+
 // scrapeTaskWithVideo mirrors the task dict the A2 Python worker hands to
 // OnFinish: succeeded scrape task with input_files and a final log tail.
 func scrapeTaskWithVideo(id, video string) tasks.Task {
@@ -75,10 +179,12 @@ func lastLog(task tasks.Task) string {
 	return logs[len(logs)-1]
 }
 
-// TestOnTaskFinishQueuesLocalPreviewForSucceededScrape is the 207 parity check
-// for tasks._queue_local_preview: a succeeded scrape queues the missing local
-// preview and appends the frozen log line without touching status or result.
-func TestOnTaskFinishQueuesLocalPreviewForSucceededScrape(t *testing.T) {
+// TestOnTaskFinishRunsLocalPreviewInsideSucceededScrape is the 257 check:
+// OnFinish runs the missing preview synchronously inside the scrape task before
+// the manager persists its terminal status, appending honest log lines without
+// touching status or result. The stubbed toolchain fails the preview, which is
+// reported in the task log/preview state and never as a separate preview task.
+func TestOnTaskFinishRunsLocalPreviewInsideSucceededScrape(t *testing.T) {
 	app := newPreviewHookApp(t)
 	folder := t.TempDir()
 	video := filepath.Join(folder, "ABC-123.mp4")
@@ -97,27 +203,25 @@ func TestOnTaskFinishQueuesLocalPreviewForSucceededScrape(t *testing.T) {
 	if progress := task["progress"]; progress != nil {
 		t.Fatalf("preview queue must not rewrite progress: %v", progress)
 	}
-	if got := lastLog(task); got != "影片预览图已加入后台生成队列" {
+	if got := lastLog(task); !strings.HasPrefix(got, "影片预览图生成失败：") {
 		t.Fatalf("log tail=%v", tasks.ToStrings(task["log_tail"]))
 	}
 	if got := tasks.ToStrings(task["log_tail"]); len(got) != 2 || got[0] != "JavSP 执行完成" {
 		t.Fatalf("existing log lines must be preserved: %v", got)
 	}
-	// The background generation fails on the stubbed toolchain; that failure
-	// stays in the preview state and never reaches the scrape task.
+	// The preview step completed (failed on the stubbed toolchain) before
+	// OnFinish returned; that failure stays in the preview state/log and never
+	// changes the scrape status or error.
 	waitForPreviewState(t, app, "scrape-1", "failed")
 	if task.String("status") != string(contracts.TaskSucceeded) || task["error"] != nil {
-		t.Fatalf("background preview failure leaked into the scrape task: %v", task)
+		t.Fatalf("preview failure leaked into the scrape task: %v", task)
 	}
 }
 
-// TestOnTaskFinishPreviewSnapshotIsolatedFromCallerMutation is the race
-// regression for the async preview boundary. After onTaskFinish returns, the
-// caller keeps mutating the task's top-level and nested maps/slices while the
-// background preview worker reads the item snapshot. Before queueLocalPreview
-// delivered an independent deep snapshot, `go test -race` reported concurrent
-// map read/write (the worker reading progress/file_organizer/input_files and
-// the caller appending log_tail).
+// TestOnTaskFinishPreviewSnapshotIsolatedFromCallerMutation keeps the item
+// snapshot boundary honest now that the preview step is synchronous: the task
+// record still owns its own map/nested values after OnFinish returns and a
+// later caller mutation cannot alter the preview state or log lines.
 func TestOnTaskFinishPreviewSnapshotIsolatedFromCallerMutation(t *testing.T) {
 	app := newPreviewHookApp(t)
 	folder := t.TempDir()
@@ -134,30 +238,30 @@ func TestOnTaskFinishPreviewSnapshotIsolatedFromCallerMutation(t *testing.T) {
 	task["input_files"] = inputFiles
 
 	app.onTaskFinish(task)
-	if got := lastLog(task); got != "影片预览图已加入后台生成队列" {
+	if got := lastLog(task); !strings.HasPrefix(got, "影片预览图生成失败：") {
 		t.Fatalf("log tail=%v", tasks.ToStrings(task["log_tail"]))
 	}
-	if logs := tasks.ToStrings(task["log_tail"]); len(logs) != 2 || logs[0] != "JavSP 执行完成" {
-		t.Fatalf("existing log lines must be preserved: %v", logs)
+	logsBefore := append([]string(nil), tasks.ToStrings(task["log_tail"])...)
+	if len(logsBefore) != 2 || logsBefore[0] != "JavSP 执行完成" {
+		t.Fatalf("existing log lines must be preserved: %v", logsBefore)
 	}
 	if task.String("status") != string(contracts.TaskSucceeded) || task["error"] != nil {
-		t.Fatalf("preview queue changed the scrape task: %v", task)
+		t.Fatalf("preview step changed the scrape task: %v", task)
 	}
 
-	// Mutate every field the background worker reads (top-level plus nested
-	// map/slice values) right after the async boundary. With a shared map the
-	// race detector reports concurrent read/write; with the snapshot it is silent.
+	// Mutate every field the preview step reads (top-level plus nested
+	// map/slice values) after OnFinish returns: the task log/state stay intact.
 	progressOutput["save_dir"] = filepath.Join(folder, "mutated")
 	organized[0] = filepath.Join(folder, "mutated.mp4")
 	inputFiles[0] = filepath.Join(folder, "mutated.mp4")
 	task["input_directory"] = filepath.Join(folder, "mutated.mp4")
 	task["id"] = "mutated"
 
-	// The worker still completes against the snapshot captured for the
-	// original task id, and the caller keeps its own persisted log line.
+	// The preview state belongs to the original task id and the caller keeps
+	// its own log lines; later mutation does not rewrite the preview state.
 	waitForPreviewState(t, app, "scrape-snapshot", "failed")
-	if got := lastLog(task); got != "影片预览图已加入后台生成队列" {
-		t.Fatalf("caller log tail changed: %v", tasks.ToStrings(task["log_tail"]))
+	if got := tasks.ToStrings(task["log_tail"]); len(got) != len(logsBefore) || got[len(got)-1] != logsBefore[len(logsBefore)-1] {
+		t.Fatalf("caller log tail changed: %v", got)
 	}
 	if task.String("id") != "mutated" {
 		t.Fatalf("caller task map must stay caller-owned: %v", task["id"])

@@ -71,27 +71,52 @@ var previewFilmWait = 330 * time.Second
 const previewFilmBusyMessage = "影片预览图正在其他任务中生成，请稍后重试"
 
 // GenerateTaskPreview mirrors local_preview.generate with the task defaults
-// (FRAME_COLUMNS, DEFAULT_BUDGET_SECONDS, force=false at the call site). 207:
-// it first claims the film-level single-flight (joining a concurrent generation
-// by another task id, e.g. the paired scrape task's post-success queue) and
-// then re-checks the preview gap so a preview.jpg produced while waiting is
-// reused instead of overwritten.
+// (FRAME_COLUMNS, DEFAULT_BUDGET_SECONDS, force=false at the call site). 257:
+// primary tasks run it as an internal step on their own task id; it claims the
+// film-level single-flight (joining any concurrent generation for the same
+// film) and re-checks the preview gap so a preview.jpg produced while waiting
+// is reused instead of overwritten.
 func (s *Service) GenerateTaskPreview(taskID string, item map[string]any, force bool, logf func(string)) (PreviewResult, error) {
+	return s.GenerateTaskPreviewContext(context.Background(), taskID, item, force, logf)
+}
+
+// GenerateTaskPreviewContext is GenerateTaskPreview with a cancellable context:
+// the preview step inside a primary task uses it so a failed/cancelled primary
+// task stops its ffprobe/ffmpeg work before the task records its terminal
+// state. It keeps the same film single-flight, gap re-check and ffmpeg slot
+// cap as the background queue.
+func (s *Service) GenerateTaskPreviewContext(ctx context.Context, taskID string, item map[string]any, force bool, logf func(string)) (PreviewResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		return PreviewResult{}, &PreviewError{Message: "预览图生成已停止"}
+	}
 	video := s.previewResolveVideo(item)
-	release, ok := s.acquirePreviewFilm(taskID, video, previewFilmWait)
+	release, ok := s.acquirePreviewFilmContext(ctx, taskID, video, previewFilmWait)
 	if !ok {
+		if ctx.Err() != nil {
+			return PreviewResult{}, &PreviewError{Message: "预览图生成已停止"}
+		}
 		return PreviewResult{}, &PreviewError{Message: previewFilmBusyMessage}
 	}
 	defer release()
+	if ctx.Err() != nil {
+		return PreviewResult{}, &PreviewError{Message: "预览图生成已停止"}
+	}
 	if !force && video != "" && !s.TaskPreviewGap(video).Missing {
 		return PreviewResult{Status: "done", Reused: true, Columns: previewFrameColumns}, nil
 	}
 	// Share the local preview ffmpeg slot cap with the background queuePreview
-	// jobs so paired preview handlers can never flood ffmpeg and starve the
-	// scrape task's image downloads running alongside them.
-	s.previewSlots <- struct{}{}
-	defer func() { <-s.previewSlots }()
-	return s.generatePreview(taskID, item, force, previewFrameColumns, previewDefaultBudget, logf)
+	// jobs so a task's internal preview step can never flood ffmpeg and starve
+	// the task's own image downloads running alongside it.
+	select {
+	case s.previewSlots <- struct{}{}:
+		defer func() { <-s.previewSlots }()
+	case <-ctx.Done():
+		return PreviewResult{}, &PreviewError{Message: "预览图生成已停止"}
+	}
+	return s.generatePreviewContext(ctx, taskID, item, force, previewFrameColumns, previewDefaultBudget, logf)
 }
 
 // QueueTaskPreview mirrors local_preview.queue.
@@ -99,14 +124,12 @@ func (s *Service) QueueTaskPreview(taskID string, item map[string]any, force boo
 	return s.queuePreview(taskID, item, force, 0, logf)
 }
 
-// QueueScrapePreview mirrors tasks._queue_local_preview (207 parity): a
-// succeeded scrape task queues the film's missing preview.jpg into the local
-// background generator (force=false). It returns the single log line to append
-// to the task's log_tail ("" = nothing to log); failures are reported as text
-// only and never change the scrape status or result. Unlike Python's blind
-// queue() it probes the preview gap first (an existing preview.jpg is never
-// queued again) and the film-level single-flight keeps a paired gap-plan
-// preview child from racing the same ffmpeg work.
+// QueueScrapePreview is the legacy 207 background-queue helper: it queues the
+// film's missing preview.jpg into the local background generator and returns
+// the single log line to append ("" = nothing to log). 257 production tasks use
+// GenerateTaskPreview synchronously inside the primary task instead; this helper
+// remains for compatibility/background callers and keeps the gap probe and
+// film-level single-flight.
 func (s *Service) QueueScrapePreview(item map[string]any) string {
 	if item == nil {
 		return ""

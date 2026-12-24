@@ -860,13 +860,10 @@ func TestCopyHandlerRegistersManualBrowserScope(t *testing.T) {
 	}
 }
 
-// TestGapPlanNewMovieParallelPreviewAndScrapeQueueDoNotDuplicate is the 207
-// end-to-end idempotency check inside one process: the paired preview handler
-// fills preview.jpg (the Manager only releases it after the scrape task enters
-// execution or fails, see tasks.TestPairedPreviewRotatesWithItsOwnFilmTask),
-// and the scrape's post-success auto-queue then reports the existing preview
-// instead of starting a second generation.
-func TestGapPlanNewMovieParallelPreviewAndScrapeQueueDoNotDuplicate(t *testing.T) {
+// TestGapPlanNewMovieCreatesSinglePrimaryTaskWithPreviewGap is the 257
+// single-task check: a new film with a missing preview.jpg produces one scrape
+// child carrying preview_gap; no separate preview child/card is created.
+func TestGapPlanNewMovieCreatesSinglePrimaryTaskWithPreviewGap(t *testing.T) {
 	env := newTestEnvWith(t, func(d *Deps) {
 		d.Artwork = artwork.New(artwork.Deps{DataDir: d.DataDir, Tasks: d.Tasks, FFmpeg: fakePreviewFFmpeg()})
 	})
@@ -885,57 +882,32 @@ func TestGapPlanNewMovieParallelPreviewAndScrapeQueueDoNotDuplicate(t *testing.T
 	if env.record(planID).String("status") != tasks.TaskSucceeded {
 		t.Fatalf("plan failed: %s", env.record(planID).String("error"))
 	}
-	var scrape, preview tasks.Task
-	for _, id := range env.taskIDs() {
-		if id == planID {
-			continue
+	ids := env.taskIDs()
+	if len(ids) != 2 {
+		t.Fatalf("plan must create exactly one child task: %v", ids)
+	}
+	var child tasks.Task
+	for _, id := range ids {
+		if id != planID {
+			child = env.record(id)
 		}
-		record := env.record(id)
-		if record.String("task_type") == "preview" {
-			preview = record
-			continue
-		}
-		scrape = record
 	}
-	if scrape == nil || preview == nil {
-		t.Fatalf("gap plan new film must create scrape + preview children: scrape=%v preview=%v", scrape, preview)
+	if child == nil || child.String("task_type") == "preview" || child.String("parallel_preview_of") != "" {
+		t.Fatalf("child must be the primary scrape task: %v", child)
 	}
-	if scrape.Status() != tasks.TaskQueued || preview.Status() != tasks.TaskQueued {
-		t.Fatalf("both children must be queued together: scrape=%s preview=%s", scrape.Status(), preview.Status())
+	if !child.Bool("preview_gap") || child.String("preview_reason") != "缺少 preview.jpg" {
+		t.Fatalf("primary must carry preview_gap: %v", child)
 	}
-	if preview.String("parallel_preview_of") != scrape.ID() {
-		t.Fatalf("preview child not paired with its scrape task: %v", preview)
-	}
-
-	// The preview child runs on its own (the scrape is still queued).
-	finished := env.runHandlerTask(preview.ID())
-	if finished.String("status") != tasks.TaskSucceeded {
-		t.Fatalf("preview child status=%s error=%q logs=%v", finished.String("status"), finished.String("error"), finished.Strings("log_tail"))
-	}
-	if !tasks.ValidateImage(filepath.Join(movieDir, "preview.jpg")) {
-		t.Fatalf("preview.jpg missing after the parallel child: %v", finished.Strings("log_tail"))
-	}
-	if stored := env.record(scrape.ID()); stored.Status() != tasks.TaskQueued {
-		t.Fatalf("scrape task must stay untouched by the preview child: %s", stored.Status())
-	}
-
-	// The scrape finishes later: its auto-queue hook sees the existing preview.
-	item := map[string]any(scrape)
-	item["status"] = string(tasks.TaskSucceeded)
-	if line := env.svc.artwork.QueueScrapePreview(item); line != "预览图已存在，跳过生成" {
-		t.Fatalf("scrape auto-queue after parallel preview=%q", line)
+	if env.manager.PendingCount() != 1 {
+		t.Fatalf("pending=%d want 1", env.manager.PendingCount())
 	}
 }
 
-// TestGapPlanCopyFailureDoesNotBlockParallelPreview is the 207 rework
-// regression for FC2-PPV-2526023: state=copy with a missing preview.jpg gets a
-// paired preview child; once the copy task has entered execution and fails
-// (Jav321 parse error) the preview still generates (the Manager releases paired
-// previews after their primary started, never while it is merely queued), a
-// failed copy leaves the preview untouched, and a later successful copy's
-// queueGapPreview step reuses the existing preview instead of generating a
-// second collage.
-func TestGapPlanCopyFailureDoesNotBlockParallelPreview(t *testing.T) {
+// TestCopyTaskRunsInternalPreviewAndReusesExisting covers 257 for state=copy:
+// the copy task itself runs the missing preview step in parallel and joins it
+// before finishing; a second copy task reuses the existing preview.jpg. No
+// preview task card is created.
+func TestCopyTaskRunsInternalPreviewAndReusesExisting(t *testing.T) {
 	env := newTestEnvWith(t, func(d *Deps) {
 		d.Artwork = artwork.New(artwork.Deps{DataDir: d.DataDir, Tasks: d.Tasks, FFmpeg: fakePreviewFFmpeg()})
 	})
@@ -963,78 +935,48 @@ func TestGapPlanCopyFailureDoesNotBlockParallelPreview(t *testing.T) {
 	if env.record(planID).String("status") != tasks.TaskSucceeded {
 		t.Fatalf("plan failed: %s", env.record(planID).String("error"))
 	}
-	var copyChild, previewChild tasks.Task
+	var copyChild tasks.Task
 	for _, id := range env.taskIDs() {
-		if id == planID {
-			continue
+		if id != planID {
+			copyChild = env.record(id)
 		}
-		record := env.record(id)
-		if record.String("task_type") == "preview" {
-			previewChild = record
-			continue
-		}
-		copyChild = record
 	}
 	if copyChild == nil || copyChild.String("task_type") != "copy" {
 		t.Fatalf("copy child missing: %v", copyChild)
 	}
-	if previewChild == nil || previewChild.String("parallel_preview_of") != copyChild.ID() {
-		t.Fatalf("paired preview child missing: %v (copy=%v)", previewChild, copyChild)
+	if !copyChild.Bool("preview_gap") || copyChild.String("parallel_preview_of") != "" {
+		t.Fatalf("copy child must carry preview_gap itself: %v", copyChild)
 	}
-	if copyChild.Status() != tasks.TaskQueued || previewChild.Status() != tasks.TaskQueued {
-		t.Fatalf("both children must be queued together: copy=%s preview=%s", copyChild.Status(), previewChild.Status())
-	}
-
-	// The paired preview child runs on its own while the copy task is queued.
-	finishedPreview := env.runHandlerTask(previewChild.ID())
-	if finishedPreview.String("status") != tasks.TaskSucceeded {
-		t.Fatalf("preview child status=%s error=%q logs=%v", finishedPreview.String("status"), finishedPreview.String("error"), finishedPreview.Strings("log_tail"))
-	}
-	previewPath := filepath.Join(movieDir, "preview.jpg")
-	if !tasks.ValidateImage(previewPath) {
-		t.Fatalf("preview.jpg missing after the parallel child: %v", finishedPreview.Strings("log_tail"))
-	}
-	previewBytes, err := os.ReadFile(previewPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stored := env.record(copyChild.ID()); stored.Status() != tasks.TaskQueued {
-		t.Fatalf("copy task must stay untouched by the preview child: %s", stored.Status())
+	if env.manager.PendingCount() != 1 {
+		t.Fatalf("copy child not enqueued: pending=%d", env.manager.PendingCount())
 	}
 
-	// The copy task now fails (Jav321 page cannot be parsed): the preview stays
-	// generated and the failed copy never queues another one.
-	failRunner, _ := copySidecarStub(t, map[string]any{
-		"ok": false, "error": "Jav321 页面无法解析，请稍后重试。", "error_kind": "copy", "error_type": "CopyError",
-		"attempts": []any{map[string]any{
-			"source": "jav321", "label": "Jav321（内置简介）", "status": "failed", "result": "parse_error",
-			"reason": "页面解析异常", "suggestion": "稍后重试或手动补简介",
-		}},
-	})
-	env.svc.copySidecar = failRunner
-	failedCopy := env.runHandlerTask(copyChild.ID())
-	if failedCopy.String("status") != tasks.TaskFailed || failedCopy.String("error") == "" {
-		t.Fatalf("copy child status=%s error=%q", failedCopy.String("status"), failedCopy.String("error"))
-	}
-	if !tasks.ValidateImage(previewPath) {
-		t.Fatal("failed copy must not remove or invalidate preview.jpg")
-	}
-	joined := strings.Join(failedCopy.Strings("log_tail"), "\n")
-	if strings.Contains(joined, "影片预览图") {
-		t.Fatalf("failed copy must not queue a preview: %v", failedCopy.Strings("log_tail"))
-	}
-	if got := env.record(previewChild.ID()); got.String("status") != tasks.TaskSucceeded {
-		t.Fatalf("failed copy changed the preview child: %v", got)
-	}
-
-	// A later successful copy for the same film reuses the existing preview
-	// (queueGapPreview's gap check) instead of generating a second collage.
 	okRunner, _ := copySidecarStub(t, map[string]any{
 		"ok": true, "attempts": []any{}, "source": "dmm", "source_url": "",
 		"source_version": map[string]any{}, "plot": "あらすじ",
 		"translated_plot": "", "translation_error": "", "translation_engine": "",
 	})
 	env.svc.copySidecar = okRunner
+	succeeded := env.runHandlerTask(copyChild.ID())
+	if succeeded.String("status") != tasks.TaskSucceeded || succeeded.String("error") != "" {
+		t.Fatalf("copy status=%s error=%q logs=%v", succeeded.String("status"), succeeded.String("error"), succeeded.Strings("log_tail"))
+	}
+	previewPath := filepath.Join(movieDir, "preview.jpg")
+	if !tasks.ValidateImage(previewPath) {
+		t.Fatalf("preview.jpg missing after copy task internal preview: %v", succeeded.Strings("log_tail"))
+	}
+	if joined := strings.Join(succeeded.Strings("log_tail"), "\n"); !strings.Contains(joined, "本地预览图已生成：") {
+		t.Fatalf("preview step log missing: %v", succeeded.Strings("log_tail"))
+	}
+	if ids := env.taskIDs(); len(ids) != 2 {
+		t.Fatalf("copy task must not create a preview task: %v", ids)
+	}
+	previewBytes, err := os.ReadFile(previewPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A later copy task reuses the existing preview instead of generating again.
 	okCopyID := env.seedTask(copyTask("copy-ok", seededMovie{folder: movieDir, video: video, nfo: nfo}, "ABC-123",
 		map[string]any{"preview_gap": true}))
 	succeededCopy := env.runHandlerTask(okCopyID)
@@ -1051,5 +993,35 @@ func TestGapPlanCopyFailureDoesNotBlockParallelPreview(t *testing.T) {
 	}
 	if string(afterBytes) != string(previewBytes) {
 		t.Fatal("successful copy must not regenerate the existing preview.jpg")
+	}
+}
+
+// TestCopyTaskFailureCancelsInternalPreview covers 257 failure semantics: a
+// failed copy task cancels its internal preview step and records only the main
+// task failure (no separate preview task/card is left behind or forged).
+func TestCopyTaskFailureCancelsInternalPreview(t *testing.T) {
+	env := newTestEnvWith(t, func(d *Deps) {
+		d.Artwork = artwork.New(artwork.Deps{DataDir: d.DataDir, Tasks: d.Tasks, FFmpeg: fakePreviewFFmpeg()})
+	})
+	movie := seedMovie(t, env, testDefaultNFO)
+	failRunner, _ := copySidecarStub(t, map[string]any{
+		"ok": false, "error": "Jav321 页面无法解析，请稍后重试。", "error_kind": "copy", "error_type": "CopyError",
+		"attempts": []any{map[string]any{
+			"source": "jav321", "label": "Jav321（内置简介）", "status": "failed", "result": "parse_error",
+			"reason": "页面解析异常", "suggestion": "稍后重试或手动补简介",
+		}},
+	})
+	env.svc.copySidecar = failRunner
+	id := env.seedTask(copyTask("copy-fail-preview", movie, "ABC-123", map[string]any{"preview_gap": true}))
+	failed := env.runHandlerTask(id)
+	if failed.String("status") != tasks.TaskFailed || failed.String("error") == "" {
+		t.Fatalf("copy status=%s error=%q", failed.String("status"), failed.String("error"))
+	}
+	if ids := env.taskIDs(); len(ids) != 1 {
+		t.Fatalf("failed copy must not create a preview task: %v", ids)
+	}
+	joined := strings.Join(failed.Strings("log_tail"), "\n")
+	if strings.Contains(joined, "本地预览图已生成") {
+		t.Fatalf("failed copy must not report preview success: %v", failed.Strings("log_tail"))
 	}
 }

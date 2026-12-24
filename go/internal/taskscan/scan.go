@@ -138,10 +138,10 @@ func activeRecordScope(record map[string]any) string {
 }
 
 // filterActiveChildren mirrors task_actions.filter_active_children: children
-// whose paths collide with an active non-scan/gap task are skipped. 207: a
-// paired preview child (parallel_preview_of = its scrape child's id) shares the
-// film with the scrape child created in the same plan — the two run in parallel
-// by design, so that pair is not treated as a duplicate; any other owner
+// whose paths collide with an active non-scan/gap task are skipped. Historical
+// (207-era) paired preview children (parallel_preview_of = their primary's id)
+// still share the film with that primary by design, so that pair is not treated
+// as a duplicate; new plans (257) create one task per film and any other owner
 // (active task or another child) still blocks it.
 func (s *Service) filterActiveChildren(ctx context.Context, prepared []tasks.Task) (kept, skipped []tasks.Task, err error) {
 	active, err := s.activeRecords(ctx)
@@ -216,9 +216,9 @@ func (s *Service) filterActiveChildren(ctx context.Context, prepared []tasks.Tas
 	return kept, skipped, nil
 }
 
-// skippedFilmCount counts the distinct films among skipped children: 207 a
-// film can own two planned children (scrape + paired preview child), and a
-// skip must still report one film.
+// skippedFilmCount counts the distinct films among skipped children: historical
+// paired preview children could share one film with their primary, and a skip
+// must still report one film per film.
 func skippedFilmCount(children []tasks.Task) int {
 	films := map[string]bool{}
 	for _, child := range children {

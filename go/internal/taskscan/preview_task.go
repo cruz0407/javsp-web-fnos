@@ -79,25 +79,3 @@ func (s *Service) runPreviewTask(ctx context.Context, m *tasks.Manager, task tas
 	task["finished_at"] = tasks.NowISO()
 	return finish()
 }
-
-// queueGapPreview mirrors tasks._queue_gap_preview: after a successful copy or
-// artwork repair the missing preview.jpg joins the local generation queue
-// (no network). Failures are log-only, exactly like Python.
-func (s *Service) queueGapPreview(task tasks.Task, logs []string) []string {
-	if !task.Bool("preview_gap") || task.Status() != tasks.TaskSucceeded {
-		return logs
-	}
-	video := s.artwork.ResolveTaskVideo(map[string]any(task))
-	if video == "" {
-		return append(logs, "预览图未生成：未找到本地视频文件")
-	}
-	gap := s.artwork.TaskPreviewGap(video)
-	if !gap.Missing {
-		return append(logs, "预览图已存在，跳过生成")
-	}
-	queued := s.artwork.QueueTaskPreview(task.ID(), map[string]any(task), false, nil)
-	if queued {
-		return append(logs, "影片预览图已按缺口加入本地生成队列（不联网）")
-	}
-	return append(logs, "影片预览图已在生成中，未重复排队")
-}

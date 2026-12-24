@@ -29,13 +29,17 @@ func (s *Service) runArtworkRepairTask(ctx context.Context, m *tasks.Manager, ta
 
 	// Python's finally block: cancel markers win, a deleted task is not
 	// re-inserted, and a succeeded repair notifies the fnOS bridge.
+	var previewStep *taskPreviewStep
 	finish := func() error {
 		deleted, cancelled := s.taskGone(ctx, taskID)
 		if cancelled {
 			task["status"] = tasks.TaskCancelled
 			task["error"] = nil
 		}
-		if !deleted {
+		if deleted {
+			stopTaskPreviewStep(previewStep)
+		} else {
+			logs = s.joinTaskPreviewStep(task, previewStep, logs)
 			task["finished_at"] = tasks.NowISO()
 			task["log_tail"] = logs
 			if err := s.persistTask(ctx, task); err != nil {
@@ -58,6 +62,12 @@ func (s *Service) runArtworkRepairTask(ctx context.Context, m *tasks.Manager, ta
 	if err := s.persistHandlerTask(ctx, task); err != nil {
 		return err
 	}
+	// 257: start this task's internal preview step once it is running. When the
+	// repair also continues into the copy flow, runCopyTask owns that single
+	// preview step; this handler must not start a second one for the same id.
+	if task.Bool("preview_gap") && !task.Bool("copy_gap") {
+		previewStep = s.startTaskPreviewStep(task)
+	}
 
 	paths := taskInputFiles(task)
 	if len(paths) == 0 {
@@ -78,14 +88,12 @@ func (s *Service) runArtworkRepairTask(ctx context.Context, m *tasks.Manager, ta
 		return err
 	}
 	// tasks._run_task: a repair child that also needs the plot continues into
-	// the copy flow in the same task (copy_gap), otherwise its missing
-	// preview.jpg joins the local generation queue.
+	// the copy flow in the same task (copy_gap); the preview was already run as
+	// this task's internal step inside finish().
 	if task.Bool("copy_gap") && task.Status() == tasks.TaskSucceeded {
 		return s.runCopyTask(ctx, m, task)
 	}
-	logs = s.queueGapPreview(task, logs)
-	task["log_tail"] = logs
-	return s.persistHandlerTask(ctx, task)
+	return nil
 }
 
 // repairOutcome mirrors the try/except branches of artwork_repair.run:

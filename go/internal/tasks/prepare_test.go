@@ -144,7 +144,7 @@ func TestPrepareTasksSkipScrapedMixAndCopyPreviewRepair(t *testing.T) {
 	if counts["new"] != 1 || counts["copy"] != 1 || counts["review"] != 1 || counts["preview"] != 1 || counts["repair"] != 1 {
 		t.Fatalf("decision counts=%v", counts)
 	}
-	if len(result.Prepared) != 5 { // new scrape + paired preview, copy, preview, repair; review has no child
+	if len(result.Prepared) != 4 { // 257: new scrape, copy, preview, repair; review has no child
 		t.Fatalf("prepared=%d: %+v", len(result.Prepared), result.Prepared)
 	}
 	byType := map[string]Task{}
@@ -160,18 +160,13 @@ func TestPrepareTasksSkipScrapedMixAndCopyPreviewRepair(t *testing.T) {
 	if scrape == nil || !scrape.Bool("incremental_check") || len(scrape.Strings("input_files")) != 1 || scrape.Strings("input_files")[0] != newVideo {
 		t.Fatalf("scrape task=%v", scrape)
 	}
-	// 207: the new film's missing preview.jpg also gets a paired preview child
-	// that runs in parallel with the scrape child.
-	var parallelPreview Task
-	for _, task := range previews {
-		if task.String("parallel_preview_of") != "" {
-			parallelPreview = task
-		}
+	// 257: no separate paired preview child is created; the scrape task itself
+	// carries the preview gap as an internal step.
+	if !scrape.Bool("preview_gap") {
+		t.Fatalf("scrape task must carry preview_gap: %v", scrape)
 	}
-	if parallelPreview == nil || parallelPreview.String("parallel_preview_of") != scrape.ID() ||
-		!parallelPreview.Bool("preview_gap") || parallelPreview.Strings("input_files")[0] != newVideo ||
-		!strings.Contains(strings.Join(parallelPreview.Strings("log_tail"), "\n"), "本地生成预览（不联网）") {
-		t.Fatalf("parallel preview task=%v scrape=%v", parallelPreview, scrape)
+	if len(previews) != 1 || previews[0].String("parallel_preview_of") != "" {
+		t.Fatalf("only the standalone preview-state child may exist: %v", previews)
 	}
 	copyTask := byType["copy"]
 	if copyTask == nil || copyTask.String("dvdid") != "DEF-456" || copyTask.String("nfo_file") == "" ||
@@ -298,12 +293,11 @@ func TestPrepareTasksPlanOnlyNewFilmWithPreviewGapCreatesNoPreviewChild(t *testi
 	}
 }
 
-// TestPrepareTasksSkipScrapedCopyAndRepairGetPairedPreviewChild is the 207
-// rework for the shared smart-scan / auto-scrape child builder: state=copy and
-// state=repair films with a missing preview.jpg get a paired preview child
-// running in parallel with the copy / artwork_repair child, linked through
-// parallel_preview_of with task_concurrency = concurrency+1.
-func TestPrepareTasksSkipScrapedCopyAndRepairGetPairedPreviewChild(t *testing.T) {
+// TestPrepareTasksSkipScrapedCopyAndRepairSingleTaskWithPreviewGap covers the
+// 257 shared smart-scan / auto-scrape child builder: state=copy and
+// state=repair films with a missing preview.jpg get one primary child carrying
+// preview_gap; no separate paired preview child is prepared.
+func TestPrepareTasksSkipScrapedCopyAndRepairSingleTaskWithPreviewGap(t *testing.T) {
 	ctx := context.Background()
 	dataDir := filepath.Join(t.TempDir(), "state")
 	media, _ := OpenMediaIndex(dataDir)
@@ -374,52 +368,34 @@ func TestPrepareTasksSkipScrapedCopyAndRepairGetPairedPreviewChild(t *testing.T)
 	if err != nil {
 		t.Fatalf("PrepareTasks: %v", err)
 	}
-	if len(result.Prepared) != 4 {
-		t.Fatalf("prepared=%d want 4 (copy+preview, repair+preview): %+v", len(result.Prepared), result.Prepared)
+	if len(result.Prepared) != 2 {
+		t.Fatalf("prepared=%d want 2 (one copy, one artwork_repair): %+v", len(result.Prepared), result.Prepared)
 	}
 	byType := map[string][]Task{}
 	for _, task := range result.Prepared {
 		byType[task.String("task_type")] = append(byType[task.String("task_type")], task)
 	}
-	if len(byType["copy"]) != 1 || len(byType["artwork_repair"]) != 1 || len(byType["preview"]) != 2 {
+	if len(byType["copy"]) != 1 || len(byType["artwork_repair"]) != 1 || len(byType["preview"]) != 0 {
 		t.Fatalf("child types=%v", byType)
 	}
 	copyTask := byType["copy"][0]
 	repairTask := byType["artwork_repair"][0]
-	paired := map[string]Task{}
-	for _, task := range byType["preview"] {
-		paired[task.String("parallel_preview_of")] = task
-	}
+	want := "缺少 preview.jpg"
 	for _, primary := range []Task{copyTask, repairTask} {
-		previewTask, ok := paired[primary.ID()]
-		if !ok {
-			t.Fatalf("%s has no paired preview child: %v", primary.String("task_type"), paired)
+		if primary.String("batch_id") != "batch-207" {
+			t.Fatalf("batch mismatch: %s=%q", primary.String("task_type"), primary.String("batch_id"))
 		}
-		if previewTask.String("batch_id") != "batch-207" || primary.String("batch_id") != "batch-207" {
-			t.Fatalf("batch mismatch: primary=%q preview=%q", primary.String("batch_id"), previewTask.String("batch_id"))
-		}
-		if !primary.Bool("preview_gap") || !previewTask.Bool("preview_gap") {
-			t.Fatalf("preview_gap missing: primary=%v preview=%v", primary, previewTask)
-		}
-		want := "缺少 preview.jpg"
-		if !strings.HasPrefix(previewTask.Strings("input_files")[0], filepath.Dir(root)) ||
-			previewTask.String("incremental_reason") != want || previewTask.String("preview_reason") != want {
-			t.Fatalf("paired preview=%v", previewTask)
-		}
-		if logs := previewTask.Strings("log_tail"); len(logs) != 1 || logs[0] != "任务已排队：本地生成预览（不联网）："+want {
-			t.Fatalf("paired preview log=%v", logs)
-		}
-		if value, ok := previewTask.Int("task_concurrency"); !ok || value != 2 {
-			t.Fatalf("paired preview task_concurrency=%v (%v)", value, ok)
+		if !primary.Bool("preview_gap") || primary.String("preview_reason") != want {
+			t.Fatalf("primary must carry preview gap: %v", primary)
 		}
 		if value, ok := primary.Int("task_concurrency"); !ok || value != 1 {
 			t.Fatalf("primary %s task_concurrency=%v (%v)", primary.String("task_type"), value, ok)
 		}
 	}
-	if paired[copyTask.ID()].Strings("input_files")[0] != copyVideo {
-		t.Fatalf("copy paired preview video=%v want %s", paired[copyTask.ID()].Strings("input_files"), copyVideo)
+	if copyTask.Strings("input_files")[0] != copyVideo {
+		t.Fatalf("copy video=%v want %s", copyTask.Strings("input_files"), copyVideo)
 	}
-	if paired[repairTask.ID()].Strings("input_files")[0] != repairVideo {
-		t.Fatalf("repair paired preview video=%v want %s", paired[repairTask.ID()].Strings("input_files"), repairVideo)
+	if repairTask.Strings("input_files")[0] != repairVideo {
+		t.Fatalf("repair video=%v want %s", repairTask.Strings("input_files"), repairVideo)
 	}
 }

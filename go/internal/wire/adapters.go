@@ -266,7 +266,7 @@ func (q *taskQuery) allSummaries(ctx context.Context) ([]*httpsrv.OrderedMap, er
 	if db == nil {
 		return []*httpsrv.OrderedMap{}, nil
 	}
-	rows, err := db.QueryContext(ctx, "SELECT summary FROM tasks ORDER BY created_at DESC,id")
+	rows, err := db.QueryContext(ctx, "SELECT summary FROM tasks WHERE coalesce(json_extract(payload,'$.parallel_preview_of'),'')='' ORDER BY created_at DESC,id")
 	if err != nil {
 		return nil, err
 	}

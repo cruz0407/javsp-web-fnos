@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"math/rand"
@@ -42,6 +43,20 @@ const (
 	previewStateDirName  = "state"
 	previewFilter        = "scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2:color=black"
 )
+
+// Preview probe defaults: a 7+ GB NAS file can easily exceed the old shared
+// 20 s ffprobe budget, so the preview path allows a configurable 60 s and one
+// bounded timeout retry (local stills keep their own 20 s probe).
+const (
+	previewProbeEnvName        = "JAVSP_PREVIEW_PROBE_TIMEOUT"
+	previewProbeTimeoutDefault = 60.0
+	previewProbeTimeoutMin     = 1.0
+	previewProbeTimeoutMax     = 600.0
+)
+
+// previewProbeRetryDelay is one bounded pause before the single timeout retry.
+// Variable so tests can shorten it.
+var previewProbeRetryDelay = 2 * time.Second
 
 var previewSafeIDRe = regexp.MustCompile(`[^A-Za-z0-9_.-]+`)
 
@@ -618,12 +633,59 @@ func roundN(value float64, digits int) float64 {
 	return math.RoundToEven(value*pow) / pow
 }
 
-func (s *Service) previewVideoMetadata(ctx context.Context, video string) (map[string]any, bool, error) {
+func previewProbeTimeout() float64 {
+	raw := strings.TrimSpace(os.Getenv(previewProbeEnvName))
+	if raw == "" {
+		return previewProbeTimeoutDefault
+	}
+	value, err := strconv.ParseFloat(raw, 64)
+	if err != nil || value <= 0 {
+		return previewProbeTimeoutDefault
+	}
+	if value < previewProbeTimeoutMin {
+		return previewProbeTimeoutMin
+	}
+	if value > previewProbeTimeoutMax {
+		return previewProbeTimeoutMax
+	}
+	return value
+}
+
+// previewProbeText runs ffprobe with the preview timeout and retries exactly
+// once only when the first attempt was a timeout (bounded, with a short
+// backoff). A real decoder error is returned immediately without retry.
+func (s *Service) previewProbeText(ctx context.Context, video, ffprobe string, logf func(string)) (string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	timeout := previewProbeTimeout()
+	text, err := s.ffmpeg.ProbeText(ctx, video, ffprobe, timeout)
+	if err == nil || !errors.Is(err, ErrProbeTimeout) {
+		return text, err
+	}
+	if logf != nil {
+		logf("读取视频信息超时（ffprobe 超过 " + formatProbeSeconds(timeout) + " 秒），准备重试一次")
+	}
+	timer := time.NewTimer(previewProbeRetryDelay)
+	select {
+	case <-ctx.Done():
+		timer.Stop()
+		return "", err
+	case <-timer.C:
+	}
+	text, err = s.ffmpeg.ProbeText(ctx, video, ffprobe, timeout)
+	if err != nil && errors.Is(err, ErrProbeTimeout) && logf != nil {
+		logf("读取视频信息重试后仍超时")
+	}
+	return text, err
+}
+
+func (s *Service) previewVideoMetadata(ctx context.Context, video string, logf func(string)) (map[string]any, bool, error) {
 	ffprobe, err := s.ffmpegBinary("ffprobe")
 	if err != nil {
 		return nil, false, err
 	}
-	text, err := s.ffmpeg.ProbeText(ctx, video, ffprobe, 20)
+	text, err := s.previewProbeText(ctx, video, ffprobe, logf)
 	if err != nil {
 		return nil, false, &PreviewError{Message: err.Error()}
 	}
@@ -705,8 +767,15 @@ func previewSeed(taskID string, source map[string]any) int64 {
 	return int64(value)
 }
 
-// generatePreview mirrors local_preview.generate.
-func (s *Service) generatePreview(taskID string, item map[string]any, force bool, columns int, budget float64, logf func(string)) (result PreviewResult, retErr error) {
+// generatePreview mirrors local_preview.generate (background context wrapper).
+func (s *Service) generatePreview(taskID string, item map[string]any, force bool, columns int, budget float64, logf func(string)) (PreviewResult, error) {
+	return s.generatePreviewContext(context.Background(), taskID, item, force, columns, budget, logf)
+}
+
+func (s *Service) generatePreviewContext(ctx context.Context, taskID string, item map[string]any, force bool, columns int, budget float64, logf func(string)) (result PreviewResult, retErr error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if logf == nil {
 		logf = func(string) {}
 	}
@@ -789,6 +858,11 @@ func (s *Service) generatePreview(taskID string, item map[string]any, force bool
 			_ = os.RemoveAll(tempDir)
 		}
 	}()
+	if ctx.Err() != nil {
+		message := "预览图生成已停止"
+		s.previewRecordFailure(taskID, message, source, fingerprint, target)
+		return PreviewResult{}, &PreviewError{Message: message}
+	}
 	startedAt := trimmedOr(state["started_at"], nowISOAt(s.now))
 	s.writePreviewState(taskID, map[string]any{
 		"status": "running", "stage": "probe", "error": "",
@@ -797,10 +871,12 @@ func (s *Service) generatePreview(taskID string, item map[string]any, force bool
 		"target": target, "owner": "generated",
 		"output_digest": stringOf(state["output_digest"]), "started_at": nowISOAt(s.now),
 	})
-	ctx := context.Background()
-	metadata, hasVideo, metaErr := s.previewVideoMetadata(ctx, video)
+	metadata, hasVideo, metaErr := s.previewVideoMetadata(ctx, video, logf)
 	if metaErr != nil {
 		message := metaErr.Error()
+		if ctx.Err() != nil {
+			message = "预览图生成已停止"
+		}
 		s.previewRecordFailure(taskID, message, source, fingerprint, target)
 		logf("影片预览图生成失败：" + message)
 		return PreviewResult{}, &PreviewError{Message: message}
@@ -852,7 +928,12 @@ func (s *Service) generatePreview(taskID string, item map[string]any, force bool
 		return PreviewResult{}, &PreviewError{Message: message}
 	}
 	expired := false
+	stopped := false
 	for first := 0; first < total; first += previewFrameBatch {
+		if ctx.Err() != nil {
+			stopped = true
+			break
+		}
 		if time.Now().After(deadline) {
 			logf("影片预览图：抽帧耗时超限，已保留已生成的画面")
 			break
@@ -879,6 +960,10 @@ func (s *Service) generatePreview(taskID string, item map[string]any, force bool
 		}
 		for i, done := range settled {
 			index := indexes[i]
+			if ctx.Err() != nil {
+				stopped = true
+				break
+			}
 			if time.Now().After(deadline) {
 				logf("影片预览图：抽帧耗时超限，已保留已生成的画面")
 				expired = true
@@ -924,9 +1009,14 @@ func (s *Service) generatePreview(taskID string, item map[string]any, force bool
 		// existing root/in-use checks still apply and other tasks are never
 		// touched.
 		s.ReleaseTaskFiles(taskID, "preview_batch_release", []string{video}, []string{filepath.Dir(video)})
-		if expired {
+		if expired || stopped {
 			break
 		}
+	}
+	if stopped || ctx.Err() != nil {
+		message := "预览图生成已停止"
+		s.previewRecordFailure(taskID, message, source, fingerprint, target)
+		return PreviewResult{}, &PreviewError{Message: message}
 	}
 	if len(accepted) == 0 {
 		message := "未能从视频中提取有效画面（可能全黑、近似重复或无法解码）"
@@ -1005,12 +1095,22 @@ func previewFilmKey(video string) string {
 // a positive wait joins the running generation (bounded by wait) before
 // claiming it.
 func (s *Service) acquirePreviewFilm(taskID, video string, wait time.Duration) (func(), bool) {
+	return s.acquirePreviewFilmContext(context.Background(), taskID, video, wait)
+}
+
+func (s *Service) acquirePreviewFilmContext(ctx context.Context, taskID, video string, wait time.Duration) (func(), bool) {
 	if video == "" {
 		return func() {}, true
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	key := previewFilmKey(video)
 	deadline := time.Now().Add(wait)
 	for {
+		if ctx.Err() != nil {
+			return nil, false
+		}
 		s.previewMu.Lock()
 		current := s.previewFilms[key]
 		if current == nil || current.owner == taskID {
@@ -1043,6 +1143,9 @@ func (s *Service) acquirePreviewFilm(taskID, video string, wait time.Duration) (
 		case <-done:
 			timer.Stop()
 		case <-timer.C:
+			return nil, false
+		case <-ctx.Done():
+			timer.Stop()
 			return nil, false
 		}
 	}

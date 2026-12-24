@@ -64,6 +64,29 @@ type CommandResult struct {
 // CommandRunner runs a command with a wall-clock timeout.
 type CommandRunner func(ctx context.Context, name string, args []string, timeout float64) (CommandResult, error)
 
+// ErrProbeTimeout marks an ffprobe run killed by its wall-clock deadline. The
+// user-facing message stays distinct from a decoder failure so a slow NAS/ffprobe
+// timeout is never reported as a corrupt video.
+var ErrProbeTimeout = errors.New("ffprobe 读取超时")
+
+// commandTimeoutError reports that the subprocess was stopped by the runner's
+// own deadline (or a parent context deadline). It unwraps to
+// context.DeadlineExceeded so callers can classify it with errors.Is without
+// guessing from ExitCode == -1.
+type commandTimeoutError struct {
+	timeout time.Duration
+}
+
+func (e *commandTimeoutError) Error() string {
+	return "命令执行超时（" + formatProbeSeconds(e.timeout.Seconds()) + " 秒）"
+}
+
+func (e *commandTimeoutError) Unwrap() error { return context.DeadlineExceeded }
+
+func formatProbeSeconds(value float64) string {
+	return strconv.FormatFloat(math.Round(value*1000)/1000, 'f', -1, 64)
+}
+
 // FFmpegDeps lets tests fake the toolchain and host devices.
 type FFmpegDeps struct {
 	Env      func(string) string
@@ -180,6 +203,17 @@ func defaultCommandRunner(ctx context.Context, name string, args []string, timeo
 	result := CommandResult{Stdout: []byte(stdout.String()), Stderr: []byte(stderr.String())}
 	if err == nil {
 		return result, nil
+	}
+	// exec.CommandContext kills the process on a deadline/cancel; the returned
+	// *exec.ExitError alone would look like ExitCode=-1 with no stderr and get
+	// misclassified as a decoder failure. Classify from the context first.
+	if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+		result.ExitCode = -1
+		return result, &commandTimeoutError{timeout: time.Duration(timeout * float64(time.Second))}
+	}
+	if ctxErr := runCtx.Err(); ctxErr != nil {
+		result.ExitCode = -1
+		return result, ctxErr
 	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
@@ -915,15 +949,27 @@ func (f *FFmpeg) ProbeText(ctx context.Context, video, ffprobe string, timeout f
 func (f *FFmpeg) probeOnce(ctx context.Context, video, ffprobe string, timeout float64) (string, error) {
 	result, err := f.deps.Run(ctx, ffprobe, []string{"-v", "error", "-show_entries", ffmpegProbeEntries, "-of", "json", video}, timeout)
 	if err != nil {
-		return "", fmt.Errorf("无法读取视频信息：%v", err)
+		switch {
+		case errors.Is(err, context.DeadlineExceeded):
+			return "", fmt.Errorf("无法读取视频信息：%w（超过 %s 秒）", ErrProbeTimeout, formatProbeSeconds(timeout))
+		case errors.Is(err, context.Canceled):
+			return "", fmt.Errorf("无法读取视频信息：ffprobe 已取消")
+		default:
+			return "", fmt.Errorf("无法读取视频信息：%v", err)
+		}
 	}
 	if result.ExitCode != 0 {
 		lines := splitLines(string(result.Stderr))
-		detail := "文件不可解码"
 		if len(lines) > 0 {
-			detail = lines[len(lines)-1]
+			// A real ffprobe/decoder error keeps its own stderr line.
+			return "", fmt.Errorf("无法读取视频信息：%s", lines[len(lines)-1])
 		}
-		return "", fmt.Errorf("无法读取视频信息：%s", detail)
+		// Empty stderr is not proof the file is corrupt: a killed process or
+		// an environment failure reports the actual exit code instead.
+		if result.ExitCode < 0 {
+			return "", fmt.Errorf("无法读取视频信息：ffprobe 进程异常终止（退出码 %d）", result.ExitCode)
+		}
+		return "", fmt.Errorf("无法读取视频信息：ffprobe 退出码 %d（无错误输出）", result.ExitCode)
 	}
 	text := string(result.Stdout)
 	if strings.TrimSpace(text) == "" {
