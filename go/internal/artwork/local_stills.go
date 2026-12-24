@@ -501,6 +501,22 @@ func (s *Service) generateStillsLocked(task map[string]any, count int, logf func
 			Message: fmt.Sprintf("本地剧照已是最新，共 %d 张，未重复生成", managed),
 		}, nil
 	}
+	// Unified targeted release for this task's video and its own temp/still
+	// files: the deferred cleanup covers probe errors, zero frames, install
+	// failure and timeout instead of only the success path.
+	release := newTaskRelease(s, taskID, folder, filepath.Dir(video))
+	release.add(video)
+	var tempDir string
+	finished := false
+	defer func() {
+		if !finished {
+			release.add(dirFiles(tempDir)...)
+			release.release("stills_failed_release")
+		}
+		if tempDir != "" {
+			_ = os.RemoveAll(tempDir)
+		}
+	}()
 	ctx := context.Background()
 	duration, hasVideo, err := s.stillsProbe(ctx, video)
 	if err != nil {
@@ -519,7 +535,7 @@ func (s *Service) generateStillsLocked(task map[string]any, count int, logf func
 	if err != nil {
 		return LocalStillsResult{}, &LocalStillsError{Message: err.Error()}
 	}
-	defer os.RemoveAll(temp)
+	tempDir = temp
 	deadline := time.Now().Add(time.Duration(math.Max(10.0, budget) * float64(time.Second)))
 	seen := newStillDuplicates()
 	for _, path := range stillsExistingForDuplicates(folder) {
@@ -598,6 +614,10 @@ func (s *Service) generateStillsLocked(task map[string]any, count int, logf func
 				logf(fmt.Sprintf("FC2 本地剧照：第 %d 段未找到可用画面，已跳过", index+1))
 			}
 		}
+		// Targeted release of only this task's video after every 8-frame
+		// batch, including the last one, before the next batch or stills
+		// install; idempotent and limited to this task's video.
+		s.ReleaseTaskFiles(taskID, "stills_batch_release", []string{video}, []string{filepath.Dir(video)})
 		if expired {
 			break
 		}
@@ -616,12 +636,12 @@ func (s *Service) generateStillsLocked(task map[string]any, count int, logf func
 	if skipped > 0 {
 		message += fmt.Sprintf("；%d 个时段因黑帧或近似重复未生成", skipped)
 	}
-	releasePaths := make([]string, 0, len(names)+1)
-	releasePaths = append(releasePaths, video)
+	release.add(dirFiles(tempDir)...)
 	for _, name := range names {
-		releasePaths = append(releasePaths, filepath.Join(folder, name))
+		release.add(filepath.Join(folder, name))
 	}
-	s.ReleaseTaskFiles(taskID, "stills_extraction", releasePaths, []string{folder, filepath.Dir(video)})
+	release.release("stills_extraction")
+	finished = true
 	return LocalStillsResult{Generated: generated, Reused: false, Folder: folder, Total: total, Skipped: skipped, Message: message}, nil
 }
 

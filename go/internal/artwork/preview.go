@@ -18,7 +18,6 @@ import (
 	"sync"
 	"time"
 
-	"javsp-go/internal/filepages"
 	"javsp-go/internal/httpsrv"
 	"javsp-go/internal/imaging"
 	"javsp-go/internal/readtrace"
@@ -712,14 +711,14 @@ func (s *Service) generatePreview(taskID string, item map[string]any, force bool
 		logf = func(string) {}
 	}
 	opStarted := time.Now()
-	// Correlate the preview window with the cgroup high-water mark: these
-	// fields (plus the per-batch/final file_release events) let a later log
-	// review attribute a peak to the exact preview without per-second
-	// sampling. Read-only; missing cgroup simply omits them.
-	peakStart, peakStartOK := filepages.PeakBytes()
+	// Correlate the preview window with the cgroup readings: this task's
+	// window_start snapshot feeds preview_end's file/anon/current/peak delta so
+	// a log review can tell whether pages actually dropped (not just how large
+	// the inputs were). Read-only; a missing cgroup simply omits the keys.
+	windowStart := cgroupSnapshot()
 	startFields := map[string]any{"task_id": taskID, "status": "running", "columns": columns}
-	if peakStartOK {
-		startFields["peak_before_bytes"] = peakStart
+	for key, value := range cgroupWindowFields(&windowStart, nil) {
+		startFields[key] = value
 	}
 	s.LogOperation("preview_start", startFields)
 	defer func() {
@@ -731,14 +730,9 @@ func (s *Service) generatePreview(taskID string, item map[string]any, force bool
 			"task_id": taskID, "status": status, "frames": result.FramesDone,
 			"duration_ms": operationDurationMS(opStarted),
 		}
-		if peakStartOK {
-			endFields["peak_before_bytes"] = peakStart
-		}
-		if peakEnd, ok := filepages.PeakBytes(); ok {
-			endFields["peak_after_bytes"] = peakEnd
-			if peakStartOK {
-				endFields["peak_delta_bytes"] = int64(peakEnd) - int64(peakStart)
-			}
+		windowEnd := cgroupSnapshot()
+		for key, value := range cgroupWindowFields(&windowStart, &windowEnd) {
+			endFields[key] = value
 		}
 		s.LogOperation("preview_end", endFields)
 	}()
@@ -777,6 +771,24 @@ func (s *Service) generatePreview(taskID string, item map[string]any, force bool
 		}, nil
 	}
 	target := s.previewTargetPath(taskID, item, video, source)
+	// Unified targeted release for exactly this task's files: video, final
+	// target, accepted temp frames and the task-owned temp directory. The
+	// deferred cleanup covers every non-success exit (metadata/ffmpeg errors,
+	// zero accepted frames, compose failure, timeout); repeating a path that
+	// was already released is idempotent and roots/in-use checks still apply.
+	release := newTaskRelease(s, taskID, s.previewCacheRoot(), filepath.Dir(target), filepath.Dir(video))
+	release.add(video, target)
+	var tempDir string
+	finished := false
+	defer func() {
+		if !finished {
+			release.add(dirFiles(tempDir)...)
+			release.release("preview_failed_release")
+		}
+		if tempDir != "" {
+			_ = os.RemoveAll(tempDir)
+		}
+	}()
 	startedAt := trimmedOr(state["started_at"], nowISOAt(s.now))
 	s.writePreviewState(taskID, map[string]any{
 		"status": "running", "stage": "probe", "error": "",
@@ -824,7 +836,7 @@ func (s *Service) generatePreview(taskID string, item map[string]any, force bool
 		s.previewRecordFailure(taskID, message, source, fingerprint, target)
 		return PreviewResult{}, &PreviewError{Message: message}
 	}
-	defer os.RemoveAll(temp)
+	tempDir = temp
 	deadline := time.Now().Add(time.Duration(math.Max(10.0, budget) * float64(time.Second)))
 	seen := newStillDuplicates()
 	var accepted []FrameSpec
@@ -905,17 +917,15 @@ func (s *Service) generatePreview(taskID string, item map[string]any, force bool
 				logf(fmt.Sprintf("正在生成影片预览图：%d/%d 帧", len(accepted), total))
 			}
 		}
+		// Targeted page release of only this task's video after every 8-frame
+		// FFmpeg batch, including the last one: pages faulted in by this run
+		// are dropped before the next batch or before compose, so the input's
+		// page cache never accumulates over all 40 frames. Idempotent; the
+		// existing root/in-use checks still apply and other tasks are never
+		// touched.
+		s.ReleaseTaskFiles(taskID, "preview_batch_release", []string{video}, []string{filepath.Dir(video)})
 		if expired {
 			break
-		}
-		if last < total {
-			// Targeted page release of only this task's video between batches:
-			// the pages faulted in by this 8-frame FFmpeg run are dropped
-			// before the next run seeks to different offsets, so the transient
-			// file-page peak tracks one batch instead of all 40 frames. The
-			// existing root/in-use checks still apply, and other tasks are
-			// never touched.
-			s.ReleaseTaskFiles(taskID, "preview_batch_release", []string{video}, []string{filepath.Dir(video)})
 		}
 	}
 	if len(accepted) == 0 {
@@ -959,14 +969,14 @@ func (s *Service) generatePreview(taskID string, item map[string]any, force bool
 	}
 	logf(message)
 	// Targeted page release for exactly this task's video, extracted temp
-	// frames and produced collage (never the whole folder/cache).
-	releasePaths := make([]string, 0, len(accepted)+2)
-	releasePaths = append(releasePaths, video, target)
+	// frames, produced collage and any remaining temp files (never the whole
+	// folder/cache).
 	for _, frame := range accepted {
-		releasePaths = append(releasePaths, frame.Target)
+		release.add(frame.Target)
 	}
-	releaseRoots := []string{s.previewCacheRoot(), filepath.Dir(target), filepath.Dir(video)}
-	s.ReleaseTaskFiles(taskID, "preview_extraction", releasePaths, releaseRoots)
+	release.add(dirFiles(tempDir)...)
+	release.release("preview_extraction")
+	finished = true
 	return PreviewResult{Status: "done", FramesDone: len(accepted), FramesTotal: total, Path: target, Columns: columns}, nil
 }
 

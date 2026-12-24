@@ -119,24 +119,65 @@ func (r Report) Fields() map[string]any {
 	}
 	if r.CgroupBefore != nil {
 		out["cgroup_before"] = digestMap(r.CgroupBefore)
-		if r.CgroupBefore.Peak != nil {
-			out["peak_before_bytes"] = *r.CgroupBefore.Peak
-		}
 	}
 	if r.CgroupAfter != nil {
 		out["cgroup_after"] = digestMap(r.CgroupAfter)
-		if r.CgroupAfter.Peak != nil {
-			out["peak_after_bytes"] = *r.CgroupAfter.Peak
-		}
 		if r.CgroupBefore != nil {
 			out["cgroup_delta"] = digestDelta(r.CgroupBefore, r.CgroupAfter)
-			if r.CgroupBefore.Peak != nil && r.CgroupAfter.Peak != nil {
-				out["peak_delta_bytes"] = int64(*r.CgroupAfter.Peak) - int64(*r.CgroupBefore.Peak)
-			}
+		}
+	}
+	if r.CgroupBefore != nil || r.CgroupAfter != nil {
+		for key, value := range WindowFields(r.CgroupBefore, r.CgroupAfter) {
+			out[key] = value
 		}
 	}
 	return out
 }
+
+// WindowFields flattens a before/after cgroup digest pair into log-safe
+// before/after/delta keys so a reader can tell whether the requested release
+// actually shrank page cache (file/active_file/inactive_file), anon or
+// current, and how the peak moved. Missing values simply omit their keys.
+func WindowFields(before, after *CgroupDigest) map[string]any {
+	out := map[string]any{}
+	metrics := []struct {
+		name string
+		get  func(*CgroupDigest) *uint64
+	}{
+		{"file", func(d *CgroupDigest) *uint64 { return d.File }},
+		{"active_file", func(d *CgroupDigest) *uint64 { return d.ActiveFile }},
+		{"inactive_file", func(d *CgroupDigest) *uint64 { return d.InactiveFile }},
+		{"anon", func(d *CgroupDigest) *uint64 { return d.Anon }},
+		{"current", func(d *CgroupDigest) *uint64 { return d.Current }},
+		{"peak", func(d *CgroupDigest) *uint64 { return d.Peak }},
+	}
+	for _, metric := range metrics {
+		var left, right *uint64
+		if before != nil {
+			left = metric.get(before)
+		}
+		if after != nil {
+			right = metric.get(after)
+		}
+		if left != nil {
+			out[metric.name+"_before_bytes"] = *left
+		}
+		if right != nil {
+			out[metric.name+"_after_bytes"] = *right
+		}
+		if left != nil && right != nil {
+			out[metric.name+"_delta_bytes"] = int64(*right) - int64(*left)
+		}
+	}
+	if before != nil && after != nil && before.File != nil && after.File != nil {
+		out["pages_reduced"] = *after.File < *before.File
+	}
+	return out
+}
+
+// Snapshot returns the current read-only cgroup digest (file/active_file/
+// inactive_file/anon/current/peak). It never drops caches or changes state.
+func Snapshot() CgroupDigest { return readCgroupDigest("", "") }
 
 func digestMap(d *CgroupDigest) map[string]any {
 	out := map[string]any{"available": d.Available}

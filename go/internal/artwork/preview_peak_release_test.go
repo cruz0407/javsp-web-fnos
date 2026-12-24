@@ -57,10 +57,11 @@ func TestPreviewFortyFramesReleasesVideoPagesPerBatch(t *testing.T) {
 		t.Fatalf("preview output is not a valid image: %v", err)
 	}
 
-	batches := previewMaxFrames / previewFrameBatch // 5 batches -> 4 inter-batch releases
+	batches := previewMaxFrames / previewFrameBatch // 5 batches -> 5 releases, the last one before compose
 	mu.Lock()
 	defer mu.Unlock()
 	batchReleases, finalReleases := 0, 0
+	lastBatchIndex, finalIndex := -1, -1
 	var start, end *event
 	for i := range events {
 		item := &events[i]
@@ -68,11 +69,13 @@ func TestPreviewFortyFramesReleasesVideoPagesPerBatch(t *testing.T) {
 			switch item.fields["operation"] {
 			case "preview_batch_release":
 				batchReleases++
+				lastBatchIndex = i
 				if item.fields["attempted"] != 1 {
 					t.Fatalf("batch release must target only this task's video: %+v", item.fields)
 				}
 			case "preview_extraction":
 				finalReleases++
+				finalIndex = i
 			}
 		}
 		if item.kind == "preview_start" {
@@ -82,11 +85,14 @@ func TestPreviewFortyFramesReleasesVideoPagesPerBatch(t *testing.T) {
 			end = item
 		}
 	}
-	if batchReleases != batches-1 {
-		t.Fatalf("preview_batch_release events = %d, want %d", batchReleases, batches-1)
+	if batchReleases != batches {
+		t.Fatalf("preview_batch_release events = %d, want %d (every batch including the last)", batchReleases, batches)
 	}
 	if finalReleases != 1 {
 		t.Fatalf("preview_extraction final release events = %d, want 1", finalReleases)
+	}
+	if lastBatchIndex < 0 || finalIndex < 0 || lastBatchIndex > finalIndex {
+		t.Fatalf("last batch release (%d) must precede the final release (%d)", lastBatchIndex, finalIndex)
 	}
 	if start == nil || end == nil {
 		t.Fatalf("missing preview_start/preview_end events")

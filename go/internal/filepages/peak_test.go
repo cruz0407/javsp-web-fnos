@@ -56,3 +56,71 @@ func TestPeakBytesNeverPanics(t *testing.T) {
 		t.Fatal("PeakBytes reported ok with a zero high-water mark")
 	}
 }
+
+func TestWindowFieldsEmitBeforeAfterDeltaAndReduction(t *testing.T) {
+	fileBefore, fileAfter := uint64(1000), uint64(400)
+	activeBefore, activeAfter := uint64(700), uint64(250)
+	inactiveBefore, inactiveAfter := uint64(300), uint64(150)
+	anonBefore, anonAfter := uint64(2000), uint64(2000)
+	currentBefore, currentAfter := uint64(3300), uint64(2700)
+	peakBefore, peakAfter := uint64(5000), uint64(5000)
+	before := &CgroupDigest{
+		Available: true, Version: 2,
+		File: &fileBefore, ActiveFile: &activeBefore, InactiveFile: &inactiveBefore,
+		Anon: &anonBefore, Current: &currentBefore, Peak: &peakBefore,
+	}
+	after := &CgroupDigest{
+		Available: true, Version: 2,
+		File: &fileAfter, ActiveFile: &activeAfter, InactiveFile: &inactiveAfter,
+		Anon: &anonAfter, Current: &currentAfter, Peak: &peakAfter,
+	}
+	fields := WindowFields(before, after)
+	want := map[string]any{
+		"file_before_bytes":          uint64(1000),
+		"file_after_bytes":           uint64(400),
+		"file_delta_bytes":           int64(-600),
+		"active_file_before_bytes":   uint64(700),
+		"active_file_after_bytes":    uint64(250),
+		"active_file_delta_bytes":    int64(-450),
+		"inactive_file_before_bytes": uint64(300),
+		"inactive_file_after_bytes":  uint64(150),
+		"inactive_file_delta_bytes":  int64(-150),
+		"anon_before_bytes":          uint64(2000),
+		"anon_after_bytes":           uint64(2000),
+		"anon_delta_bytes":           int64(0),
+		"current_before_bytes":       uint64(3300),
+		"current_after_bytes":        uint64(2700),
+		"current_delta_bytes":        int64(-600),
+		"peak_before_bytes":          uint64(5000),
+		"peak_after_bytes":           uint64(5000),
+		"peak_delta_bytes":           int64(0),
+		"pages_reduced":              true,
+	}
+	for key, expected := range want {
+		if got := fields[key]; got != expected {
+			t.Fatalf("WindowFields[%s] = %v, want %v", key, got, expected)
+		}
+	}
+	// A release that did not shrink page cache is reported as such.
+	flat := uint64(5000)
+	noDrop := WindowFields(&CgroupDigest{Available: true, File: &flat}, &CgroupDigest{Available: true, File: &flat})
+	if noDrop["pages_reduced"] != false || noDrop["file_delta_bytes"] != int64(0) {
+		t.Fatalf("no-drop window = %v", noDrop)
+	}
+	// Unavailable digests must not fabricate zeros.
+	empty := WindowFields(&CgroupDigest{Available: false}, &CgroupDigest{Available: false})
+	if len(empty) != 0 {
+		t.Fatalf("unavailable window emitted %v", empty)
+	}
+	// Report.Fields exposes the same flat fields alongside the digest maps.
+	report := Report{Supported: true, Op: "preview_failed_release", CgroupBefore: before, CgroupAfter: after}
+	reportFields := report.Fields()
+	for key := range want {
+		if _, ok := reportFields[key]; !ok {
+			t.Fatalf("Report.Fields missing %s", key)
+		}
+	}
+	if reportFields["file_delta_bytes"] != int64(-600) {
+		t.Fatalf("Report.Fields file_delta_bytes = %v", reportFields["file_delta_bytes"])
+	}
+}
