@@ -409,12 +409,45 @@ func (s *Service) TestConnection(ctx context.Context) (map[string]any, *httpsrv.
 	}
 }
 
+// ResolveMagnet validates the magnet, requires a connected+enabled Guangyapan
+// and proxies the task-resolve call. It never persists anything locally.
+func (s *Service) ResolveMagnet(ctx context.Context, rawMagnet string) (ResolveResult, *httpsrv.HTTPError) {
+	magnet, _, err := parseMagnet(rawMagnet)
+	if err != nil {
+		return ResolveResult{}, httpsrv.ErrHTTP(http.StatusBadRequest, err.Error())
+	}
+	s.mu.Lock()
+	cfg := s.cfg
+	client := s.client
+	s.mu.Unlock()
+	if !cfg.connected() {
+		return ResolveResult{}, httpsrv.ErrHTTP(http.StatusForbidden, "请先连接光鸭")
+	}
+	if !cfg.Enabled {
+		return ResolveResult{}, httpsrv.ErrHTTP(http.StatusForbidden, "下载管理已关闭")
+	}
+	result, err := client.resolve(ctx, magnet)
+	if err != nil {
+		if isResolveUnsupported(err) {
+			// 404 code=not_found from an older Guangyapan: the browser falls
+			// back to the original direct-submit flow with a clear hint.
+			return ResolveResult{}, httpsrv.ErrHTTP(http.StatusNotFound, "光鸭版本不支持任务解析，请升级光鸭后重试")
+		}
+		return ResolveResult{}, serviceErrToHTTP(err)
+	}
+	if result.Files == nil {
+		result.Files = []ResolveFile{}
+	}
+	return result, nil
+}
+
 // CreateRequest is the POST /api/download-manager/jobs body. The target
 // directory comes solely from the pairing-approved linked directory.
 type CreateRequest struct {
-	Magnet    string    `json:"magnet"`
-	Name      string    `json:"name"`
-	Selection Selection `json:"selection"`
+	Magnet     string    `json:"magnet"`
+	Name       string    `json:"name"`
+	Selection  Selection `json:"selection"`
+	WrapFolder bool      `json:"wrap_folder"`
 }
 
 // CreateJob validates, deduplicates and submits a magnet job to the service.
@@ -453,7 +486,18 @@ func (s *Service) CreateJob(ctx context.Context, req CreateRequest) (PublicJob, 
 	if len(name) > 200 {
 		name = name[:200]
 	}
-	key := idempotencyKey(btih, selection, targetDir)
+	// A same-name folder only makes sense when exactly one item lands in it:
+	// a single-file/no-subfile resource (empty selection) or exactly one
+	// checked file. Multi-file selections are rejected with a clear message.
+	if req.WrapFolder && len(selection.FileIndexes)+len(selection.FileNames) > 1 {
+		s.mu.Unlock()
+		return PublicJob{}, false, httpsrv.ErrHTTP(http.StatusBadRequest, "同名文件夹仅支持单文件资源或恰好选择 1 个文件，请取消多选或关闭同名文件夹")
+	}
+	wrapFolderName := ""
+	if req.WrapFolder {
+		wrapFolderName = name
+	}
+	key := idempotencyKey(btih, selection, targetDir, wrapFolderName)
 	for _, existing := range s.jobs {
 		if existing.IdempotencyKey == key {
 			public := s.publicLocked(existing)
@@ -473,6 +517,9 @@ func (s *Service) CreateJob(ctx context.Context, req CreateRequest) (PublicJob, 
 	}
 	if !selection.empty() {
 		body["selection"] = selection
+	}
+	if wrapFolderName != "" {
+		body["wrap_folder_name"] = wrapFolderName
 	}
 	svcJob, svcDedup, err := client.createJob(ctx, body)
 	if err != nil {

@@ -6,8 +6,15 @@ import { errorMessage, post, put, request } from '../../api';
 import { useApi } from '../../query';
 import { Button, State } from '../../ui';
 import { dateTime, QueryContent, segment } from '../settings/controls';
+import { bytes } from './model';
 import { canSubmitMagnet, countdownLabel, pairStatusMessage, remainingSeconds } from './pairing';
 import type { DownloadManagerSettings, LinkedDir, PairSnapshot } from './pairing';
+import {
+  allState, buildCreatePayload, buildDirectPayload, canSubmitSelection, canWrapFolder, categoryState,
+  countSelected, extensionOf, initialSelection, isResolveUnsupported, isVideoFile,
+  RESOLVE_UNSUPPORTED_NOTICE, selectedCountLabel, toggleAll, toggleCategory, WRAP_FOLDER_HINT,
+} from './resolve';
+import type { ResolveFile, ResolveResult } from './resolve';
 
 const settingsPath = '/api/download-manager/settings';
 const jobsPath = '/api/download-manager/jobs';
@@ -216,40 +223,237 @@ function SettingsPanel({ settings, refresh, refreshAll }: {
   </section>;
 }
 
+function TriCheckbox({ checked, indeterminate, disabled, onChange, label }: {
+  checked: boolean; indeterminate: boolean; disabled?: boolean;
+  onChange: (checked: boolean) => void; label: string;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = Boolean(indeterminate);
+  }, [indeterminate]);
+  return <input ref={ref} type="checkbox" checked={checked} disabled={disabled}
+    aria-label={label} onChange={event => onChange(event.target.checked)} />;
+}
+
 function JobsPanel({ canSubmit, refreshJobs }: { canSubmit: boolean; refreshJobs: () => Promise<unknown> }) {
   const [magnet, setMagnet] = useState('');
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
+  const [resolving, setResolving] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const [error, setError] = useState('');
+  const [step, setStep] = useState<'input' | 'select'>('input');
+  const [resolved, setResolved] = useState<ResolveResult | null>(null);
+  const [title, setTitle] = useState('');
+  const [files, setFiles] = useState<ResolveFile[]>([]);
+  const [selection, setSelection] = useState<boolean[]>([]);
+  const [wrapFolder, setWrapFolder] = useState(false);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!magnet.trim()) return;
+  const selectedCount = countSelected(selection);
+  const all = allState(selection);
+  const videoState = categoryState(files, selection, 'video');
+  const otherState = categoryState(files, selection, 'other');
+  const wrapVisible = canWrapFolder(files, selection);
+  const submitReady = canSubmitSelection(files, selection);
+
+  useEffect(() => {
+    if (!wrapVisible) setWrapFolder(false);
+  }, [wrapVisible]);
+
+  function resetToInput() {
+    setStep('input');
+    setResolved(null);
+    setTitle('');
+    setFiles([]);
+    setSelection([]);
+    setWrapFolder(false);
+    setError('');
+    setMagnet('');
+    setName('');
+  }
+
+  function openSelection(result: ResolveResult) {
+    const list = Array.isArray(result.files) ? result.files : [];
+    setResolved(result);
+    setFiles(list);
+    // Never invent a default: the checked state mirrors the service's selected flags.
+    setSelection(initialSelection(list));
+    setTitle(name.trim() || result.title || '');
+    setWrapFolder(false);
+    setError('');
+    setStep('select');
+  }
+
+  async function directSubmit(prefix: string) {
     setBusy(true);
+    setError('');
     setFeedback('');
     try {
-      const result = await post<{ job: Job; deduplicated: boolean }>(jobsPath, { magnet: magnet.trim(), name: name.trim() });
-      setMagnet('');
-      setName('');
+      const result = await post<{ job: Job; deduplicated: boolean }>(jobsPath, buildDirectPayload(magnet, name));
+      const id = result.job.id;
+      resetToInput();
       await refreshJobs();
-      setFeedback(result.deduplicated ? `已复用既有作业（${result.job.id}），未重复提交` : `已提交下载作业 ${result.job.id}`);
-    } catch (error) {
-      setFeedback(errorMessage(error));
+      setFeedback(result.deduplicated
+        ? `${prefix}（复用既有作业 ${id}）`
+        : `${prefix}（已提交下载作业 ${id}）`);
+    } catch (submitError) {
+      setError(errorMessage(submitError));
     } finally {
       setBusy(false);
     }
   }
 
+  async function resolveMagnet() {
+    const raw = magnet.trim();
+    if (!raw) {
+      setError('请输入磁力链接');
+      return;
+    }
+    setResolving(true);
+    setError('');
+    setFeedback('');
+    try {
+      const result = await post<ResolveResult>('/api/download-manager/resolve', { magnet: raw });
+      if (!result?.success) throw new Error(result?.error || '解析任务失败');
+      openSelection(result);
+    } catch (resolveError) {
+      if (isResolveUnsupported(resolveError)) {
+        await directSubmit(RESOLVE_UNSUPPORTED_NOTICE);
+        return;
+      }
+      setError(errorMessage(resolveError));
+    } finally {
+      setResolving(false);
+    }
+  }
+
+  async function submitSelection(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!resolved) return;
+    if (!submitReady) {
+      setError('请至少勾选 1 个要下载的文件');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setFeedback('');
+    const payload = buildCreatePayload({
+      magnet,
+      title: title.trim() || resolved.title || '',
+      files,
+      selection,
+      wrapFolder,
+    });
+    try {
+      const result = await post<{ job: Job; deduplicated: boolean }>(jobsPath, payload);
+      const id = result.job.id;
+      resetToInput();
+      await refreshJobs();
+      setFeedback(result.deduplicated ? `已复用既有作业（${id}），未重复提交` : `已提交下载作业 ${id}`);
+    } catch (submitError) {
+      setError(errorMessage(submitError));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function backToInput() {
+    setStep('input');
+    setResolved(null);
+    setTitle('');
+    setFiles([]);
+    setSelection([]);
+    setWrapFolder(false);
+    setError('');
+  }
+
+  function setRow(index: number, checked: boolean) {
+    setSelection(current => current.map((value, idx) => idx === index ? checked : value));
+  }
+
   return <section className="panel">
     <h2>粘贴磁链提交</h2>
     {canSubmit
-      ? <form className="migration-stack" onSubmit={submit}>
-        <label>磁力链接<textarea name="magnet" rows={3} required value={magnet} onChange={event => setMagnet(event.target.value)}
-          placeholder="magnet:?xt=urn:btih:..." /></label>
-        <label>显示名称（可选）<input name="name" maxLength={200} value={name} onChange={event => setName(event.target.value)} /></label>
-        <div className="actions"><Button type="submit" className="primary" disabled={busy}>{busy ? '正在提交…' : '一键提交下载'}</Button></div>
-        {feedback && <p role="status">{feedback}</p>}
-      </form>
+      ? step === 'input'
+        ? <form className="migration-stack" onSubmit={event => { event.preventDefault(); void resolveMagnet(); }}>
+          <label>磁力链接<textarea name="magnet" rows={3} required value={magnet} onChange={event => setMagnet(event.target.value)}
+            placeholder="magnet:?xt=urn:btih:..." /></label>
+          <label>显示名称（可选）<input name="name" maxLength={200} value={name} onChange={event => setName(event.target.value)} /></label>
+          <div className="actions">
+            <Button type="submit" className="primary" disabled={busy || resolving || !magnet.trim()}>
+              {resolving ? '⏳ 正在解析资源信息，请稍候…' : '下一步：解析任务'}
+            </Button>
+          </div>
+          {error && <div className="migration-stack">
+            <p role="alert" className="error-text">{error}</p>
+            <div className="actions">
+              <Button type="button" disabled={busy || resolving || !magnet.trim()} onClick={() => void resolveMagnet()}>重试</Button>
+            </div>
+          </div>}
+          {feedback && <p role="status">{feedback}</p>}
+        </form>
+        : <form className="migration-stack" onSubmit={submitSelection}>
+          <div className="migration-item">
+            <div className="migration-stack">
+              <div className="actions">
+                <strong>{resolved?.type === 'url' ? 'URL' : 'BT'}</strong>
+                <label>任务名称<input aria-label="任务名称" maxLength={200} value={title}
+                  onChange={event => setTitle(event.target.value)} /></label>
+              </div>
+              <p>共 {files.length} 个文件 · {resolved?.formattedTotalSize || bytes(resolved?.totalSize || 0)}</p>
+            </div>
+          </div>
+
+          <div className="actions">
+            <label className="checkbox">
+              <TriCheckbox label="全选" checked={all.checked} indeterminate={all.indeterminate}
+                onChange={checked => setSelection(toggleAll(selection, checked))} />
+              <span>全选</span>
+            </label>
+            <span>{selectedCountLabel(selectedCount)}</span>
+            <label className="checkbox">
+              <TriCheckbox label="视频" checked={videoState.checked} indeterminate={videoState.indeterminate}
+                disabled={videoState.disabled}
+                onChange={checked => setSelection(toggleCategory(files, selection, 'video', checked))} />
+              <span>视频</span>
+            </label>
+            <label className="checkbox">
+              <TriCheckbox label="其他" checked={otherState.checked} indeterminate={otherState.indeterminate}
+                disabled={otherState.disabled}
+                onChange={checked => setSelection(toggleCategory(files, selection, 'other', checked))} />
+              <span>其他</span>
+            </label>
+          </div>
+
+          {files.length === 0
+            ? <p>⚠️ 该资源为单文件或未返回具体子文件列表，将直接整体下载。</p>
+            : <div className="migration-stack" role="group" aria-label="任务文件列表">
+              {files.map((file, index) => {
+                const ext = extensionOf(file.fileName);
+                const checked = Boolean(selection[index]);
+                return <label key={`${file.fileIndex}-${file.fileName}`} className="checkbox">
+                  <input type="checkbox" aria-label={`选择 ${file.fileName}`} checked={checked}
+                    onChange={event => setRow(index, event.target.checked)} />
+                  <span>{isVideoFile(file.fileName) ? '▶' : '≡'}</span>
+                  <span>{file.fileName}</span>
+                  <span>{ext || '-'}</span>
+                  <span>{file.formattedSize || bytes(file.fileSize || 0)}</span>
+                </label>;
+              })}
+            </div>}
+
+          <div className="actions">
+            {wrapVisible && <label className="checkbox" title={WRAP_FOLDER_HINT}>
+              <input type="checkbox" checked={wrapFolder} onChange={event => setWrapFolder(event.target.checked)} />
+              <span>📁 同名文件夹</span>
+            </label>}
+            <Button type="button" disabled={busy || resolving} onClick={backToInput}>返回修改</Button>
+            <Button type="submit" className="primary" disabled={busy || resolving || !submitReady}>
+              {busy ? '⏳ 正在提交离线任务…' : submitReady ? '立即添加' : '请至少勾选 1 项'}
+            </Button>
+          </div>
+          {error && <p role="alert" className="error-text">{error}</p>}
+        </form>
       : <State title="请先连接光鸭" detail="管理员在上方完成光鸭连接授权后即可提交磁链。" />}
   </section>;
 }

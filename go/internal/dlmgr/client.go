@@ -359,6 +359,39 @@ func (c *serviceClient) revokeClient(ctx context.Context, clientID string) error
 	return lastErr
 }
 
+// resolve calls Guangyapan's task-resolve endpoint used by the cloud-add
+// popup. It never writes anything locally. Older Guangyapan versions without
+// this route answer 404 code=not_found, which callers classify as unsupported.
+func (c *serviceClient) resolve(ctx context.Context, magnet string) (ResolveResult, error) {
+	body := map[string]string{"url": magnet}
+	var out ResolveResult
+	if err := c.do(ctx, http.MethodPost, "/api/integration/resolve", body, &out); err != nil {
+		return ResolveResult{}, err
+	}
+	if !out.Success {
+		message := strings.TrimSpace(out.Error)
+		if message == "" {
+			message = "光鸭解析任务失败"
+		}
+		return ResolveResult{}, &ServiceError{Status: http.StatusBadGateway, Code: "bad_response", Message: message}
+	}
+	if out.Files == nil {
+		out.Files = []ResolveFile{}
+	}
+	return out, nil
+}
+
+// isResolveUnsupported identifies an older Guangyapan that lacks the
+// integration resolve route (ordinary 404 code=not_found). The explicit
+// disabled-integration 404 stays distinct and is never treated as fallback.
+func isResolveUnsupported(err error) bool {
+	svcErr := asServiceError(err)
+	if svcErr.Status != http.StatusNotFound || isIntegrationDisabled(svcErr.Status, svcErr.Code, svcErr.Message) {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(svcErr.Code), "not_found")
+}
+
 func (c *serviceClient) createJob(ctx context.Context, body map[string]any) (ServiceJob, bool, error) {
 	var out serviceEnvelope
 	if err := c.do(ctx, http.MethodPost, "/api/integration/jobs", body, &out); err != nil {

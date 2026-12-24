@@ -25,6 +25,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("DELETE /api/download-manager/pair", s.admin(s.handleCancelPair))
 	mux.Handle("DELETE /api/download-manager/connection", s.admin(s.handleDisconnect))
 	mux.Handle("POST /api/download-manager/test", s.admin(s.handleTest))
+	mux.Handle("POST /api/download-manager/resolve", s.admin(s.handleResolve))
 	mux.Handle("GET /api/download-manager/jobs", s.admin(s.handleListJobs))
 	mux.Handle("POST /api/download-manager/jobs", s.admin(s.handleCreateJob))
 	mux.Handle("GET /api/download-manager/jobs/{id}", s.admin(s.handleGetJob))
@@ -129,6 +130,22 @@ func (s *Service) handleDisconnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpsrv.WriteJSON(w, http.StatusOK, snapshot)
+}
+
+func (s *Service) handleResolve(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Magnet string `json:"magnet"`
+	}
+	if err := decodeJSONBody(r, &body); err != nil {
+		httpsrv.WriteHTTPError(w, httpsrv.ErrHTTP(http.StatusUnprocessableEntity, err.Error()))
+		return
+	}
+	result, httpErr := s.ResolveMagnet(r.Context(), body.Magnet)
+	if httpErr != nil {
+		httpsrv.WriteHTTPError(w, httpErr)
+		return
+	}
+	httpsrv.WriteJSON(w, http.StatusOK, result)
 }
 
 func (s *Service) handleListJobs(w http.ResponseWriter, r *http.Request) {

@@ -123,6 +123,21 @@ function createFixtureState() {
       if (request.method === 'GET' && pathname === '/api/download-manager/jobs') {
         return [200, { jobs }];
       }
+      if (request.method === 'POST' && pathname === '/api/download-manager/resolve') {
+        if (!settings.connected) return [403, { detail: '请先连接光鸭' }];
+        const magnet = String(body.magnet || '');
+        if (!magnet.startsWith('magnet:') || !magnet.includes('urn:btih:')) {
+          return [400, { detail: '仅支持磁力链接 (magnet:)' }];
+        }
+        return [200, {
+          success: true, type: 'bt', title: 'ABC-123', totalSize: 3000, formattedTotalSize: '2.9 KB',
+          url: magnet, hasSubfiles: true,
+          files: [
+            { fileIndex: 0, fileName: 'ABC-123-A.mp4', fileSize: 2000, formattedSize: '2.0 KB', selected: true },
+            { fileIndex: 1, fileName: 'ABC-123-B.mp4', fileSize: 1000, formattedSize: '1.0 KB', selected: false },
+          ],
+        }];
+      }
       if (request.method === 'POST' && pathname === '/api/download-manager/jobs') {
         if (!settings.connected) return [403, { detail: '请先连接光鸭' }];
         const magnet = String(body.magnet || '');
@@ -257,7 +272,7 @@ async function runViewport(browser, name, width, height) {
     assert.equal(await page.locator('input[type="password"]').count(), 0, `${name}: unexpected password/token field`);
     // Submission is disabled with a clear reason before connecting.
     await page.getByText('请先连接光鸭').first().waitFor();
-    assert.equal(await page.getByRole('button', { name: '一键提交下载' }).count(), 0, `${name}: submit visible before connect`);
+    assert.equal(await page.getByRole('button', { name: '下一步：解析任务' }).count(), 0, `${name}: submit visible before connect`);
     // Read-only linked directory shows the derived scrape location pair.
     await page.getByText('/video', { exact: true }).waitFor();
     await page.getByText('/vol1/1000/飞牛影视/11', { exact: true }).waitFor();
@@ -310,12 +325,23 @@ async function runViewport(browser, name, width, height) {
     await page.getByText('已保存下载管理配置').first().waitFor();
     assert.equal(fixture.settings.auto_scrape, true);
 
-    // Connected: magnet submission works and existing job/reconcile flow remains.
+    // Connected: two-step resolve -> default selection -> same-name folder -> submit.
     await page.getByRole('heading', { name: '粘贴磁链提交', exact: true }).waitFor();
     await page.getByLabel('磁力链接').fill('magnet:?xt=urn:btih:0123456789ABCDEF0123456789ABCDEF01234567&dn=Browser');
     await page.getByLabel('显示名称（可选）').fill('浏览器测试');
-    await page.getByRole('button', { name: '一键提交下载', exact: true }).click();
+    await page.getByRole('button', { name: '下一步：解析任务', exact: true }).click();
+    await page.getByText('共 2 个文件').waitFor();
+    assert.equal(await page.getByLabel('任务名称').inputValue(), '浏览器测试');
+    assert.equal(await page.getByRole('checkbox', { name: '选择 ABC-123-A.mp4' }).isChecked(), true);
+    assert.equal(await page.getByRole('checkbox', { name: '选择 ABC-123-B.mp4' }).isChecked(), false);
+    await page.getByText('已选1项', { exact: true }).waitFor();
+    await page.getByRole('checkbox', { name: /同名文件夹/ }).check();
+    await page.getByRole('button', { name: '立即添加', exact: true }).click();
     await page.getByText('已提交下载作业 gy-browser-1').waitFor();
+    const submitBody = fixture.bodies.filter(entry => entry.method === 'POST' && entry.pathname === '/api/download-manager/jobs').pop();
+    assert.deepEqual(submitBody.body.selection, { file_indexes: [0], file_names: [] });
+    assert.equal(submitBody.body.wrap_folder, true);
+    assert.equal(submitBody.body.name, '浏览器测试');
     await page.getByText('浏览器测试', { exact: true }).waitFor();
     await page.getByText('下载到本地', { exact: true }).waitFor();
 
@@ -331,7 +357,7 @@ async function runViewport(browser, name, width, height) {
     await page.getByRole('button', { name: '断开连接', exact: true }).click();
     await page.getByText('已断开光鸭连接').first().waitFor();
     await page.getByText('请先连接光鸭').first().waitFor();
-    assert.equal(await page.getByRole('button', { name: '一键提交下载' }).count(), 0, `${name}: submit visible after disconnect`);
+    assert.equal(await page.getByRole('button', { name: '下一步：解析任务' }).count(), 0, `${name}: submit visible after disconnect`);
     await page.getByText('浏览器测试', { exact: true }).waitFor();
     assert.equal(fixture.settings.connected, false);
     assert.equal(fixture.calls.includes('DELETE /api/download-manager/connection'), true);

@@ -2,7 +2,10 @@ package dlmgr
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -63,6 +66,14 @@ type fakeService struct {
 	lastRevokeToken    string
 	disableIntegration bool
 	failGet            bool
+	resolveUnsupported bool
+	resolveStatus      int
+	resolveCode        string
+	resolveError       string
+	resolvePayload     map[string]any
+	resolveCalls       int
+	lastResolve        map[string]any
+	lastResolveHeader  string
 	seq                int
 	lastCreate         map[string]any
 	lastAuthHeader     string
@@ -246,6 +257,52 @@ func (f *fakeService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodGet && path == "/api/integration/health" {
 		f.writeJSON(w, http.StatusOK, map[string]any{"enabled": true, "version": "1.2.18", "api": "guangyapan-download-integration/v1"})
+		return
+	}
+	if r.Method == http.MethodPost && path == "/api/integration/resolve" {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.mu.Lock()
+		f.resolveCalls++
+		f.lastResolve = body
+		f.lastResolveHeader = f.lastAuthHeader
+		unsupported := f.resolveUnsupported
+		status := f.resolveStatus
+		code := f.resolveCode
+		message := f.resolveError
+		payload := f.resolvePayload
+		f.mu.Unlock()
+		if unsupported {
+			f.writeJSON(w, http.StatusNotFound, map[string]any{"error": "接口不存在", "code": "not_found"})
+			return
+		}
+		if status != 0 {
+			if code == "" {
+				code = "upstream"
+			}
+			if message == "" {
+				message = "解析失败"
+			}
+			f.writeJSON(w, status, map[string]any{"error": message, "code": code})
+			return
+		}
+		if payload != nil {
+			f.writeJSON(w, http.StatusOK, payload)
+			return
+		}
+		f.writeJSON(w, http.StatusOK, map[string]any{
+			"success":            true,
+			"type":               "bt",
+			"title":              "ABC-123",
+			"totalSize":          3000,
+			"formattedTotalSize": "2.9 KB",
+			"url":                stringOf(body["url"]),
+			"hasSubfiles":        true,
+			"files": []map[string]any{
+				{"fileIndex": 0, "fileName": "ABC-123.mp4", "fileSize": 2000, "formattedSize": "2.0 KB", "selected": true},
+				{"fileIndex": 1, "fileName": "readme.txt", "fileSize": 1000, "formattedSize": "1.0 KB", "selected": false},
+			},
+		})
 		return
 	}
 	if r.Method == http.MethodPost && path == "/api/integration/jobs" {
@@ -432,6 +489,36 @@ func (f *fakeService) setIntegrationDisabled(disabled bool) {
 	f.mu.Lock()
 	f.disableIntegration = disabled
 	f.mu.Unlock()
+}
+
+func (f *fakeService) setResolveUnsupported(unsupported bool) {
+	f.mu.Lock()
+	f.resolveUnsupported = unsupported
+	f.mu.Unlock()
+}
+
+func (f *fakeService) setResolveError(status int, code, message string) {
+	f.mu.Lock()
+	f.resolveStatus = status
+	f.resolveCode = code
+	f.resolveError = message
+	f.mu.Unlock()
+}
+
+func (f *fakeService) setResolvePayload(payload map[string]any) {
+	f.mu.Lock()
+	f.resolvePayload = payload
+	f.mu.Unlock()
+}
+
+func (f *fakeService) resolveState() (calls int, last map[string]any, header string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	copied := map[string]any{}
+	for k, v := range f.lastResolve {
+		copied[k] = v
+	}
+	return f.resolveCalls, copied, f.lastResolveHeader
 }
 
 func (f *fakeService) revokeState() (calls []string, attempts int, token string) {
@@ -801,6 +888,7 @@ func TestCreateDisabledAndAuthGuard(t *testing.T) {
 		{http.MethodDelete, "/api/download-manager/pair"},
 		{http.MethodDelete, "/api/download-manager/connection"},
 		{http.MethodPost, "/api/download-manager/test"},
+		{http.MethodPost, "/api/download-manager/resolve"},
 		{http.MethodGet, "/api/download-manager/jobs"},
 	}
 	for _, item := range paths {
@@ -1901,6 +1989,258 @@ func TestTestConnectionSemantics(t *testing.T) {
 	}
 	if _, httpErr := svc2.TestConnection(context.Background()); httpErr == nil || httpErr.Status != http.StatusBadGateway {
 		t.Fatalf("expected 502 for unreachable address, got %+v", httpErr)
+	}
+}
+
+func TestResolveMagnetSuccessMappingAndRoute(t *testing.T) {
+	env := newTestEnv(t, false, 0)
+	svc := env.newService()
+
+	result, httpErr := svc.ResolveMagnet(context.Background(), "  "+testMagnet+"  ")
+	if httpErr != nil {
+		t.Fatalf("ResolveMagnet failed: %+v", httpErr)
+	}
+	if !result.Success || result.Type != "bt" || result.Title != "ABC-123" {
+		t.Fatalf("unexpected resolve header: %+v", result)
+	}
+	if result.TotalSize != 3000 || result.FormattedTotalSize != "2.9 KB" || result.URL != testMagnet || !result.HasSubfiles {
+		t.Fatalf("unexpected resolve payload: %+v", result)
+	}
+	if len(result.Files) != 2 {
+		t.Fatalf("expected 2 files, got %+v", result.Files)
+	}
+	if result.Files[0].FileIndex != 0 || result.Files[0].FileName != "ABC-123.mp4" ||
+		result.Files[0].FileSize != 2000 || result.Files[0].FormattedSize != "2.0 KB" || !result.Files[0].Selected {
+		t.Fatalf("unexpected first file mapping: %+v", result.Files[0])
+	}
+	if result.Files[1].Selected {
+		t.Fatalf("default selection must be mapped from service selected=false: %+v", result.Files[1])
+	}
+	calls, last, header := env.service.resolveState()
+	if calls != 1 || last["url"] != testMagnet {
+		t.Fatalf("resolve request mismatch calls=%d body=%+v", calls, last)
+	}
+	if header != testCredential {
+		t.Fatalf("resolve must send X-Integration-Token, got %q", header)
+	}
+	// Resolve only reads; it must not create jobs locally.
+	if _, err := os.Stat(env.dataDir + "/" + jobsFileName); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("resolve must not persist jobs, stat err=%v", err)
+	}
+
+	// Admin route returns the typed payload top-level (Guangyapan contract).
+	mux := http.NewServeMux()
+	svc.RegisterRoutes(mux)
+	req := httptest.NewRequest(http.MethodPost, "/api/download-manager/resolve",
+		strings.NewReader(`{"magnet":"`+testMagnet+`"}`))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("resolve route status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var payload ResolveResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode resolve route payload: %v", err)
+	}
+	if !payload.Success || len(payload.Files) != 2 || !payload.Files[0].Selected || payload.Files[1].Selected {
+		t.Fatalf("resolve route payload changed: %+v", payload)
+	}
+}
+
+func TestResolveMagnetValidationConnectionAndErrors(t *testing.T) {
+	ctx := context.Background()
+	env := newTestEnv(t, false, 0)
+	svc := env.newService()
+
+	// Input validation is rejected locally before any service call.
+	if _, httpErr := svc.ResolveMagnet(ctx, "   "); httpErr == nil || httpErr.Status != http.StatusBadRequest {
+		t.Fatalf("empty magnet should be 400, got %+v", httpErr)
+	}
+	if _, httpErr := svc.ResolveMagnet(ctx, "http://example.com/x"); httpErr == nil || httpErr.Status != http.StatusBadRequest ||
+		!strings.Contains(httpErr.Detail, "magnet:") {
+		t.Fatalf("non-magnet should be 400, got %+v", httpErr)
+	}
+	if calls, _, _ := env.service.resolveState(); calls != 0 {
+		t.Fatalf("invalid input must not call service, calls=%d", calls)
+	}
+
+	// Unconnected and disabled guards.
+	unconnected := New(Deps{DataDir: t.TempDir()})
+	if _, httpErr := unconnected.ResolveMagnet(ctx, testMagnet); httpErr == nil || httpErr.Status != http.StatusForbidden ||
+		!strings.Contains(httpErr.Detail, "请先连接光鸭") {
+		t.Fatalf("unconnected resolve should be 403, got %+v", httpErr)
+	}
+	disabled := false
+	if _, httpErr := svc.UpdateSettings(SettingsUpdate{Enabled: &disabled}); httpErr != nil {
+		t.Fatalf("disable: %+v", httpErr)
+	}
+	if _, httpErr := svc.ResolveMagnet(ctx, testMagnet); httpErr == nil || httpErr.Status != http.StatusForbidden ||
+		!strings.Contains(httpErr.Detail, "下载管理已关闭") {
+		t.Fatalf("disabled resolve should be 403, got %+v", httpErr)
+	}
+
+	// Upstream 404 code=not_found -> 404 unsupported (browser falls back).
+	unsupported := newTestEnv(t, false, 0)
+	unsupportedSvc := unsupported.newService()
+	unsupported.service.setResolveUnsupported(true)
+	if _, httpErr := unsupportedSvc.ResolveMagnet(ctx, testMagnet); httpErr == nil || httpErr.Status != http.StatusNotFound ||
+		!strings.Contains(httpErr.Detail, "光鸭版本不支持任务解析") {
+		t.Fatalf("resolve 404 not_found should map to unsupported 404, got %+v", httpErr)
+	}
+
+	// Integration disabled 404 stays the explicit switch hint, never fallback.
+	disabledEnv := newTestEnv(t, false, 0)
+	disabledSvc := disabledEnv.newService()
+	disabledEnv.service.setIntegrationDisabled(true)
+	if _, httpErr := disabledSvc.ResolveMagnet(ctx, testMagnet); httpErr == nil || httpErr.Status != http.StatusBadRequest ||
+		!strings.Contains(httpErr.Detail, "启用联动接口") {
+		t.Fatalf("disabled 404 must keep switch hint, got %+v", httpErr)
+	}
+
+	// Other upstream failures pass through the classified error mapping.
+	failEnv := newTestEnv(t, false, 0)
+	failSvc := failEnv.newService()
+	failEnv.service.setResolveError(http.StatusBadGateway, "upstream", "解析服务不可用")
+	if _, httpErr := failSvc.ResolveMagnet(ctx, testMagnet); httpErr == nil || httpErr.Status != http.StatusBadGateway ||
+		!strings.Contains(httpErr.Detail, "解析服务不可用") {
+		t.Fatalf("upstream resolve error mapping changed: %+v", httpErr)
+	}
+
+	// HTTP 200 with success=false is a bad response, not a silent success.
+	badEnv := newTestEnv(t, false, 0)
+	badSvc := badEnv.newService()
+	badEnv.service.setResolvePayload(map[string]any{"success": false, "error": "解析失败: 磁链无效"})
+	if _, httpErr := badSvc.ResolveMagnet(ctx, testMagnet); httpErr == nil || httpErr.Status != http.StatusBadGateway ||
+		!strings.Contains(httpErr.Detail, "解析失败") {
+		t.Fatalf("success=false must fail with 502, got %+v", httpErr)
+	}
+
+	// Auth failure from service maps to credential hint.
+	authEnv := newTestEnv(t, false, 0)
+	authSvc := authEnv.newService()
+	authEnv.service.setResolveError(http.StatusUnauthorized, "unauthorized", "未授权")
+	if _, httpErr := authSvc.ResolveMagnet(ctx, testMagnet); httpErr == nil || httpErr.Status != http.StatusBadGateway ||
+		!strings.Contains(httpErr.Detail, "重新连接光鸭") {
+		t.Fatalf("401 should map to credential hint, got %+v", httpErr)
+	}
+}
+
+func TestCreateJobSelectionAndWrapFolder(t *testing.T) {
+	ctx := context.Background()
+	env := newTestEnv(t, false, 0)
+	svc := env.newService()
+
+	// Single selected file + wrap true -> selection + wrap_folder_name=name.
+	job, dedup, httpErr := svc.CreateJob(ctx, CreateRequest{
+		Magnet: testMagnet, Name: "  ABC-123  ",
+		Selection: Selection{FileIndexes: []int{0}}, WrapFolder: true,
+	})
+	if httpErr != nil {
+		t.Fatalf("CreateJob wrap single failed: %+v", httpErr)
+	}
+	if dedup || job.ID == "" {
+		t.Fatalf("unexpected wrapped job: %+v dedup=%v", job, dedup)
+	}
+	env.service.mu.Lock()
+	last := env.service.lastCreate
+	env.service.mu.Unlock()
+	if last["wrap_folder_name"] != "ABC-123" || last["name"] != "ABC-123" {
+		t.Fatalf("wrap_folder_name/name mismatch: %+v", last)
+	}
+	sel, _ := last["selection"].(map[string]any)
+	indexes, _ := sel["file_indexes"].([]any)
+	if len(indexes) != 1 || indexes[0] != float64(0) {
+		t.Fatalf("selection not forwarded: %+v", last["selection"])
+	}
+
+	// Empty selection (single-file/no-subfile resource) + wrap is allowed.
+	_, _, httpErr = svc.CreateJob(ctx, CreateRequest{Magnet: testMagnet, Selection: Selection{}, WrapFolder: true})
+	if httpErr != nil {
+		t.Fatalf("CreateJob wrap no-subfile failed: %+v", httpErr)
+	}
+	env.service.mu.Lock()
+	last = env.service.lastCreate
+	env.service.mu.Unlock()
+	if last["wrap_folder_name"] != "ABC-123" {
+		t.Fatalf("no-subfile wrap must use fallback name: %+v", last)
+	}
+	if _, ok := last["selection"]; ok {
+		t.Fatalf("empty selection must not be sent: %+v", last)
+	}
+
+	// Multi-select + wrap is rejected before calling the service.
+	env.service.mu.Lock()
+	beforeCalls := env.service.createCalls
+	env.service.mu.Unlock()
+	_, _, httpErr = svc.CreateJob(ctx, CreateRequest{
+		Magnet: testMagnet, Selection: Selection{FileIndexes: []int{0, 1}}, WrapFolder: true,
+	})
+	if httpErr == nil || httpErr.Status != http.StatusBadRequest || !strings.Contains(httpErr.Detail, "同名文件夹") {
+		t.Fatalf("multi-select wrap should be 400 with hint, got %+v", httpErr)
+	}
+	env.service.mu.Lock()
+	afterCalls := env.service.createCalls
+	env.service.mu.Unlock()
+	if afterCalls != beforeCalls {
+		t.Fatalf("rejected multi-select must not call service: before=%d after=%d", beforeCalls, afterCalls)
+	}
+
+	// wrap false: legacy body unchanged, no wrap_folder_name field.
+	_, _, httpErr = svc.CreateJob(ctx, CreateRequest{
+		Magnet: testMagnet, Name: "Plain", Selection: Selection{FileIndexes: []int{0}},
+	})
+	if httpErr != nil {
+		t.Fatalf("CreateJob plain failed: %+v", httpErr)
+	}
+	env.service.mu.Lock()
+	last = env.service.lastCreate
+	env.service.mu.Unlock()
+	if _, ok := last["wrap_folder_name"]; ok {
+		t.Fatalf("wrap_folder_name must be omitted when wrap_folder=false: %+v", last)
+	}
+
+	// Idempotency key: legacy basis is preserved when no wrap, and a wrapped
+	// submission derives a distinct key so it doesn't collide with plain jobs.
+	selNorm, err := normalizeSelection(Selection{FileIndexes: []int{0}})
+	if err != nil {
+		t.Fatalf("normalizeSelection: %v", err)
+	}
+	legacyKey := idempotencyKey("0123456789ABCDEF0123456789ABCDEF01234567", selNorm, env.svcRoot, "")
+	wrappedKey := idempotencyKey("0123456789ABCDEF0123456789ABCDEF01234567", selNorm, env.svcRoot, "ABC-123")
+	if legacyKey == wrappedKey {
+		t.Fatal("wrapped and plain idempotency keys must differ")
+	}
+	// Existing legacy algorithm must remain byte-for-byte compatible.
+	legacySel := selNorm
+	legacySel.FileNames = []string{}
+	legacyPayload, _ := json.Marshal(legacySel)
+	sum := sha256.Sum256([]byte("0123456789ABCDEF0123456789ABCDEF01234567|" + string(legacyPayload) + "|" + env.svcRoot))
+	if hex.EncodeToString(sum[:]) != legacyKey {
+		t.Fatalf("legacy idempotency key basis changed: %s", legacyKey)
+	}
+	// Same plain submission dedups locally; wrapped one is a different job.
+	plainMagnet := "magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&dn=WrapTest"
+	plainJob, plainDedup, httpErr := svc.CreateJob(ctx, CreateRequest{
+		Magnet: plainMagnet, Name: "WrapTest", Selection: Selection{FileIndexes: []int{0}},
+	})
+	if httpErr != nil || plainDedup || plainJob.ID == "" {
+		t.Fatalf("first plain submission failed: %+v dedup=%v err=%+v", plainJob, plainDedup, httpErr)
+	}
+	again, dedupAgain, httpErr := svc.CreateJob(ctx, CreateRequest{
+		Magnet: plainMagnet, Name: "WrapTest", Selection: Selection{FileIndexes: []int{0}},
+	})
+	if httpErr != nil || !dedupAgain || again.ID != plainJob.ID {
+		t.Fatalf("plain repeat should dedup locally: %+v dedup=%v err=%+v", again, dedupAgain, httpErr)
+	}
+	wrapped, dedupWrapped, httpErr := svc.CreateJob(ctx, CreateRequest{
+		Magnet: plainMagnet, Name: "WrapTest",
+		Selection: Selection{FileIndexes: []int{0}}, WrapFolder: true,
+	})
+	if httpErr != nil {
+		t.Fatalf("wrapped submit failed: %+v", httpErr)
+	}
+	if dedupWrapped || wrapped.ID == plainJob.ID {
+		t.Fatalf("wrapped submission must not collide with existing plain job: %+v", wrapped)
 	}
 }
 

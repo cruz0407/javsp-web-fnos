@@ -132,6 +132,31 @@ func (s Selection) empty() bool {
 	return len(s.FileIndexes) == 0 && len(s.FileNames) == 0
 }
 
+// ResolveFile is one file entry returned by the Guangyapan task-resolve API.
+// Selected is the authoritative default selection supplied by the service.
+type ResolveFile struct {
+	FileIndex     int    `json:"fileIndex"`
+	FileName      string `json:"fileName"`
+	FileSize      int64  `json:"fileSize"`
+	FormattedSize string `json:"formattedSize"`
+	Selected      bool   `json:"selected"`
+}
+
+// ResolveResult is the typed result of POST /api/integration/resolve. It
+// mirrors Guangyapan's cloud-add resolve payload.
+type ResolveResult struct {
+	Success            bool          `json:"success"`
+	Type               string        `json:"type"`
+	Title              string        `json:"title"`
+	TotalSize          int64         `json:"totalSize"`
+	FormattedTotalSize string        `json:"formattedTotalSize"`
+	URL                string        `json:"url"`
+	HasSubfiles        bool          `json:"hasSubfiles"`
+	Files              []ResolveFile `json:"files"`
+	Error              string        `json:"error,omitempty"`
+	Code               string        `json:"code,omitempty"`
+}
+
 // ServiceJob mirrors the Guangyapan public job view.
 type ServiceJob struct {
 	JobID          string        `json:"job_id"`
@@ -564,7 +589,7 @@ func magnetDisplayName(magnet string) string {
 	return ""
 }
 
-func idempotencyKey(btih string, selection Selection, targetDir string) string {
+func idempotencyKey(btih string, selection Selection, targetDir string, wrapFolder string) string {
 	sel := selection
 	if sel.FileIndexes == nil {
 		sel.FileIndexes = []int{}
@@ -573,7 +598,14 @@ func idempotencyKey(btih string, selection Selection, targetDir string) string {
 		sel.FileNames = []string{}
 	}
 	payload, _ := json.Marshal(sel)
-	basis := strings.Join([]string{btih, string(payload), targetDir}, "|")
+	parts := []string{btih, string(payload), targetDir}
+	// Preserve the legacy key exactly when no same-name folder is requested;
+	// a wrapped submission must not collide with a plain one for the same
+	// magnet/selection/target.
+	if wrapped := strings.TrimSpace(wrapFolder); wrapped != "" {
+		parts = append(parts, "wrap:"+wrapped)
+	}
+	basis := strings.Join(parts, "|")
 	sum := sha256.Sum256([]byte(basis))
 	return hex.EncodeToString(sum[:])
 }
