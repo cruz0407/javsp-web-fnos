@@ -18,8 +18,7 @@ const snapshot: Task = {
   updated_at: '2026-12-12T16:49:11.084601+08:00',
   finished_at: '2026-12-09T20:53:00.639941+08:00',
   artwork_version: canonical,
-  cover_count: 1, fanart_count: 10, preview_status: 'done',
-  frames_done: 40, frames_total: 40, preview_columns: 4,
+  cover_count: 1, fanart_count: 10,
   progress: {
     metadata: { dvdid: 'VER-066', title: '版本测试影片' },
     output: { save_dir: '/media/VER-066' },

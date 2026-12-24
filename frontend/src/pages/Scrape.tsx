@@ -7,6 +7,7 @@ import { errorMessage, post, request } from '../api';
 import { chunkIds, gapPlanLabel, imageLabel, scrapeTaskPage, selectionFlags, singleRetryMessage, trackSucceededTasks, withoutSelection } from '../features/scrape/model';
 import type { SelectionFlags, WorkbenchSnapshot } from '../features/scrape/model';
 import { refreshRecords, useApi, useTask } from '../query';
+import { isRecordListKey } from '../query-scope';
 import type { BatchClearResult, BatchRetryResult, BatchRetrySkipped, ScanSubmission, Task, TaskList, TaskSelection, TaskSelectionItem } from '../types';
 import { Button, Failure, State, stateLabel, taskRoute } from '../ui';
 import { Confirm } from '../features/settings/controls';
@@ -189,12 +190,9 @@ export function ScrapeQueue({ submission, restore }: { submission?: ScanSubmissi
     if (!page) return;
     if (page.offset !== offset) {
       setOffset(page.offset);
-      // The clamped page may already exist in cache; invalidate it so it cannot
-      // show the pre-deletion counts from a previously loaded page.
-      void cache.invalidateQueries({ predicate: query => {
-        const key = query.queryKey[0];
-        return typeof key === 'string' && key.startsWith('/api/tasks?');
-      } });
+      // The clamped page may already exist in cache; invalidate the task lists
+      // so it cannot show the pre-deletion counts from a previously loaded page.
+      void cache.invalidateQueries({ predicate: query => isRecordListKey(query.queryKey) });
     }
   }, [page]);
 
@@ -276,10 +274,7 @@ export function ScrapeQueue({ submission, restore }: { submission?: ScanSubmissi
     });
   }
   function invalidateOtherPages() {
-    void cache.invalidateQueries({ predicate: cached => {
-      const key = cached.queryKey[0];
-      return typeof key === 'string' && key.startsWith('/api/tasks?') && key !== listPath;
-    } });
+    void cache.invalidateQueries({ predicate: cached => isRecordListKey(cached.queryKey) && cached.queryKey[0] !== listPath });
   }
   async function taskAction(id: string, action: 'retry' | 'cancel') {
     setActionBusy(`${action}-${id}`); setActionMessage('');

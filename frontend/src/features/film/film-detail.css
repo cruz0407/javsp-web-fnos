@@ -5,8 +5,11 @@
   margin: -26px calc(-1 * var(--gutter)) 0; padding-bottom: 36px; background: #262324;
 }
 .film-detail-backdrop { position: absolute; z-index: -2; inset: 0; overflow: hidden; background: #262324; }
-.film-detail-backdrop > img {
-  width: 100%; height: 100%; object-fit: cover; object-position: center 32%;
+/* The blurred base reuses the hero bitmap's URL as a CSS background: one
+   decoded image instead of two 1280-wide JPEG decodes. */
+.film-detail-backdrop-image {
+  position: absolute; inset: 0;
+  background-position: center 32%; background-size: cover; background-repeat: no-repeat;
   opacity: .58; filter: blur(42px) saturate(.85); transform: scale(1.18);
 }
 .film-detail-veil {
