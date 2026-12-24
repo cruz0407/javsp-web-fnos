@@ -686,6 +686,15 @@ func (t *taskRepo) DeleteCatalogEntries(ctx context.Context, ids []string) (int,
 	return t.app.Tasks.DeleteCatalogEntries(ctx, ids)
 }
 
+// StoreRevision exposes the TaskStore write counter so artwork read-only memos
+// (259 M-3) invalidate immediately on a task write/edit/delete.
+func (t *taskRepo) StoreRevision() uint64 {
+	if t == nil || t.app == nil || t.app.Tasks == nil {
+		return 0
+	}
+	return t.app.Tasks.StoreRevision()
+}
+
 // ResolveLinkedFilm / BackfillTaskLibraryID / ReassignLibraryID expose the
 // shared auxiliary-task → existing film record resolver to the artwork
 // service (detail artwork/preview, cover edit, library repair).

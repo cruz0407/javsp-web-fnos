@@ -9,19 +9,27 @@ import (
 	"strings"
 )
 
-// getTaskRecord mirrors tasks.get_task_record (task_store.record).
+// getTaskRecord mirrors tasks.get_task_record (task_store.record), memoized for
+// the detail artwork fan-out (259 M-3): every cover/fanart/backdrop/preview/
+// playback request used to re-run the same SQLite query + payload parse.
 func (s *Service) getTaskRecord(ctx context.Context, id string, logs bool) (map[string]any, error) {
 	if s.deps.Tasks == nil {
 		return nil, nil
 	}
-	record, err := s.deps.Tasks.Record(ctx, id, logs)
-	if err != nil {
-		return nil, err
+	kind := "task-record:0"
+	if logs {
+		kind = "task-record:1"
 	}
-	if record == nil {
-		return nil, nil
-	}
-	return map[string]any(record), nil
+	return s.memoizeRecord(kind, id, func() (map[string]any, error) {
+		record, err := s.deps.Tasks.Record(ctx, id, logs)
+		if err != nil {
+			return nil, err
+		}
+		if record == nil {
+			return nil, nil
+		}
+		return map[string]any(record), nil
+	})
 }
 
 // getFilmDetail mirrors server._film_detail's item lookup (task record first,
@@ -35,22 +43,32 @@ func (s *Service) getFilmDetail(ctx context.Context, id string) map[string]any {
 		return item
 	}
 	if s.deps.Tasks != nil {
-		if detail, err := s.deps.Tasks.CatalogDetail(ctx, id); err == nil && detail != nil {
+		if detail, _ := s.memoizeRecord("catalog-detail", id, func() (map[string]any, error) {
+			detail, err := s.deps.Tasks.CatalogDetail(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			return detail, nil
+		}); detail != nil {
 			return detail
 		}
 	}
 	return nil
 }
 
-// catalogArtworkRecord mirrors task_store.catalog_artwork_record (payload only).
+// catalogArtworkRecord mirrors task_store.catalog_artwork_record (payload only),
+// memoized like getTaskRecord for the image fan-out.
 func (s *Service) catalogArtworkRecord(ctx context.Context, id string) map[string]any {
 	if s.deps.Tasks == nil {
 		return nil
 	}
-	record, err := s.deps.Tasks.CatalogArtworkRecord(ctx, id)
-	if err != nil {
-		return nil
-	}
+	record, _ := s.memoizeRecord("catalog-artwork", id, func() (map[string]any, error) {
+		value, err := s.deps.Tasks.CatalogArtworkRecord(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		return value, nil
+	})
 	return record
 }
 
@@ -353,79 +371,15 @@ func splitPathParts(rel string) []string {
 
 // fanartCandidates collects the ordered extrafanart candidate list that
 // tasks._fanart_paths filters: one stat per gallery file, sorted by the
-// case-folded base name then full path.
+// case-folded base name then full path. The directory scan is memoized per
+// root with directory-signature validation and a short TTL (259 M-3), so the
+// N fanart requests of one detail open enumerate the directory once.
 func (s *Service) fanartGalleryCandidates(inputPath string, output map[string]any) []galleryCandidate {
-	target := inputPath
-	rootValue := trimmed(output["save_dir"])
-	var root string
-	recursive := false
-	if rootValue != "" && isDir(rootValue) {
-		root = rootValue
-		recursive = false
-	} else if isDir(target) {
-		root = target
-		recursive = true
-	} else {
-		root = filepath.Dir(target)
-		recursive = false
+	root, recursive, ok := fanartRootFor(inputPath, output)
+	if !ok {
+		return nil
 	}
-	var candidates []galleryCandidate
-	collect := func(path string, info os.FileInfo) {
-		if info.IsDir() || !imageExtensions[suffixOf(path)] {
-			return
-		}
-		if strings.ToLower(filepath.Base(filepath.Dir(path))) != "extrafanart" {
-			return
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return
-		}
-		if len(splitPathParts(rel)) > 6 {
-			return
-		}
-		// One stat per gallery file: the key feeds the placeholder and dedup
-		// lookups below (189·P12 warm revalidation cache).
-		key, ok := statKeyOf(path, info)
-		candidates = append(candidates, galleryCandidate{path: path, key: key, ok: ok})
-	}
-	if root != "" && isDir(root) {
-		if recursive {
-			_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-				if err != nil {
-					return nil
-				}
-				if d.IsDir() {
-					return nil
-				}
-				if info, err := d.Info(); err == nil {
-					collect(path, info)
-				}
-				return nil
-			})
-		} else {
-			gallery := filepath.Join(root, "extrafanart")
-			if entries, err := os.ReadDir(gallery); err == nil {
-				for _, entry := range entries {
-					if entry.IsDir() {
-						continue
-					}
-					if info, err := entry.Info(); err == nil {
-						collect(filepath.Join(gallery, entry.Name()), info)
-					}
-				}
-			}
-		}
-	}
-	sort.SliceStable(candidates, func(i, j int) bool {
-		ni := strings.ToLower(filepath.Base(candidates[i].path))
-		nj := strings.ToLower(filepath.Base(candidates[j].path))
-		if ni != nj {
-			return ni < nj
-		}
-		return candidates[i].path < candidates[j].path
-	})
-	return candidates
+	return s.fanartCandidatesForRoot(root, recursive)
 }
 
 // fanartPaths mirrors tasks._fanart_paths.
@@ -893,32 +847,32 @@ func (s *Service) getBackdropPath(ctx context.Context, taskID string) (string, e
 	if fileExists(target) {
 		stem = strings.ToLower(stemOnly(filepath.Base(target)))
 	}
-	var videos int
-	if entries, err := os.ReadDir(root); err == nil {
-		for _, entry := range entries {
-			if !entry.IsDir() && videoExtensions[suffixOf(entry.Name())] {
-				videos++
-			}
-		}
-	}
+	// One ReadDir serves both the video count and the candidate list (259
+	// M-3); the old code read the same directory twice and then stat'ed every
+	// matching candidate again through fileExists.
+	backdropDirReads.Add(1)
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return "", nil
 	}
-	names := make([]string, 0, len(entries))
+	videos := 0
 	for _, entry := range entries {
-		names = append(names, entry.Name())
+		if !entry.IsDir() && videoExtensions[suffixOf(entry.Name())] {
+			videos++
+		}
 	}
-	sort.Strings(names)
+	sorted := append([]os.DirEntry(nil), entries...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name() < sorted[j].Name() })
 	patterns := []string{"fanart.*"}
 	if stem != "" {
 		patterns = append(patterns, stem+"-fanart.*")
 	}
 	for _, pattern := range patterns {
-		for _, name := range names {
+		for _, entry := range sorted {
 			if err := ctx.Err(); err != nil {
 				return "", err
 			}
+			name := entry.Name()
 			lower := strings.ToLower(name)
 			matched := false
 			switch {
@@ -927,20 +881,30 @@ func (s *Service) getBackdropPath(ctx context.Context, taskID string) (string, e
 			default:
 				matched = strings.HasPrefix(lower, strings.ToLower(pattern[:len(pattern)-1]))
 			}
-			if !matched {
+			if !matched || !imageExtensions[suffixOf(name)] {
 				continue
 			}
-			candidate := filepath.Join(root, name)
-			if !imageExtensions[suffixOf(name)] || !fileExists(candidate) {
+			if !backdropEntryIsFile(root, entry) {
 				continue
 			}
 			if stem != "" && videos > 1 && strings.ToLower(stemOnly(name)) != stem+"-fanart" {
 				continue
 			}
-			return candidate, nil
+			return filepath.Join(root, name), nil
 		}
 	}
 	return "", nil
+}
+
+// backdropEntryIsFile mirrors fileExists for a candidate already read from the
+// directory listing: a symlink still follows the target like os.Stat did.
+func backdropEntryIsFile(root string, entry os.DirEntry) bool {
+	if entry.Type()&os.ModeSymlink != 0 {
+		info, err := os.Stat(filepath.Join(root, entry.Name()))
+		return err == nil && !info.IsDir()
+	}
+	info, err := entry.Info()
+	return err == nil && !info.IsDir()
 }
 
 func containsString(list []string, target string) bool {

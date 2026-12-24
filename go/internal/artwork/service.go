@@ -53,6 +53,13 @@ type Service struct {
 	// image retry bookkeeping.
 	retryMu      sync.Mutex
 	retryRunning map[string]bool
+
+	// Short-TTL read-only task/catalog record memo (259 M-3).
+	memoMu        sync.Mutex
+	recordMemo    *recordMemoCache
+	recordMemoTTL time.Duration
+	// Short-TTL fanart gallery directory-scan cache (259 M-3).
+	scanTTL time.Duration
 }
 
 // New builds a Service from Deps, filling defaults for optional fields.

@@ -1179,23 +1179,44 @@ const (
 	availabilityGone
 )
 
+// Availability result TTL (259 M-4). Every overview page, overview-groups and
+// the read-only limit=1 probe used to run a full availability pass (a stat
+// per film directory or per film) on every request. The verdict is now shared
+// for a short window keyed by the collection entry generation and the current
+// media roots, so polling clients reuse one pass. An external deletion is
+// therefore noticed at most one TTL later; catalog/revision changes build a
+// new entry (new generation) and ClearLibraryCaches drops the cache at once.
+const (
+	availabilityTTLDefault = 30 * time.Second
+	availabilityTTLEnv     = "JAVSP_LIBRARY_AVAILABILITY_TTL"
+	availabilityCacheMax   = 32
+)
+
+type availabilityResult struct {
+	missing []string
+	expires time.Time
+}
+
 // LibraryService owns the collection/response caches for the overview reads.
 type LibraryService struct {
 	srv     *Server
 	sources LibrarySources
 
-	mu             sync.Mutex
-	collection     *lruCache[*collectionEntry]
-	building       map[string]*lruBuildWait
-	checkInflight  map[int]*lruCheck
-	generation     int
-	responseMu     sync.Mutex
-	responseCache  *lruCache[*cacheResponse]
-	statsMu        sync.Mutex
-	stats          map[string]int
-	collectionLock sync.Mutex
-	responseLock   sync.Mutex
-	stat           *statDirCache
+	mu              sync.Mutex
+	collection      *lruCache[*collectionEntry]
+	building        map[string]*lruBuildWait
+	checkInflight   map[string]*lruCheck
+	availability    map[string]*availabilityResult
+	availabilityTTL time.Duration
+	availabilityNow func() time.Time
+	generation      int
+	responseMu      sync.Mutex
+	responseCache   *lruCache[*cacheResponse]
+	statsMu         sync.Mutex
+	stats           map[string]int
+	collectionLock  sync.Mutex
+	responseLock    sync.Mutex
+	stat            *statDirCache
 }
 
 type lruBuildWait struct{ done chan struct{} }
@@ -1313,15 +1334,43 @@ func newLibraryService(srv *Server, sources LibrarySources) *LibraryService {
 		sources = emptyLibrarySources{}
 	}
 	return &LibraryService{
-		srv:           srv,
-		sources:       sources,
-		collection:    newLRU[*collectionEntry](8),
-		building:      map[string]*lruBuildWait{},
-		checkInflight: map[int]*lruCheck{},
-		responseCache: newLRU[*cacheResponse](64),
-		stats:         map[string]int{},
-		stat:          newStatDirCache(),
+		srv:             srv,
+		sources:         sources,
+		collection:      newLRU[*collectionEntry](8),
+		building:        map[string]*lruBuildWait{},
+		checkInflight:   map[string]*lruCheck{},
+		availability:    map[string]*availabilityResult{},
+		availabilityTTL: availabilityTTLFromEnv(),
+		availabilityNow: time.Now,
+		responseCache:   newLRU[*cacheResponse](64),
+		stats:           map[string]int{},
+		stat:            newStatDirCache(),
 	}
+}
+
+// availabilityTTLFromEnv reads JAVSP_LIBRARY_AVAILABILITY_TTL (seconds).
+// 0 / off disables the availability TTL (legacy per-request pass); unset or an
+// invalid value keeps the 30s default.
+func availabilityTTLFromEnv() time.Duration {
+	raw := strings.ToLower(strings.TrimSpace(os.Getenv(availabilityTTLEnv)))
+	switch raw {
+	case "", "default":
+		return availabilityTTLDefault
+	case "0", "off", "false", "no":
+		return 0
+	}
+	seconds, err := strconv.ParseFloat(raw, 64)
+	if err != nil || math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds < 0 {
+		return availabilityTTLDefault
+	}
+	return time.Duration(seconds * float64(time.Second))
+}
+
+func (l *LibraryService) availabilityTime() time.Time {
+	if l != nil && l.availabilityNow != nil {
+		return l.availabilityNow()
+	}
+	return time.Now()
 }
 
 func (l *LibraryService) bumpStat(name string, delta int) {
@@ -1379,7 +1428,8 @@ func (l *LibraryService) ClearLibraryCaches() {
 			close(check.done)
 		}
 	}
-	l.checkInflight = map[int]*lruCheck{}
+	l.checkInflight = map[string]*lruCheck{}
+	l.availability = map[string]*availabilityResult{}
 	l.generation++
 	l.mu.Unlock()
 	l.collectionLock.Unlock()
@@ -1828,13 +1878,29 @@ func (l *LibraryService) missingFilms(entry *collectionEntry, revision string) [
 }
 
 func (l *LibraryService) missingShared(entry *collectionEntry, revision string) []string {
-	generation := entry.generation
+	// The availability verdict is shared across every overview page, the
+	// overview-groups endpoint and the limit=1 metrics probe for a short TTL.
+	// Media roots are part of the key: a root that disappears must not reuse a
+	// cached deletion list (empty-root protection).
+	roots := l.mediaRootsNow()
+	key := strconv.Itoa(entry.generation) + "|" + strings.Join(roots, "\x00")
+	now := l.availabilityTime()
+	if l.availabilityTTL > 0 {
+		l.mu.Lock()
+		if cached, ok := l.availability[key]; ok && now.Before(cached.expires) {
+			missing := cached.missing
+			l.mu.Unlock()
+			l.bumpStat("check_ttl_reuse", 1)
+			return missing
+		}
+		l.mu.Unlock()
+	}
 	l.mu.Lock()
-	check := l.checkInflight[generation]
+	check := l.checkInflight[key]
 	owner := check == nil
 	if owner {
 		check = &lruCheck{done: make(chan struct{})}
-		l.checkInflight[generation] = check
+		l.checkInflight[key] = check
 	} else {
 		check.waiters++
 	}
@@ -1848,7 +1914,7 @@ func (l *LibraryService) missingShared(entry *collectionEntry, revision string) 
 		result := check.result
 		check.waiters--
 		if check.waiters <= 0 {
-			delete(l.checkInflight, generation)
+			delete(l.checkInflight, key)
 		}
 		l.mu.Unlock()
 		if result != nil {
@@ -1864,7 +1930,16 @@ func (l *LibraryService) missingShared(entry *collectionEntry, revision string) 
 	check.result = result
 	close(check.done)
 	if check.waiters <= 0 {
-		delete(l.checkInflight, generation)
+		delete(l.checkInflight, key)
+	}
+	if l.availabilityTTL > 0 {
+		if len(l.availability) >= availabilityCacheMax {
+			l.availability = map[string]*availabilityResult{}
+		}
+		l.availability[key] = &availabilityResult{
+			missing: append([]string(nil), result...),
+			expires: now.Add(l.availabilityTTL),
+		}
 	}
 	l.mu.Unlock()
 	return result

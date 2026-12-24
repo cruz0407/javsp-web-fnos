@@ -84,6 +84,7 @@ func resetColdDetailCaches() {
 	placeholderCache = newStillLRU(2048)
 	signatureCache = newStillLRU(512)
 	galleryOrders = newDigestLRU(256)
+	clearFanartScanCache()
 }
 
 // BenchmarkColdDetailSignaturePass measures the detail's gallery pass: the

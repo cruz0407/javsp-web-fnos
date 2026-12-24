@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -54,6 +55,24 @@ type fakeRepo struct {
 	items     map[string]map[string]any // Catalog() summary items
 	removed   []string
 	discovery []map[string]any
+
+	revision           atomic.Uint64
+	recordCalls        atomic.Int64
+	catalogCalls       atomic.Int64
+	catalogDetailCalls atomic.Int64
+}
+
+// StoreRevision mirrors tasks.TaskStore.StoreRevision for the read-only memo.
+func (r *fakeRepo) StoreRevision() uint64 { return r.revision.Load() }
+
+func (r *fakeRepo) resetCallCounts() {
+	r.recordCalls.Store(0)
+	r.catalogCalls.Store(0)
+	r.catalogDetailCalls.Store(0)
+}
+
+func (r *fakeRepo) callCounts() (record, catalog, catalogDetail int64) {
+	return r.recordCalls.Load(), r.catalogCalls.Load(), r.catalogDetailCalls.Load()
 }
 
 func newFakeRepo() *fakeRepo {
@@ -68,18 +87,37 @@ func (r *fakeRepo) setRecord(id string, item map[string]any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.records[id] = cloneValue(item).(map[string]any)
+	r.revision.Add(1)
 }
 
 func (r *fakeRepo) setCatalog(id string, payload map[string]any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.catalog[id] = cloneValue(payload).(map[string]any)
+	r.revision.Add(1)
 }
 
 func (r *fakeRepo) setItem(id string, summary map[string]any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.items[id] = cloneValue(summary).(map[string]any)
+	r.revision.Add(1)
+}
+
+// setRecordRaw updates a record without moving the store revision, modelling
+// an out-of-process writer for the TTL expiry test.
+func (r *fakeRepo) setRecordRaw(id string, item map[string]any) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.records[id] = cloneValue(item).(map[string]any)
+}
+
+func (r *fakeRepo) removeRecord(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.records, id)
+	delete(r.catalog, id)
+	r.revision.Add(1)
 }
 
 func (r *fakeRepo) getRecord(id string) map[string]any {
@@ -103,6 +141,7 @@ func (r *fakeRepo) getCatalog(id string) map[string]any {
 }
 
 func (r *fakeRepo) Record(ctx context.Context, id string, logs bool) (tasks.Task, error) {
+	r.recordCalls.Add(1)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if item, ok := r.records[id]; ok {
@@ -115,6 +154,7 @@ func (r *fakeRepo) Upsert(ctx context.Context, task tasks.Task) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.records[task.String("id")] = cloneValue(map[string]any(task)).(map[string]any)
+	r.revision.Add(1)
 	return nil
 }
 
@@ -129,6 +169,7 @@ func (r *fakeRepo) Catalog(ctx context.Context) (map[string]any, error) {
 }
 
 func (r *fakeRepo) CatalogDetail(ctx context.Context, filmID string) (map[string]any, error) {
+	r.catalogDetailCalls.Add(1)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if item, ok := r.catalog[filmID]; ok {
@@ -141,6 +182,7 @@ func (r *fakeRepo) CatalogDetail(ctx context.Context, filmID string) (map[string
 }
 
 func (r *fakeRepo) CatalogArtworkRecord(ctx context.Context, filmID string) (map[string]any, error) {
+	r.catalogCalls.Add(1)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if item, ok := r.catalog[filmID]; ok {
@@ -157,6 +199,7 @@ func (r *fakeRepo) CatalogDiscoveryMany(ctx context.Context, items []map[string]
 		r.catalog[id] = cloneValue(item).(map[string]any)
 		r.discovery = append(r.discovery, cloneValue(item).(map[string]any))
 	}
+	r.revision.Add(1)
 	return len(items), nil
 }
 
@@ -169,6 +212,7 @@ func (r *fakeRepo) UpdateFanartCount(ctx context.Context, filmID string, count i
 	if item, ok := r.catalog[filmID]; ok {
 		item["fanart_count"] = count
 	}
+	r.revision.Add(1)
 	return nil
 }
 
@@ -199,6 +243,7 @@ func (r *fakeRepo) TouchArtworkVersion(ctx context.Context, filmID string) error
 			item["artwork_version"] = stamp
 		}
 	}
+	r.revision.Add(1)
 	return nil
 }
 
@@ -216,6 +261,9 @@ func (r *fakeRepo) DeleteCatalogEntries(ctx context.Context, ids []string) (int,
 			removed++
 		}
 		r.removed = append(r.removed, id)
+	}
+	if removed > 0 {
+		r.revision.Add(1)
 	}
 	return removed, nil
 }
