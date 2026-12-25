@@ -4,8 +4,8 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import type { InfiniteData } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { request } from '../api';
-import { client, getRecordsVersion, subscribeRecords, useApi } from '../query';
-import { firstInfinitePage, overviewProbePath } from '../query-scope';
+import { bumpRecords, client, getRecordsVersion, subscribeRecords, useApi, useManualRefreshTarget } from '../query';
+import { firstInfinitePage, manualRefreshPath, overviewProbePath } from '../query-scope';
 import { resolveLibraryScroll } from '../library-position';
 import type { LibraryPosition } from '../library-position';
 import { libraryRequest, nextLibraryOffset, uniqueLibraryFilms } from '../library-url';
@@ -57,8 +57,22 @@ export function LibraryResults({ filters, clear, restore, locationKey, search, a
     if (!watchKey) return;
     const previous = landedKey.current;
     landedKey.current = watchKey;
-    if (previous !== undefined && previous !== watchKey) void refreshFirstPage();
+    if (previous !== undefined && previous !== watchKey) {
+      // A landed record is a write like any other: mounted collection headers
+      // reload their count while the visible list reloads its first screen.
+      bumpRecords();
+      void refreshFirstPage();
+    }
   }, [watchKey, refreshFirstPage]);
+  // An explicit library refresh bypasses the availability TTL once: one
+  // request for the first screen, later pages reload as the reader scrolls.
+  // Ordinary probe polling keeps its plain path and the shared TTL cache.
+  useManualRefreshTarget(useCallback(async () => {
+    if (!active) return;
+    const page = await request<TaskList>(manualRefreshPath(libraryRequest(filters, 0)));
+    client.setQueryData<InfiniteData<TaskList>>(queryKey, { pages: [page], pageParams: [0] });
+    seenRecords.current = getRecordsVersion();
+  }, [active, filters, queryKey]));
   // A write flushed while a film detail covered the list waits until the list
   // is visible again, so the hidden DOM keeps its loaded range and position.
   useEffect(() => {

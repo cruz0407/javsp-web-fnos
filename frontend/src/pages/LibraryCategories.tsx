@@ -1,31 +1,46 @@
-import { useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { Folder, Search } from 'lucide-react';
+import type { InfiniteData } from '@tanstack/react-query';
+import { Folder, RefreshCw, Search } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { errorMessage, request } from '../api';
 import { groups } from '../library-url';
+import { client, useManualRefreshTarget, useRefreshAvailability } from '../query';
+import { manualRefreshPath } from '../query-scope';
 import type { GroupList } from '../types';
 import { Artwork, Button, Failure, State, coverThumbnailUrl } from '../ui';
 
 const groupPageSize = 24;
 
-export function LibraryCategories({ by, groupLink }: { by: keyof typeof groups; groupLink: (key: string, label: string) => string }) {
+export function LibraryCategories({ by, groupLink, active = true }: {
+  by: keyof typeof groups; groupLink: (key: string, label: string) => string; active?: boolean;
+}) {
   const [search, setSearch] = useState('');
   const label = groups[by];
+  const { refreshing, error: refreshError, refresh } = useRefreshAvailability();
+  const queryKey = useMemo(() => ['overview-groups', by, search], [by, search]);
+  const groupPath = useCallback((offset: number) => {
+    const params = new URLSearchParams({ by, limit: String(groupPageSize), offset: String(offset) });
+    if (search) params.set('query', search);
+    if (by === 'actress') params.set('actress_scope', 'existing');
+    return `/api/tasks/overview-groups?${params}`;
+  }, [by, search]);
   const query = useInfiniteQuery({
-    queryKey: ['overview-groups', by, search], initialPageParam: 0,
-    queryFn: ({ signal, pageParam }) => {
-      const params = new URLSearchParams({ by, limit: String(groupPageSize), offset: String(pageParam) });
-      if (search) params.set('query', search);
-      if (by === 'actress') params.set('actress_scope', 'existing');
-      return request<GroupList>(`/api/tasks/overview-groups?${params}`, { signal });
-    },
+    queryKey, initialPageParam: 0,
+    queryFn: ({ signal, pageParam }) => request<GroupList>(groupPath(pageParam), { signal }),
     getNextPageParam: (last, _pages, offset) => {
       const next = last.offset + last.groups.length;
       if (last.offset === offset && next > offset && next < last.total) return next;
     },
   });
+  // The library refresh button bypasses the availability TTL once for the
+  // visible directory page; later pages reload when the reader loads more.
+  useManualRefreshTarget(useCallback(async () => {
+    if (!active) return;
+    const page = await request<GroupList>(manualRefreshPath(groupPath(0)));
+    client.setQueryData<InfiniteData<GroupList>>(queryKey, { pages: [page], pageParams: [0] });
+  }, [active, groupPath, queryKey]));
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSearch(String(new FormData(event.currentTarget).get('category')).trim());
@@ -35,12 +50,16 @@ export function LibraryCategories({ by, groupLink }: { by: keyof typeof groups; 
   const warnings = pages?.at(-1)?.warnings;
   return <section className="library-directory" aria-label={`${label}分类`} aria-busy={query.isFetching}>
     <div className="section-heading library-directory-header"><h2>按{label}浏览</h2>
+      <Button onClick={() => void refresh()} disabled={refreshing} aria-label={`刷新${label}分类`}>
+        <RefreshCw size={15} aria-hidden />{refreshing ? '刷新中…' : '刷新'}
+      </Button>
       <form className="search-box" role="search" onSubmit={submit} key={search}>
         <Search size={16} aria-hidden />
         <input name="category" type="search" aria-label={`搜索${label}名称`} placeholder={`搜索${label}名称`} defaultValue={search} maxLength={200} />
         <Button type="submit">查找</Button>
       </form>
     </div>
+    {refreshError ? <p className="error-text" role="alert">刷新失败：{errorMessage(refreshError)}</p> : null}
     {!pages && (query.isError ? <Failure title={`${label}分类加载失败`} error={query.error} retry={query.refetch} />
       : <State title={`正在读取${label}分类`} mode="loading" />)}
     {Boolean(warnings?.length) && <div className="notice" role="status">
