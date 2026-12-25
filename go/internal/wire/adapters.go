@@ -327,6 +327,11 @@ func (q *taskQuery) allSummaries(ctx context.Context) ([]*httpsrv.OrderedMap, er
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	items := make([]any, len(out))
+	for i, item := range out {
+		items[i] = item
+	}
+	q.fillCopyTaskTitles(ctx, items)
 	return out, nil
 }
 
@@ -358,12 +363,81 @@ func (q *taskQuery) orderedPage(ctx context.Context, result map[string]any) (*ht
 			out.Set(key, value)
 		}
 	}
+	q.fillCopyTaskTitles(ctx, items)
 	if metrics, ok := result["metrics"].(map[string]any); ok {
 		out.Set("metrics", orderedMetrics(metrics))
 	} else if value, ok := result["metrics"]; ok {
 		out.Set("metrics", orderedValue(value))
 	}
 	return out, nil
+}
+
+// fillCopyTaskTitles recovers the film title of copy-task summaries written
+// before #201 dropped the stored payload title. One bounded query per 500 ids;
+// rows that already have a title are untouched.
+func (q *taskQuery) fillCopyTaskTitles(ctx context.Context, items []any) {
+	missing := map[string][]*httpsrv.OrderedMap{}
+	ids := make([]string, 0)
+	for _, raw := range items {
+		item, ok := raw.(*httpsrv.OrderedMap)
+		if !ok || item == nil || item.String("task_type") != "copy" {
+			continue
+		}
+		if strings.TrimSpace(item.String("title")) != "" {
+			continue
+		}
+		id := strings.TrimSpace(item.String("id"))
+		if id == "" {
+			continue
+		}
+		if _, seen := missing[id]; !seen {
+			ids = append(ids, id)
+		}
+		missing[id] = append(missing[id], item)
+	}
+	if len(ids) == 0 {
+		return
+	}
+	db := q.store().DB()
+	if db == nil {
+		return
+	}
+	titles := map[string]string{}
+	for start := 0; start < len(ids); start += 500 {
+		end := start + 500
+		if end > len(ids) {
+			end = len(ids)
+		}
+		chunk := ids[start:end]
+		placeholders := make([]string, len(chunk))
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			placeholders[i] = "?"
+			args[i] = id
+		}
+		rows, err := db.QueryContext(ctx,
+			"SELECT t.id, coalesce("+
+				"nullif(trim(coalesce(json_extract(t.payload,'$.title'),'')),''),"+
+				"nullif(trim(coalesce((SELECT json_extract(f.summary,'$.title') FROM library_films f"+
+				" WHERE f.id=json_extract(t.payload,'$.library_id')),'')),''),"+
+				"nullif(trim(coalesce(json_extract(t.payload,'$.progress.metadata.title'),'')),''),'')"+
+				" FROM tasks t WHERE t.id IN ("+strings.Join(placeholders, ",")+")", args...)
+		if err != nil {
+			continue
+		}
+		for rows.Next() {
+			var id, title string
+			if err := rows.Scan(&id, &title); err == nil && strings.TrimSpace(title) != "" {
+				titles[id] = strings.TrimSpace(title)
+			}
+		}
+		rows.Close()
+	}
+	for id, title := range titles {
+		for _, item := range missing[id] {
+			item.Set("title", title)
+		}
+	}
 }
 
 // decorateTaskListed mirrors tasks._decorate_task for the /api/tasks list views:

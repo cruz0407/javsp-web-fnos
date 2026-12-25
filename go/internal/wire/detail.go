@@ -327,6 +327,9 @@ func (q *taskQuery) decorateTaskRecord(ctx context.Context, item *httpsrv.Ordere
 	if metadata != nil {
 		title = metadata.String("title")
 	}
+	if strings.TrimSpace(title) == "" && taskType == "copy" {
+		title = strings.TrimSpace(plain.String("title"))
+	}
 	item.Set("title", title)
 	name := fileName
 	if status == "succeeded" && title != "" {

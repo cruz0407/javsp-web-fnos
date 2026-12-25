@@ -216,6 +216,153 @@ class Jav321FallbackTests(unittest.TestCase):
         self.assertEqual(str(caught.exception), movie_copy.NOT_FOUND)
 
 
+class Jav321DiscoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.object(movie_copy, "_network", return_value={}))
+        self.post = self.enterContext(patch.object(movie_copy.requests, "post"))
+        self.get = self.enterContext(patch.object(movie_copy.requests, "get"))
+
+    def fixture(self, name):
+        return FIXTURES.joinpath(name).read_text(encoding="utf-8")
+
+    def routes(self, post_url, post_body, get_routes=None, post_status=200):
+        def post(url, **kwargs):
+            if isinstance(post_body, Exception):
+                raise post_body
+            return html_response(post_body, post_url, post_status)
+
+        def get(url, **kwargs):
+            for key, value in (get_routes or {}).items():
+                if url.endswith(key):
+                    if isinstance(value, Exception):
+                        raise value
+                    body, status = value if isinstance(value, tuple) else (value, 200)
+                    return html_response(body, url, status)
+            return html_response("", url, 404)
+
+        self.post.side_effect = post
+        self.get.side_effect = get
+
+    def test_current_panel_layout_reads_the_plot_row(self):
+        page = self.fixture("jav321-SAMPLE-001-current.html")
+        self.routes("https://www.jav321.com/video/sample00001", page)
+        result = movie_copy.fetch_copy("SAMPLE-001", network={}, crawlers=["jav321"], config={})
+        self.assertEqual(result["source"], "jav321")
+        self.assertEqual(result["source_url"], "https://www.jav321.com/video/sample00001")
+        self.assertEqual(result["original"],
+                         {"plot": "SAMPLE-001 の日本語あらすじ（合成フィクスチャ）。"})
+        self.assertNotIn("OTHER-001", result["original"]["plot"])
+        self.assertNotIn("合成作品", result["original"]["plot"])
+
+    def test_nested_description_layout_keeps_nested_text(self):
+        page = self.fixture("jav321-SAMPLE-002-nested.html")
+        self.routes("https://www.jav321.com/video/sample00002", page)
+        result = movie_copy._jav321_plot("SAMPLE-002", {})
+        self.assertEqual(result["original"],
+                         {"plot": "SAMPLE-002 の入れ子あらすじ（合成フィクスチャ）。 二行目も読み取る。"})
+
+    def test_search_result_list_matches_the_code_then_fetches_its_detail(self):
+        listing = self.fixture("jav321-SAMPLE-003-list.html")
+        detail = self.fixture("jav321-SAMPLE-001-current.html")
+        self.routes("https://www.jav321.com/snp/sample/1", listing,
+                    {"/video/sample00001": detail})
+        result = movie_copy._jav321_plot("SAMPLE-001", {})
+        self.assertEqual(result["source_url"], "https://www.jav321.com/video/sample00001")
+        self.assertIn("SAMPLE-001 の日本語あらすじ", result["original"]["plot"])
+        self.assertEqual(self.get.call_count, 1)
+        self.assertTrue(self.get.call_args.args[0].endswith("/video/sample00001"))
+
+    def test_generated_detail_candidate_is_used_when_search_page_is_unrecognized(self):
+        vague = self.fixture("jav321-SAMPLE-006-unexpected.html")
+        detail = self.fixture("jav321-SAMPLE-001-current.html")
+        self.routes("https://www.jav321.com/search", vague,
+                    {"/video/sample00001": detail})
+        result = movie_copy._jav321_plot("SAMPLE-001", {})
+        self.assertEqual(result["source_url"], "https://www.jav321.com/video/sample00001")
+        self.assertEqual(result["original"],
+                         {"plot": "SAMPLE-001 の日本語あらすじ（合成フィクスチャ）。"})
+
+    def test_no_result_page_is_not_found_for_fc2_and_caribbean_codes(self):
+        page = self.fixture("jav321-SAMPLE-004-noresult.html")
+        from javsp_web.copy_crawlers import attempt_bucket
+
+        for code in ("FC2-0000001", "121914-760"):
+            with self.subTest(code=code):
+                self.routes("https://www.jav321.com/search", page)
+                with self.assertRaises(movie_copy.CopyError) as caught:
+                    movie_copy.fetch_copy(code, network={}, crawlers=["jav321"], config={})
+                attempt = caught.exception.attempts[0]
+                self.assertEqual(attempt["source"], "jav321")
+                self.assertEqual(attempt["result"], "not_found")
+                self.assertEqual(attempt["reason"], movie_copy.JAV321_NOT_FOUND)
+                self.assertEqual(attempt_bucket(attempt["result"]), "empty")
+                self.assertEqual(str(caught.exception), movie_copy.NOT_FOUND)
+
+    def test_unrecognized_page_is_parse_error_and_never_echoes_the_body(self):
+        page = self.fixture("jav321-SAMPLE-006-unexpected.html")
+        self.routes("https://www.jav321.com/search", page)
+        with self.assertRaises(movie_copy.CopyError) as caught:
+            movie_copy.fetch_copy("SAMPLE-001", network={}, crawlers=["jav321"], config={})
+        attempt = caught.exception.attempts[0]
+        self.assertEqual(attempt["result"], "parse_error")
+        self.assertEqual(str(caught.exception), movie_copy.JAV321_PARSE)
+        self.assertNotIn("SENTINEL-RAW-PAGE-BODY", str(caught.exception))
+        self.assertNotIn("SENTINEL-RAW-PAGE-BODY", attempt["reason"])
+
+    def test_challenge_page_is_blocked_and_keeps_the_message_safe(self):
+        page = self.fixture("jav321-SAMPLE-005-challenge.html")
+        self.routes("https://www.jav321.com/search", page)
+        with self.assertRaises(movie_copy.CopyError) as caught:
+            movie_copy.fetch_copy("SAMPLE-001", network={}, crawlers=["jav321"], config={})
+        attempt = caught.exception.attempts[0]
+        self.assertEqual(attempt["result"], "blocked")
+        self.assertEqual(str(caught.exception), movie_copy.JAV321_BLOCKED)
+        self.assertNotIn("合成验证页", str(caught.exception))
+        self.assertNotIn("Just a moment", attempt["reason"])
+
+    def test_matching_detail_without_plot_is_empty_plot(self):
+        page = self.fixture("jav321-SAMPLE-007-empty.html")
+        self.routes("https://www.jav321.com/video/sample00003", page)
+        with self.assertRaises(movie_copy.CopyError) as caught:
+            movie_copy.fetch_copy("SAMPLE-003", network={}, crawlers=["jav321"], config={})
+        attempt = caught.exception.attempts[0]
+        self.assertEqual(attempt["result"], "empty_plot")
+        self.assertEqual(attempt["reason"], movie_copy.JAV321_NO_PLOT)
+        self.assertEqual(str(caught.exception), movie_copy.NOT_FOUND)
+
+    def test_search_timeout_and_network_errors_keep_their_status(self):
+        cases = [
+            (requests.Timeout("sk-private-timeout"), "timeout", movie_copy.JAV321_TIMEOUT),
+            (requests.ConnectionError("sk-private-network"), "network_error", movie_copy.JAV321_NETWORK),
+        ]
+        for outcome, status, message in cases:
+            with self.subTest(status=status):
+                self.routes("https://www.jav321.com/search", outcome)
+                with self.assertRaises(movie_copy.CopyError) as caught:
+                    movie_copy.fetch_copy("SAMPLE-001", network={}, crawlers=["jav321"], config={})
+                attempt = caught.exception.attempts[0]
+                self.assertEqual(attempt["result"], status)
+                self.assertEqual(attempt["reason"], message)
+                self.assertEqual(str(caught.exception), message)
+                self.assertNotIn("sk-private", str(caught.exception))
+
+    def test_candidate_detail_timeout_and_blocked_are_not_parse_errors(self):
+        vague = self.fixture("jav321-SAMPLE-006-unexpected.html")
+        self.routes("https://www.jav321.com/search", vague,
+                    {"/video/sample00001": requests.Timeout("sk-private-timeout")})
+        with self.assertRaises(movie_copy.CopyError) as caught:
+            movie_copy.fetch_copy("SAMPLE-001", network={}, crawlers=["jav321"], config={})
+        self.assertEqual(caught.exception.attempts[0]["result"], "timeout")
+        self.assertEqual(str(caught.exception), movie_copy.JAV321_TIMEOUT)
+
+        self.routes("https://www.jav321.com/search", vague,
+                    {"/video/sample00001": (
+                        self.fixture("jav321-SAMPLE-005-challenge.html"), 200)})
+        with self.assertRaises(movie_copy.CopyError) as caught:
+            movie_copy.fetch_copy("SAMPLE-001", network={}, crawlers=["jav321"], config={})
+        self.assertEqual(caught.exception.attempts[0]["result"], "blocked")
+
+
 class NumericPrefixCodeTests(unittest.TestCase):
     def test_filename_detection_keeps_the_numeric_maker_prefix(self):
         from javsp.avid import get_id

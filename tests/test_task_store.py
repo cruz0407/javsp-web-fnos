@@ -51,6 +51,33 @@ class TaskStoreTests(unittest.TestCase):
         self.assertEqual(result['metrics']['running'],2)
         self.assertEqual(result['metrics']['total'],5)
 
+    def test_copy_task_summaries_keep_or_recover_the_film_title(self):
+        stored = self.item('copy-stored', status='failed', task_type='copy',
+                           title='旧影片标题', name='补简介：DEMO-001.mp4')
+        stored['log_tail'] = []
+        linked = self.item('copy-linked', status='failed', task_type='copy',
+                           title='', name='补简介：DEMO-002.mp4', library_id='film-linked')
+        linked['log_tail'] = []
+        task_store.upsert_many([stored, linked])
+        # Mimic summaries written before #201: title vanished from summary only.
+        with task_store.connection() as db:
+            db.execute("UPDATE tasks SET summary=json_set(summary,'$.title','') "
+                       "WHERE id IN ('copy-stored','copy-linked')")
+            db.execute("INSERT OR REPLACE INTO library_films(id,summary,payload) VALUES(?,?,?)",
+                       ('film-linked',
+                        json.dumps({'title': '关联影片标题'}, ensure_ascii=False),
+                        json.dumps({'id': 'film-linked', 'title': '',
+                                    'input_directory': str(self.folder / 'media')},
+                                   ensure_ascii=False)))
+        page = {item['id']: item for item in task_store.page(limit=12, view='all')['items']}
+        self.assertEqual(page['copy-stored']['title'], '旧影片标题')
+        self.assertEqual(page['copy-linked']['title'], '关联影片标题')
+        summaries = {item['id']: item for item in task_store.summaries() if item['id'] in page}
+        self.assertEqual(summaries['copy-stored']['title'], '旧影片标题')
+        self.assertEqual(summaries['copy-linked']['title'], '关联影片标题')
+        self.assertEqual(tasks.get_task('copy-stored')['title'], '旧影片标题')
+        self.assertEqual(tasks.get_task('copy-linked')['title'], '关联影片标题')
+
     def client(self):
         from fastapi.testclient import TestClient
         with patch('threading.Thread.start'):

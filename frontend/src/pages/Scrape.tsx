@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import { errorMessage, post, request } from '../api';
-import { chunkIds, gapPlanLabel, imageLabel, scrapeTaskPage, selectionFlags, singleRetryMessage, trackSucceededTasks, withoutSelection } from '../features/scrape/model';
+import { chunkIds, gapPlanLabel, imageLabel, scrapeTaskPage, selectionFlags, singleRetryMessage, taskDisplayName, trackSucceededTasks, withoutSelection } from '../features/scrape/model';
 import type { SelectionFlags, WorkbenchSnapshot } from '../features/scrape/model';
 import { refreshRecords, useApi, useTask } from '../query';
 import { isRecordListKey } from '../query-scope';
@@ -50,7 +50,7 @@ function ScrapeTaskRow({ task, focused = false, pinned = false, checked, busy,
   const selectable = task.task_type !== 'media';
   const plan = task.gap_plan;
   const planStatus = gapPlanLabel(task);
-  const name = task.name || task.file_name || task.id;
+  const name = taskDisplayName(task);
   return <li data-task-id={task.id} data-focus={focused ? 'true' : undefined} data-pinned={pinned ? 'true' : undefined}>
     <div className={`scrape-task-main${checked ? ' is-selected' : ''}${focused ? ' is-focus' : ''}`}>
       <Link className="scrape-task-entry" to={taskRoute(task.id)} aria-label={`查看任务 ${name} 的详情与日志`} title={name}
@@ -71,7 +71,7 @@ function ScrapeTaskRow({ task, focused = false, pinned = false, checked, busy,
               onChange={event => onToggle(task, event.target.checked)} aria-label={`选择任务 ${name}`} />
             <span>选择任务</span>
           </label>}
-          <small className="scrape-task-source">{sources[task.source || 'manual'] ?? task.source}{task.task_type === 'scan' ? ' · 扫描' : task.task_type === 'artwork_repair' ? ' · 补图' : task.task_type === 'preview' ? ' · 补预览' : task.task_type === 'actor_backfill' ? ' · 补演员' : task.task_type === 'gap' ? (plan ? ' · 智能计划' : ' · 智能补漏') : ''}{task.preset_name ? ` · ${task.preset_name}` : ''}</small>
+          <small className="scrape-task-source">{sources[task.source || 'manual'] ?? task.source}{task.task_type === 'scan' ? ' · 扫描' : task.task_type === 'copy' ? ' · 补简介' : task.task_type === 'artwork_repair' ? ' · 补图' : task.task_type === 'preview' ? ' · 补预览' : task.task_type === 'actor_backfill' ? ' · 补演员' : task.task_type === 'gap' ? (plan ? ' · 智能计划' : ' · 智能补漏') : ''}{task.preset_name ? ` · ${task.preset_name}` : ''}</small>
           {focused && <span className="chip focus">本次扫描</span>}
           {hasImageProgress && <>
             {images?.cover_status && <span className="scrape-task-stat">封面 {imageLabel(images.cover_status)}</span>}
