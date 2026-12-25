@@ -1,0 +1,488 @@
+---
+# yamllint disable rule:line-length
+name: Perf benchmark 264 (CI multi-baseline)
+
+# Item 264: CI-only performance benchmark comparing the current main Go tree
+# (8ceda28d) with the previous Go baselines (d5dcb6d4, 3911c8dc) and py-final
+# on one GitHub-hosted runner, one fixture and one toolchain.
+#
+# No product code is changed, nothing is merged/deployed, no production data or
+# credentials are touched. All numbers are produced on the runner and uploaded
+# as the perf-264 artifact. The push trigger lets the CI branch run the
+# workflow before it exists on the default branch (workflow_dispatch is
+# registered once this file is on the default branch).
+
+on:
+  workflow_dispatch:
+    inputs:
+      sizes:
+        description: "Fixture film counts (space separated; default 1000 10000)"
+        required: false
+        default: "1000 10000"
+        type: string
+      hot_requests:
+        description: "Hot overview requests per route (default 200)"
+        required: false
+        default: "200"
+        type: string
+      cold_runs:
+        description: "Cold process runs per baseline/size (default 3)"
+        required: false
+        default: "3"
+        type: string
+      detail_films:
+        description: "Detail fixture films (default 4)"
+        required: false
+        default: "4"
+        type: string
+      detail_rounds:
+        description: "Detail fixture rounds (default 3)"
+        required: false
+        default: "3"
+        type: string
+      run_browser:
+        description: "Run current vs d5 Playwright browser benchmarks (true/false)"
+        required: false
+        default: "true"
+        type: string
+      run_go_bench:
+        description: "Run current vs d5 Go scan/artwork benchmarks (true/false)"
+        required: false
+        default: "true"
+        type: string
+  push:
+    branches: [cruz0407/264-perf-ci]
+    paths:
+      - .github/workflows/perf-264.yml
+      - scripts/bench_perf_264.py
+      - scripts/bench_detail_264.py
+      - scripts/bench_perf_compare.py
+      - scripts/bench_cold_detail.py
+      - scripts/gen_perf_fixture.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-264-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  perf-264:
+    name: Multi-baseline performance benchmark (same runner/fixture)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - name: Checkout benchmark branch (current main 8ceda28d tree + CI scripts)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Checkout previous Go baseline d5dcb6d4
+        uses: actions/checkout@v4
+        with:
+          ref: d5dcb6d460de6315ff40007421932828854a8aac
+          path: baselines/d5
+          fetch-depth: 1
+
+      - name: Checkout first half-Go baseline 3911c8dc
+        uses: actions/checkout@v4
+        with:
+          ref: 3911c8dc483a27d1342624ab1fb07f7cd0da03fc
+          path: baselines/3911
+          fetch-depth: 1
+
+      - name: Checkout Python baseline py-final (f68dc76c)
+        uses: actions/checkout@v4
+        with:
+          ref: f68dc76c9af53253aa907a08f66b0e68d73dbb57
+          path: baselines/py
+          fetch-depth: 1
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install Python dependencies (web + vendor + psutil)
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install --no-cache-dir -r requirements.txt
+          python -m pip install --no-cache-dir psutil
+          python - <<'PY'
+          import fastapi, PIL, uvicorn, psutil
+          print('deps ok', fastapi.__version__, uvicorn.__version__,
+                PIL.__version__, psutil.__version__)
+          PY
+
+      - name: Set up Go 1.22
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache: true
+          cache-dependency-path: go/go.sum
+
+      - name: Set up Node 22 for the browser benchmark
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install libwebp-dev and build all three Go baselines (same flags)
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get install -y --no-install-recommends libwebp-dev pkg-config
+          echo "pkg-config libwebp: $(pkg-config --modversion libwebp)"
+          mkdir -p perf-bin perf-out/bin-logs
+          for entry in "current:." "d5:baselines/d5" "3911:baselines/3911"; do
+            label="${entry%%:*}"
+            dir="${entry#*:}"
+            echo "building $label from $dir/go"
+            (cd "$dir/go" && CGO_ENABLED=1 GOOS=linux GOARCH=amd64 \
+              go build -trimpath -buildvcs=false -ldflags='-s -w' \
+                -o "$GITHUB_WORKSPACE/perf-bin/javsp-go-$label" .) \
+              > "perf-out/bin-logs/build-$label.log" 2>&1
+            ls -l "perf-bin/javsp-go-$label"
+          done
+
+      - name: Record runner specification
+        run: |
+          set -euo pipefail
+          mkdir -p perf-out
+          python - <<'PY'
+          import json, os, platform, shutil, sqlite3, subprocess, sys, time
+          from pathlib import Path
+
+          def run(cmd):
+              try:
+                  done = subprocess.run(cmd, capture_output=True, text=True,
+                                        timeout=30, check=False)
+                  return done.stdout.strip()
+              except Exception:
+                  return ''
+
+          def cpu_model():
+              try:
+                  text = Path('/proc/cpuinfo').read_text(encoding='utf-8')
+                  for line in text.splitlines():
+                      if line.startswith('model name'):
+                          return line.split(':', 1)[1].strip()
+              except OSError:
+                  pass
+              return platform.processor() or platform.machine()
+
+          def mem_total():
+              try:
+                  text = Path('/proc/meminfo').read_text(encoding='utf-8')
+                  for line in text.splitlines():
+                      if line.startswith('MemTotal:'):
+                          return int(line.split()[1]) * 1024
+              except (OSError, ValueError):
+                  return None
+              return None
+
+          def disk_total():
+              try:
+                  return shutil.disk_usage('/').total
+              except OSError:
+                  return None
+
+          def pkg_version(name):
+              try:
+                  from importlib.metadata import version
+                  return version(name)
+              except Exception:
+                  return None
+
+          image_bits = (os.environ.get('ImageOS'),
+                        os.environ.get('ImageVersion'))
+          spec = {
+              'os': f'{platform.system()} {platform.release()}',
+              'kernel': run(['uname', '-sr']),
+              'arch': platform.machine(),
+              'cpu_model': cpu_model(),
+              'cpu_count': os.cpu_count(),
+              'memory_total_bytes': mem_total(),
+              'disk_root_bytes': disk_total(),
+              'python': sys.version.split()[0],
+              'go': run(['go', 'version']),
+              'node': run(['node', '--version']),
+              'sqlite': sqlite3.sqlite_version,
+              'runner_image': ' / '.join(v for v in image_bits if v) or None,
+              'runner_name': os.environ.get('RUNNER_NAME'),
+              'pillow': pkg_version('Pillow'),
+              'fastapi': pkg_version('fastapi'),
+              'uvicorn': pkg_version('uvicorn'),
+              'starlette': pkg_version('starlette'),
+              'pydantic': pkg_version('pydantic'),
+              'psutil': pkg_version('psutil'),
+              'libwebp': run(['pkg-config', '--modversion', 'libwebp']),
+              'collected_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+          }
+          Path('perf-out/runner-spec.json').write_text(
+              json.dumps(spec, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+          print(json.dumps(spec, ensure_ascii=False, indent=2))
+          PY
+
+      - name: Write per-baseline manifests
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          ws = os.environ['GITHUB_WORKSPACE']
+          current_sha = '8ceda28d966d29ddc92a9e510e8a2d85c5521945'
+          def go(label, repo, sha, binary, env=None):
+              return {'label': label, 'kind': 'go', 'sha': sha, 'repo': repo,
+                      'binary': os.path.join(ws, 'perf-bin', f'javsp-go-{binary}'),
+                      'env': env or {}}
+          def py(label, repo, sha):
+              return {'label': label, 'kind': 'python', 'sha': sha, 'repo': repo,
+                      'python': sys.executable, 'env': {}}
+          overview = [
+              go('current-go', ws, current_sha, 'current'),
+              go('current-go-ttl0', ws, current_sha, 'current',
+                 {'JAVSP_LIBRARY_AVAILABILITY_TTL': '0'}),
+              go('d5-go', os.path.join(ws, 'baselines', 'd5'),
+                 'd5dcb6d460de6315ff40007421932828854a8aac', 'd5'),
+              go('3911-go', os.path.join(ws, 'baselines', '3911'),
+                 '3911c8dc483a27d1342624ab1fb07f7cd0da03fc', '3911'),
+              py('py-final', os.path.join(ws, 'baselines', 'py'),
+                 'f68dc76c9af53253aa907a08f66b0e68d73dbb57'),
+          ]
+          detail = [c for c in overview if c['label'] != 'current-go-ttl0']
+          Path('perf-out/baselines-overview.json').write_text(
+              json.dumps(overview, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+          Path('perf-out/baselines-detail.json').write_text(
+              json.dumps(detail, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+          PY
+
+      - name: Generate shared fixture (current gen_perf_fixture.py)
+        env:
+          INPUT_SIZES: ${{ inputs.sizes }}
+        run: |
+          set -euo pipefail
+          sizes="${INPUT_SIZES:-1000 10000}"
+          echo "fixture sizes: $sizes"
+          python scripts/gen_perf_fixture.py --output perf-fixtures --sizes $sizes
+          cp perf-fixtures/manifest.json perf-out/fixture-manifest.json
+
+      - name: Build current and d5 frontends + Playwright Chromium
+        if: ${{ inputs.run_browser != 'false' }}
+        run: |
+          set -euo pipefail
+          npm --prefix frontend ci
+          npm --prefix frontend run build
+          test -s javsp_web/web/assets/next/app.js
+          npm --prefix baselines/d5/frontend ci
+          npm --prefix baselines/d5/frontend run build
+          test -s baselines/d5/javsp_web/web/assets/next/app.js
+          bash scripts/install_browser_deps.sh
+          npm --prefix frontend exec -- playwright install chromium
+
+      - name: Run overview API benchmark (current / current TTL=0 / d5 / 3911 / py-final)
+        continue-on-error: true
+        env:
+          INPUT_SIZES: ${{ inputs.sizes }}
+          INPUT_HOT: ${{ inputs.hot_requests }}
+          INPUT_COLD: ${{ inputs.cold_runs }}
+        run: |
+          set +e
+          sizes="${INPUT_SIZES:-1000 10000}"
+          hot="${INPUT_HOT:-200}"
+          cold="${INPUT_COLD:-3}"
+          python scripts/bench_perf_264.py \
+            --fixtures perf-fixtures \
+            --baselines perf-out/baselines-overview.json \
+            --sizes $sizes \
+            --cold-runs "$cold" \
+            --hot-requests "$hot" \
+            --probe-requests 100 \
+            --conditional-requests 20 \
+            --clients 5 \
+            --per-client-requests 40 \
+            --probe-per-client 20 \
+            --cores 4 \
+            --work-dir "$RUNNER_TEMP/perf-work-overview" \
+            --json perf-out/overview-264.json \
+            --report perf-out/overview-264.md 2>&1 | tee perf-out/overview-264.log
+          status=${PIPESTATUS[0]}
+          echo "overview_status=$status" >> "$GITHUB_ENV"
+          exit "$status"
+
+      - name: Run detail fan-out benchmark (current / d5 / 3911 / py-final)
+        continue-on-error: true
+        env:
+          INPUT_FILMS: ${{ inputs.detail_films }}
+          INPUT_ROUNDS: ${{ inputs.detail_rounds }}
+        run: |
+          set +e
+          films="${INPUT_FILMS:-4}"
+          rounds="${INPUT_ROUNDS:-3}"
+          python scripts/bench_detail_264.py \
+            --baselines perf-out/baselines-detail.json \
+            --work "$RUNNER_TEMP/perf-work-detail" \
+            --films "$films" \
+            --rounds "$rounds" \
+            --stills 12 \
+            --width 1280 --height 720 \
+            --diverge 2 --slots 6 --status-polls 20 --cores 4 --reseed \
+            --json perf-out/detail-264.json \
+            --report perf-out/detail-264.md 2>&1 | tee perf-out/detail-264.log
+          status=${PIPESTATUS[0]}
+          echo "detail_status=$status" >> "$GITHUB_ENV"
+          exit "$status"
+
+      - name: Run browser cold/reload detail benchmark (current vs d5, diverge=2)
+        if: ${{ inputs.run_browser != 'false' }}
+        continue-on-error: true
+        run: |
+          set +e
+          python scripts/bench_cold_detail_browser.py \
+            --films 3 --stills 12 --width 1280 --height 720 --diverge 2 \
+            --cores 4 --go-binary "$GITHUB_WORKSPACE/perf-bin/javsp-go-current" \
+            --work "$RUNNER_TEMP/browser-current" \
+            --report perf-out/browser-current-d2.json \
+            2>&1 | tee perf-out/browser-current-d2.log
+          status1=${PIPESTATUS[0]}
+          echo "browser_current_status=$status1" >> "$GITHUB_ENV"
+          (
+            cd baselines/d5
+            python scripts/bench_cold_detail_browser.py \
+              --films 3 --stills 12 --width 1280 --height 720 --diverge 2 \
+              --cores 4 --go-binary "$GITHUB_WORKSPACE/perf-bin/javsp-go-d5" \
+              --work "$RUNNER_TEMP/browser-d5" \
+              --report "$GITHUB_WORKSPACE/perf-out/browser-d5-d2.json"
+          ) 2>&1 | tee perf-out/browser-d5-d2.log
+          status2=${PIPESTATUS[0]}
+          echo "browser_d5_status=$status2" >> "$GITHUB_ENV"
+          if [ "$status1" != 0 ] || [ "$status2" != 0 ]; then exit 1; fi
+
+      - name: Run Go scan/artwork benchmarks (current vs d5)
+        if: ${{ inputs.run_go_bench != 'false' }}
+        continue-on-error: true
+        run: |
+          set +e
+          (
+            cd go
+            go test ./internal/tasks -run '^$' \
+              -bench 'BenchmarkScanDiscoverVideos|BenchmarkScanClassifyGroups$|BenchmarkScanClassifyGroupsCached|BenchmarkScanPrepareTasksPlan|BenchmarkScanPrepareTasksForced' \
+              -benchmem -benchtime=500ms -count=3
+          ) 2>&1 | tee perf-out/go-bench-current-tasks.txt
+          s1=${PIPESTATUS[0]}
+          (
+            cd baselines/d5/go
+            go test ./internal/tasks -run '^$' \
+              -bench 'BenchmarkScanDiscoverVideos|BenchmarkScanClassifyGroups$|BenchmarkScanClassifyGroupsCached|BenchmarkScanPrepareTasksPlan|BenchmarkScanPrepareTasksForced' \
+              -benchmem -benchtime=500ms -count=3
+          ) 2>&1 | tee perf-out/go-bench-d5-tasks.txt
+          s2=${PIPESTATUS[0]}
+          (
+            cd go
+            go test ./internal/artwork -run '^$' \
+              -bench 'BenchmarkColdDetailSignaturePass|BenchmarkColdDetailSliceDerivative' \
+              -benchmem -benchtime=1x -count=3
+          ) 2>&1 | tee perf-out/go-bench-current-artwork-cold.txt
+          s3=${PIPESTATUS[0]}
+          (
+            cd baselines/d5/go
+            go test ./internal/artwork -run '^$' \
+              -bench 'BenchmarkColdDetailSignaturePass|BenchmarkColdDetailSliceDerivative' \
+              -benchmem -benchtime=1x -count=3
+          ) 2>&1 | tee perf-out/go-bench-d5-artwork-cold.txt
+          s4=${PIPESTATUS[0]}
+          (
+            cd go
+            go test ./internal/artwork ./internal/imaging -run '^$' \
+              -bench 'BenchmarkFanartPathsWarm|BenchmarkFanartPathsCold|BenchmarkWriteDerivative' \
+              -benchmem -benchtime=200ms -count=3
+          ) 2>&1 | tee perf-out/go-bench-current-artwork-fast.txt
+          s5=${PIPESTATUS[0]}
+          (
+            cd baselines/d5/go
+            go test ./internal/artwork ./internal/imaging -run '^$' \
+              -bench 'BenchmarkFanartPathsWarm|BenchmarkFanartPathsCold|BenchmarkWriteDerivative' \
+              -benchmem -benchtime=200ms -count=3
+          ) 2>&1 | tee perf-out/go-bench-d5-artwork-fast.txt
+          s6=${PIPESTATUS[0]}
+          echo "go_bench_statuses=$s1,$s2,$s3,$s4,$s5,$s6" >> "$GITHUB_ENV"
+          if [ "$s1$s2$s3$s4$s5$s6" != "000000" ]; then exit 1; fi
+
+      - name: Publish CI benchmark summary
+        if: always()
+        run: |
+          set -uo pipefail
+          {
+            echo '## Perf benchmark 264 (all numbers from this CI run)'
+            echo
+            echo "- workflow ref: \`${{ github.ref }}\` · commit: \`${{ github.sha }}\`"
+            echo "- runner: \`${{ runner.os }}\` · runner name: \`${{ runner.name }}\`"
+            echo "- overview_status: \`${overview_status:-not-run}\` · detail_status: \`${detail_status:-not-run}\`"
+            echo "- browser_statuses: current=\`${browser_current_status:-not-run}\` d5=\`${browser_d5_status:-not-run}\`"
+            echo "- go_bench_statuses: \`${go_bench_statuses:-not-run}\`"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -f perf-out/runner-spec.json ]; then
+            echo '### Runner spec' >> "$GITHUB_STEP_SUMMARY"
+            echo '```json' >> "$GITHUB_STEP_SUMMARY"
+            cat perf-out/runner-spec.json >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          for report in perf-out/overview-264.md perf-out/detail-264.md; do
+            if [ -f "$report" ]; then
+              echo "### $(basename "$report")" >> "$GITHUB_STEP_SUMMARY"
+              cat "$report" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+          for report in perf-out/browser-current-d2.json perf-out/browser-d5-d2.json; do
+            if [ -f "$report" ]; then
+              echo "### $(basename "$report")" >> "$GITHUB_STEP_SUMMARY"
+              echo '```json' >> "$GITHUB_STEP_SUMMARY"
+              python - "$report" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json, sys
+          doc = json.load(open(sys.argv[1], encoding='utf-8'))
+          print(json.dumps({
+              'films': doc.get('films'), 'stills': doc.get('stills'),
+              'diverge': doc.get('diverge'), 'size': doc.get('size'),
+              'browser_exit': doc.get('browser_exit'),
+              'server_cpu_ms': doc.get('server_cpu_ms'),
+              'rounds': (doc.get('browser') or {}).get('rounds'),
+          }, ensure_ascii=False, indent=2)[:12000])
+          PY
+              echo '```' >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+
+      - name: Upload perf-264 artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-264
+          path: perf-out/
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Fail the job if a benchmark step failed
+        if: always()
+        run: |
+          set -euo pipefail
+          failed=0
+          for var in overview_status detail_status browser_current_status browser_d5_status; do
+            value="${!var:-0}"
+            if [ "$value" != "0" ]; then
+              echo "::error::$var=$value"
+              failed=1
+            fi
+          done
+          if [ -n "${go_bench_statuses:-}" ] && [ "$go_bench_statuses" != "0,0,0,0,0,0" ]; then
+            echo "::error::go_bench_statuses=$go_bench_statuses"
+            failed=1
+          fi
+          exit "$failed"
