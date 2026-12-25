@@ -28,7 +28,9 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/download-manager/resolve", s.admin(s.handleResolve))
 	mux.Handle("GET /api/download-manager/jobs", s.admin(s.handleListJobs))
 	mux.Handle("POST /api/download-manager/jobs", s.admin(s.handleCreateJob))
+	mux.Handle("POST /api/download-manager/jobs/clear", s.admin(s.handleClearJobs))
 	mux.Handle("GET /api/download-manager/jobs/{id}", s.admin(s.handleGetJob))
+	mux.Handle("DELETE /api/download-manager/jobs/{id}", s.admin(s.handleClearJob))
 	mux.Handle("POST /api/download-manager/jobs/{id}/refresh", s.admin(s.handleRefreshJob))
 	mux.Handle("POST /api/download-manager/jobs/{id}/retry", s.admin(s.handleRetryJob))
 	mux.Handle("POST /api/download-manager/jobs/{id}/cancel", s.admin(s.handleCancelJob))
@@ -149,6 +151,12 @@ func (s *Service) handleResolve(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleListJobs(w http.ResponseWriter, r *http.Request) {
+	// refresh=active is the browser's timely-sync path: only active jobs are
+	// queried against the download service; terminal jobs are never contacted.
+	if r.URL.Query().Get("refresh") == "active" {
+		httpsrv.WriteJSON(w, http.StatusOK, map[string]any{"jobs": s.RefreshActiveJobs(r.Context())})
+		return
+	}
 	httpsrv.WriteJSON(w, http.StatusOK, map[string]any{"jobs": s.Jobs()})
 }
 
@@ -168,6 +176,31 @@ func (s *Service) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusOK
 	}
 	httpsrv.WriteJSON(w, status, map[string]any{"job": job, "deduplicated": deduplicated})
+}
+
+func (s *Service) handleClearJob(w http.ResponseWriter, r *http.Request) {
+	result, httpErr := s.ClearJob(r.PathValue("id"))
+	if httpErr != nil {
+		httpsrv.WriteHTTPError(w, httpErr)
+		return
+	}
+	httpsrv.WriteJSON(w, http.StatusOK, result)
+}
+
+func (s *Service) handleClearJobs(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		IDs []string `json:"ids"`
+	}
+	if err := decodeJSONBody(r, &body); err != nil {
+		httpsrv.WriteHTTPError(w, httpsrv.ErrHTTP(http.StatusUnprocessableEntity, err.Error()))
+		return
+	}
+	result, httpErr := s.ClearJobs(body.IDs)
+	if httpErr != nil {
+		httpsrv.WriteHTTPError(w, httpErr)
+		return
+	}
+	httpsrv.WriteJSON(w, http.StatusOK, result)
 }
 
 func (s *Service) handleGetJob(w http.ResponseWriter, r *http.Request) {

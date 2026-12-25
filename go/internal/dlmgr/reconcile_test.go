@@ -414,6 +414,8 @@ func TestRoutesRemainAdminGuardedForRecoveryEndpoints(t *testing.T) {
 		{http.MethodPost, "/api/download-manager/jobs/gy-x/retry"},
 		{http.MethodPost, "/api/download-manager/jobs/gy-x/cancel"},
 		{http.MethodGet, "/api/download-manager/jobs/gy-x"},
+		{http.MethodDelete, "/api/download-manager/jobs/gy-x"},
+		{http.MethodPost, "/api/download-manager/jobs/clear"},
 	}
 	for _, item := range paths {
 		req := httptest.NewRequest(item.method, item.path, strings.NewReader("{}"))

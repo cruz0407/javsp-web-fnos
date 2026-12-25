@@ -115,3 +115,103 @@ func TestCreateJobWrapFolderForwardsSafeUnicodeAndKeepsDisplayNameSeparate(t *te
 		t.Fatalf("wrap_folder_name must stay omitted without wrap_folder: %+v", last)
 	}
 }
+
+func TestCreateJobExplicitWrapFolderNameWinsAndStaysSeparateFromDisplayName(t *testing.T) {
+	ctx := context.Background()
+	env := newTestEnv(t, false, 0)
+	svc := env.newService()
+
+	_, _, httpErr := svc.CreateJob(ctx, CreateRequest{
+		Magnet: testMagnet, Name: "显示标题 / 保留",
+		WrapFolderName: "  LAFBD-41.H265  ",
+		Selection:      Selection{FileIndexes: []int{0}}, WrapFolder: true,
+	})
+	if httpErr != nil {
+		t.Fatalf("explicit wrap_folder_name rejected: %+v", httpErr)
+	}
+	env.service.mu.Lock()
+	last := env.service.lastCreate
+	env.service.mu.Unlock()
+	if last["wrap_folder_name"] != "LAFBD-41.H265" || last["name"] != "显示标题 / 保留" {
+		t.Fatalf("explicit wrap_folder_name/name = %+v", last)
+	}
+
+	// Invalid explicit folder names are rejected before any remote call even
+	// when the display name itself is a valid folder candidate.
+	env.service.mu.Lock()
+	before := env.service.createCalls
+	env.service.mu.Unlock()
+	for _, bad := range []string{"../evil", "a/b", `a\b`, "a..b", "bad\x00name", "bad\nname"} {
+		_, _, httpErr := svc.CreateJob(ctx, CreateRequest{
+			Magnet: testMagnet, Name: "Valid Display",
+			WrapFolderName: bad, Selection: Selection{FileIndexes: []int{0}}, WrapFolder: true,
+		})
+		if httpErr == nil || httpErr.Status != http.StatusBadRequest || !strings.Contains(httpErr.Detail, "同名文件夹") {
+			t.Fatalf("explicit folder %q error = %+v, want 400 with 同名文件夹 hint", bad, httpErr)
+		}
+	}
+	env.service.mu.Lock()
+	after := env.service.createCalls
+	env.service.mu.Unlock()
+	if after != before {
+		t.Fatalf("rejected explicit folder still contacted remote: before=%d after=%d", before, after)
+	}
+
+	// Blank explicit field falls back to the display name for old clients.
+	_, _, httpErr = svc.CreateJob(ctx, CreateRequest{
+		Magnet: "magnet:?xt=urn:btih:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB&dn=Fallback",
+		Name:   "Fallback Display", WrapFolderName: "   ",
+		Selection: Selection{FileIndexes: []int{0}}, WrapFolder: true,
+	})
+	if httpErr != nil {
+		t.Fatalf("blank explicit fallback failed: %+v", httpErr)
+	}
+	env.service.mu.Lock()
+	last = env.service.lastCreate
+	env.service.mu.Unlock()
+	if last["wrap_folder_name"] != "Fallback Display" {
+		t.Fatalf("blank explicit fallback = %+v", last)
+	}
+}
+
+func TestCreateJobIdempotencyUsesExplicitWrapFolderName(t *testing.T) {
+	ctx := context.Background()
+	env := newTestEnv(t, false, 0)
+	svc := env.newService()
+	magnet := "magnet:?xt=urn:btih:CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC&dn=IdemWrap"
+
+	first, dedup, httpErr := svc.CreateJob(ctx, CreateRequest{
+		Magnet: magnet, Name: "同一显示名",
+		WrapFolderName: "LAFBD-41.H265",
+		Selection:      Selection{FileIndexes: []int{0}}, WrapFolder: true,
+	})
+	if httpErr != nil || dedup || first.ID == "" {
+		t.Fatalf("first explicit wrap failed: %+v dedup=%v err=%+v", first, dedup, httpErr)
+	}
+	again, dedupAgain, httpErr := svc.CreateJob(ctx, CreateRequest{
+		Magnet: magnet, Name: "同一显示名",
+		WrapFolderName: "LAFBD-41.H265",
+		Selection:      Selection{FileIndexes: []int{0}}, WrapFolder: true,
+	})
+	if httpErr != nil || !dedupAgain || again.ID != first.ID {
+		t.Fatalf("same explicit folder must dedup: %+v dedup=%v err=%+v", again, dedupAgain, httpErr)
+	}
+	other, dedupOther, httpErr := svc.CreateJob(ctx, CreateRequest{
+		Magnet: magnet, Name: "同一显示名",
+		WrapFolderName: "LAFBD-41.H266",
+		Selection:      Selection{FileIndexes: []int{0}}, WrapFolder: true,
+	})
+	if httpErr != nil {
+		t.Fatalf("different explicit folder failed: %+v", httpErr)
+	}
+	if dedupOther || other.ID == first.ID {
+		t.Fatalf("different explicit folder must not collide: %+v vs %+v", other, first)
+	}
+	// Plain submission with the same display name is a third distinct job.
+	plain, dedupPlain, httpErr := svc.CreateJob(ctx, CreateRequest{
+		Magnet: magnet, Name: "同一显示名", Selection: Selection{FileIndexes: []int{0}},
+	})
+	if httpErr != nil || dedupPlain || plain.ID == first.ID || plain.ID == other.ID {
+		t.Fatalf("plain submission must not collide with wrapped ones: %+v dedup=%v err=%+v", plain, dedupPlain, httpErr)
+	}
+}

@@ -292,6 +292,13 @@ func (s *Service) loadJobsLocked() {
 }
 
 func (s *Service) saveJobsLocked() {
+	_ = s.saveJobsErrLocked()
+}
+
+// saveJobsErrLocked persists the local job records atomically (0600) and
+// reports failures so destructive operations can roll back instead of
+// pretending they succeeded.
+func (s *Service) saveJobsErrLocked() error {
 	list := make([]Job, 0, len(s.jobs))
 	for _, job := range s.jobs {
 		list = append(list, *job)
@@ -302,7 +309,7 @@ func (s *Service) saveJobsLocked() {
 		}
 		return list[i].CreatedAt < list[j].CreatedAt
 	})
-	_ = atomicWriteJSON(s.jobsPath, jobsFile{Version: 1, Jobs: list}, 0o600)
+	return atomicWriteJSON(s.jobsPath, jobsFile{Version: 1, Jobs: list}, 0o600)
 }
 
 // SettingsUpdate is the PUT /api/download-manager/settings patch body. Manual
@@ -444,10 +451,14 @@ func (s *Service) ResolveMagnet(ctx context.Context, rawMagnet string) (ResolveR
 // CreateRequest is the POST /api/download-manager/jobs body. The target
 // directory comes solely from the pairing-approved linked directory.
 type CreateRequest struct {
-	Magnet     string    `json:"magnet"`
-	Name       string    `json:"name"`
-	Selection  Selection `json:"selection"`
-	WrapFolder bool      `json:"wrap_folder"`
+	Magnet string `json:"magnet"`
+	Name   string `json:"name"`
+	// WrapFolderName is the explicit same-name folder derived from the single
+	// selected file name (without its last extension). Old clients omit it and
+	// fall back to the display name.
+	WrapFolderName string    `json:"wrap_folder_name"`
+	Selection      Selection `json:"selection"`
+	WrapFolder     bool      `json:"wrap_folder"`
 }
 
 // CreateJob validates, deduplicates and submits a magnet job to the service.
@@ -492,10 +503,12 @@ func (s *Service) CreateJob(ctx context.Context, req CreateRequest) (PublicJob, 
 	}
 	wrapFolderName := ""
 	if req.WrapFolder {
-		// 261 L-6: the display name may contain any title text, but the same
-		// name is sent as wrap_folder_name (a filesystem folder on the remote
-		// side), so validate it separately before any remote request.
-		folderCandidate := req.Name
+		// 261 L-6 + 265: the display name may contain any title text, but the
+		// same-name folder is a filesystem folder on the remote side, so it is
+		// validated separately before any remote request. An explicit
+		// wrap_folder_name (derived from the selected file name) wins; older
+		// clients that only send name keep the historical fallback.
+		folderCandidate := req.WrapFolderName
 		if strings.TrimSpace(folderCandidate) == "" {
 			folderCandidate = name
 		}
@@ -725,6 +738,10 @@ func (s *Service) CancelJob(ctx context.Context, id string) (PublicJob, *httpsrv
 func (s *Service) Jobs() []PublicJob {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.jobsLockedList()
+}
+
+func (s *Service) jobsLockedList() []PublicJob {
 	list := make([]PublicJob, 0, len(s.jobs))
 	for _, job := range s.jobs {
 		list = append(list, s.publicLocked(job))
@@ -747,6 +764,192 @@ func (s *Service) GetJob(id string) (PublicJob, *httpsrv.HTTPError) {
 		return PublicJob{}, httpsrv.ErrHTTP(http.StatusNotFound, "下载作业不存在")
 	}
 	return s.publicLocked(job), nil
+}
+
+// RefreshActiveJobs queries the download service once for every locally
+// tracked non-terminal job (the list page's timely-sync path). Terminal jobs
+// are never contacted. Per-job poll failures are recorded as transient
+// PollError only; the local list is still returned.
+func (s *Service) RefreshActiveJobs(ctx context.Context) []PublicJob {
+	s.pollMu.Lock()
+	updated := s.refreshActiveOnce(ctx)
+	s.pollMu.Unlock()
+	for _, id := range updated {
+		s.maybeAutoScrape(ctx, id)
+	}
+	return s.Jobs()
+}
+
+func (s *Service) refreshActiveOnce(ctx context.Context) []string {
+	s.mu.Lock()
+	cfg := s.cfg
+	client := s.client
+	activeIDs := make([]string, 0)
+	if cfg.Enabled && cfg.connected() {
+		for id, job := range s.jobs {
+			if job.Status != statusLocalDone && job.Status != statusFailed && job.Status != statusCancelled {
+				activeIDs = append(activeIDs, id)
+			}
+		}
+	}
+	sort.Strings(activeIDs)
+	s.mu.Unlock()
+	if len(activeIDs) == 0 {
+		return nil
+	}
+	updated := make([]string, 0, len(activeIDs))
+	for _, id := range activeIDs {
+		svc, err := client.getJob(ctx, id)
+		if err != nil {
+			s.mu.Lock()
+			if current := s.jobs[id]; current != nil {
+				current.PollError = asServiceError(err).Message
+				current.UpdatedAt = nowUnix(s.deps.Now)
+				s.saveJobsLocked()
+			}
+			s.mu.Unlock()
+			continue
+		}
+		s.mu.Lock()
+		if current := s.jobs[id]; current != nil {
+			s.applyServiceJobLocked(current, svc)
+			current.PollError = ""
+			s.saveJobsLocked()
+			updated = append(updated, id)
+		}
+		s.mu.Unlock()
+	}
+	return updated
+}
+
+// ClearSkip describes one record that could not be cleared and why.
+type ClearSkip struct {
+	ID     string `json:"id"`
+	Reason string `json:"reason"`
+}
+
+// ClearResult is the response of the local-record clear endpoints. It only
+// reports JavSP's local job list: no file, remote Guangyapan job, scrape task
+// or history evidence is touched.
+type ClearResult struct {
+	Cleared []string    `json:"cleared"`
+	Skipped []ClearSkip `json:"skipped"`
+	Jobs    []PublicJob `json:"jobs"`
+}
+
+// clearBlockReason protects active and recovery-sensitive records: only
+// terminal local records without a pending scrape reconciliation may be
+// removed.
+func clearBlockReason(job *Job) string {
+	switch job.Status {
+	case statusLocalDone, statusFailed, statusCancelled:
+	default:
+		return "活动或未结束的下载作业不能清除（当前阶段：" + stageLabel(job.Status, job.Scrape) + "）"
+	}
+	switch job.Scrape.Status {
+	case scrapeSubmitting:
+		return "该作业的刮削提交结果尚未确认，不能清除；请先核对并恢复刮削状态"
+	case scrapeNeedsReview:
+		return "该作业的刮削待核对，不能清除；请先核对并恢复刮削状态"
+	}
+	return ""
+}
+
+// ClearJob removes exactly one terminal local job record.
+func (s *Service) ClearJob(id string) (ClearResult, *httpsrv.HTTPError) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return ClearResult{}, httpsrv.ErrHTTP(http.StatusBadRequest, "缺少下载作业 ID")
+	}
+	s.mu.Lock()
+	job := s.jobs[id]
+	if job == nil {
+		s.mu.Unlock()
+		return ClearResult{}, httpsrv.ErrHTTP(http.StatusNotFound, "下载作业不存在")
+	}
+	if reason := clearBlockReason(job); reason != "" {
+		s.mu.Unlock()
+		return ClearResult{}, httpsrv.ErrHTTP(http.StatusConflict, reason)
+	}
+	delete(s.jobs, id)
+	if err := s.saveJobsErrLocked(); err != nil {
+		s.jobs[id] = job
+		s.mu.Unlock()
+		return ClearResult{}, httpsrv.ErrHTTP(http.StatusInternalServerError, "保存下载任务记录失败")
+	}
+	result := ClearResult{
+		Cleared: []string{id},
+		Skipped: []ClearSkip{},
+		Jobs:    s.jobsLockedList(),
+	}
+	s.mu.Unlock()
+	return result, nil
+}
+
+// ClearJobs removes terminal local job records. With explicit ids only those
+// records are attempted; otherwise every clearable record is removed. Active
+// and recovery-protected records are reported in Skipped and never removed.
+func (s *Service) ClearJobs(ids []string) (ClearResult, *httpsrv.HTTPError) {
+	if len(ids) > 1000 {
+		return ClearResult{}, httpsrv.ErrHTTP(http.StatusBadRequest, "一次最多清除 1000 条记录")
+	}
+	s.mu.Lock()
+	// A nil slice means "all clearable records"; an explicit empty list
+	// ({"ids":[]}) clears nothing instead of unexpectedly clearing everything.
+	explicit := ids != nil
+	seen := map[string]bool{}
+	targets := make([]string, 0)
+	if explicit {
+		for _, raw := range ids {
+			id := strings.TrimSpace(raw)
+			if id == "" || seen[id] {
+				continue
+			}
+			seen[id] = true
+			targets = append(targets, id)
+		}
+		sort.Strings(targets)
+	} else {
+		for id := range s.jobs {
+			targets = append(targets, id)
+		}
+		sort.Strings(targets)
+	}
+	cleared := make([]string, 0)
+	skipped := make([]ClearSkip, 0)
+	removed := map[string]*Job{}
+	for _, id := range targets {
+		job := s.jobs[id]
+		if job == nil {
+			if explicit {
+				skipped = append(skipped, ClearSkip{ID: id, Reason: "本地任务记录不存在或已清除"})
+			}
+			continue
+		}
+		if reason := clearBlockReason(job); reason != "" {
+			skipped = append(skipped, ClearSkip{ID: id, Reason: reason})
+			continue
+		}
+		removed[id] = job
+		delete(s.jobs, id)
+		cleared = append(cleared, id)
+	}
+	if len(cleared) > 0 {
+		if err := s.saveJobsErrLocked(); err != nil {
+			for id, job := range removed {
+				s.jobs[id] = job
+			}
+			s.mu.Unlock()
+			return ClearResult{}, httpsrv.ErrHTTP(http.StatusInternalServerError, "保存下载任务记录失败")
+		}
+	}
+	result := ClearResult{
+		Cleared: cleared,
+		Skipped: skipped,
+		Jobs:    s.jobsLockedList(),
+	}
+	s.mu.Unlock()
+	return result, nil
 }
 
 // PollOnce reconciles every locally tracked active job and runs pending

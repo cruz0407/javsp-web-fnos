@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import {
   allState, buildCreatePayload, buildDirectPayload, canSubmitSelection, canWrapFolder, categoryState,
   countSelected, extensionOf, initialSelection, isResolveUnsupported, isVideoFile,
-  RESOLVE_UNSUPPORTED_NOTICE, selectedCountLabel, toggleAll, toggleCategory, VIDEO_EXTENSIONS,
-  WRAP_FOLDER_HINT,
+  RESOLVE_UNSUPPORTED_NOTICE, selectedCountLabel, stripLastExtension, toggleAll, toggleCategory,
+  validateWrapFolderName, VIDEO_EXTENSIONS, wrapFolderCandidate, WRAP_FOLDER_HINT,
 } from '../src/features/downloads/resolve.ts';
 import type { ResolveFile } from '../src/features/downloads/resolve.ts';
 
@@ -77,6 +77,7 @@ void test('submit payload sends selection and only allows wrap when visible', ()
     name: 'ABC-123',
     selection: { file_indexes: [2], file_names: [] },
     wrap_folder: true,
+    wrap_folder_name: 'Movie',
   });
 
   const multi = buildCreatePayload({
@@ -84,6 +85,7 @@ void test('submit payload sends selection and only allows wrap when visible', ()
     selection: [true, false, true], wrapFolder: true,
   });
   assert.equal(multi.wrap_folder, false, 'wrap must be dropped when multiple files are checked');
+  assert.equal(multi.wrap_folder_name, undefined, 'multi-select must not send a folder name');
   assert.deepEqual(multi.selection, { file_indexes: [0, 2], file_names: [] });
 
   const noSubfiles = buildCreatePayload({
@@ -92,6 +94,7 @@ void test('submit payload sends selection and only allows wrap when visible', ()
   assert.deepEqual(noSubfiles, {
     magnet: 'magnet:?xt=urn:btih:ABC', name: 'Single Resource',
     selection: { file_indexes: [], file_names: [] }, wrap_folder: true,
+    wrap_folder_name: 'Single Resource',
   });
 
   const plain = buildCreatePayload({
@@ -99,6 +102,62 @@ void test('submit payload sends selection and only allows wrap when visible', ()
     selection: [true, false, true], wrapFolder: false,
   });
   assert.equal(plain.wrap_folder, false);
+  assert.equal(plain.wrap_folder_name, undefined);
+});
+
+void test('same-name folder uses the single selected file name without its last extension', () => {
+  assert.equal(stripLastExtension('LAFBD-41.H265.mp4'), 'LAFBD-41.H265');
+  assert.equal(stripLastExtension('Movie.MKV'), 'Movie');
+  assert.equal(stripLastExtension('noext'), 'noext');
+  assert.equal(stripLastExtension('中文 空格 2026.MP4'), '中文 空格 2026');
+  assert.equal(stripLastExtension('.hidden'), '.hidden');
+  assert.equal(stripLastExtension('trailing.'), 'trailing.');
+
+  const singleFile: ResolveFile[] = [
+    { fileIndex: 0, fileName: 'LAFBD-41.H265.mp4', fileSize: 1, formattedSize: '1 B', selected: true },
+    { fileIndex: 1, fileName: 'readme.txt', fileSize: 1, formattedSize: '1 B', selected: false },
+  ];
+  const payload = buildCreatePayload({
+    magnet: 'magnet:?xt=urn:btih:ABC', title: '显示标题 保留', files: singleFile,
+    selection: [true, false], wrapFolder: true,
+  });
+  assert.equal(payload.name, '显示标题 保留', 'display name stays independent from folder name');
+  assert.equal(payload.wrap_folder_name, 'LAFBD-41.H265');
+  assert.equal(wrapFolderCandidate({ title: '显示标题', files: singleFile, selection: [true, false] }), 'LAFBD-41.H265');
+
+  const unicodeFile: ResolveFile[] = [
+    { fileIndex: 0, fileName: '中文 标题 2026.mp4', fileSize: 1, formattedSize: '1 B', selected: true },
+  ];
+  assert.equal(wrapFolderCandidate({ title: 'x', files: unicodeFile, selection: [true] }), '中文 标题 2026');
+
+  const noExt: ResolveFile[] = [
+    { fileIndex: 0, fileName: 'LAFBD-41', fileSize: 1, formattedSize: '1 B', selected: true },
+  ];
+  assert.equal(wrapFolderCandidate({ title: 'x', files: noExt, selection: [true] }), 'LAFBD-41');
+
+  // Multi-select yields no folder candidate; no-subfile uses the task title.
+  assert.equal(wrapFolderCandidate({ title: 'x', files, selection: [true, false, true] }), '');
+  assert.equal(wrapFolderCandidate({ title: ' Single Resource ', files: [], selection: [] }), 'Single Resource');
+});
+
+void test('same-name folder validation mirrors the backend safe-name rules', () => {
+  for (const valid of ['LAFBD-41.H265', '中文 合集', '  中文 合集  ', '日本語 タイトル 2026']) {
+    const result = validateWrapFolderName(valid);
+    assert.equal(result.ok, true, valid);
+    assert.equal(result.name, valid.trim());
+  }
+  const invalid = [
+    '', '   ', 'a/b', 'a\\b', '..', '.', '../evil', 'a..b',
+    'a\x00b', 'a\nb', 'a\tb', 'a\x7fb', 'a\u0085b', '影'.repeat(201),
+  ];
+  for (const raw of invalid) {
+    const result = validateWrapFolderName(raw);
+    assert.equal(result.ok, false, `expected invalid: ${JSON.stringify(raw)}`);
+    assert.ok(result.error.length > 0);
+  }
+  assert.equal(validateWrapFolderName('影'.repeat(200)).ok, true);
+  assert.equal(validateWrapFolderName('').error, '同名文件夹名称不能为空');
+  assert.match(validateWrapFolderName('a/b').error, /路径分隔符/);
 });
 
 void test('selection submit validity and unsupported-resolution detection', () => {

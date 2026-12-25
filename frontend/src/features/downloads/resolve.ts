@@ -30,12 +30,13 @@ export type CreateJobPayload = {
   name: string;
   selection: ResolveSelection;
   wrap_folder: boolean;
+  wrap_folder_name?: string;
 };
 
 // Must stay aligned with Guangyapan's cloud-add file filter.
 export const VIDEO_EXTENSIONS = ['mp4', 'mkv', 'avi', 'mov', 'wmv', 'flv', 'webm', 'ts', 'm4v', 'iso', 'rmvb'];
 
-export const WRAP_FOLDER_HINT = '勾选后将在目标目录下创建与任务同名的文件夹，并把选中的单个文件放进去';
+export const WRAP_FOLDER_HINT = '勾选后将在目标目录下创建与所选文件名同名（去掉最后扩展名）的文件夹，并把选中的单个文件放进去';
 
 export const RESOLVE_UNSUPPORTED_NOTICE = '光鸭版本不支持任务解析，已按原方式提交';
 
@@ -44,6 +45,51 @@ export function extensionOf(fileName: string): string {
   const dot = base.lastIndexOf('.');
   if (dot < 0 || dot === base.length - 1) return '';
   return base.slice(dot + 1).toLowerCase();
+}
+
+/** Removes only the final extension; a leading dot or trailing dot is not an extension. */
+export function stripLastExtension(fileName: string): string {
+  const name = String(fileName ?? '');
+  const dot = name.lastIndexOf('.');
+  if (dot <= 0 || dot === name.length - 1) return name;
+  return name.slice(0, dot);
+}
+
+export type WrapFolderValidation = { ok: boolean; name: string; error: string };
+
+/**
+ * Mirrors the backend's unified safe-folder rule (261 L-6): trim, reject path
+ * separators, control characters, dot segments (`..`), empty and overlong
+ * names; Unicode characters and internal spaces are preserved.
+ */
+export function validateWrapFolderName(raw: string): WrapFolderValidation {
+  const value = String(raw ?? '');
+  for (const ch of value) {
+    if (ch === '/' || ch === '\\') return { ok: false, name: '', error: '同名文件夹名称不能包含路径分隔符' };
+    const code = ch.codePointAt(0) ?? 0;
+    if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) {
+      return { ok: false, name: '', error: '同名文件夹名称不能包含控制字符' };
+    }
+  }
+  const name = value.trim();
+  if (!name) return { ok: false, name: '', error: '同名文件夹名称不能为空' };
+  if (name === '.' || name === '..' || name.includes('..')) {
+    return { ok: false, name: '', error: '同名文件夹名称不能包含 . 或 .. 路径段' };
+  }
+  if ([...name].length > 200) return { ok: false, name: '', error: '同名文件夹名称过长（最多 200 个字符）' };
+  return { ok: true, name, error: '' };
+}
+
+/**
+ * Same-name folder candidate: exactly one checked file uses that file's name
+ * without its last extension; a no-subfile resource falls back to the task
+ * title (display name) as before.
+ */
+export function wrapFolderCandidate(args: { title: string; files: ResolveFile[]; selection: boolean[] }): string {
+  if (args.files.length === 0) return String(args.title ?? '').trim();
+  const selected = args.files.filter((_, index) => Boolean(args.selection[index]));
+  if (selected.length !== 1) return '';
+  return stripLastExtension(selected[0].fileName);
 }
 
 export function isVideoFile(fileName: string): boolean {
@@ -113,12 +159,21 @@ export function buildCreatePayload(args: {
   args.files.forEach((file, index) => {
     if (args.selection[index]) fileIndexes.push(file.fileIndex);
   });
-  return {
+  const wrapFolder = canWrapFolder(args.files, args.selection) && Boolean(args.wrapFolder);
+  const payload: CreateJobPayload = {
     magnet: args.magnet.trim(),
     name: args.title.trim(),
     selection: { file_indexes: fileIndexes, file_names: [] },
-    wrap_folder: canWrapFolder(args.files, args.selection) && Boolean(args.wrapFolder),
+    wrap_folder: wrapFolder,
   };
+  if (wrapFolder) {
+    payload.wrap_folder_name = wrapFolderCandidate({
+      title: args.title,
+      files: args.files,
+      selection: args.selection,
+    });
+  }
+  return payload;
 }
 
 export function selectedCountLabel(count: number): string {

@@ -28,6 +28,7 @@ function createFixtureState() {
   const jobs = [];
   const calls = [];
   const bodies = [];
+  const counters = { activeRefreshCalls: 0, clearCalls: 0 };
   const state = { pairStatus: 'disconnected', pairMessage: '', pairExpiresAt: 0 };
 
   function currentPair() {
@@ -54,6 +55,7 @@ function createFixtureState() {
     jobs,
     calls,
     bodies,
+    counters,
     state,
     approvePair() {
       settings.connected = true;
@@ -121,7 +123,55 @@ function createFixtureState() {
         return [200, { status: 'disconnected', connected: false, service_url: settings.service_url, linked_dir: linkedDir, remote_revoked: true, message: '' }];
       }
       if (request.method === 'GET' && pathname === '/api/download-manager/jobs') {
+        if (url.searchParams.get('refresh') === 'active') {
+          counters.activeRefreshCalls++;
+          for (const job of jobs) {
+            if (['local_done', 'failed', 'cancelled'].includes(job.status)) continue;
+            job.progress = { completed_files: 1, verified_files: 0, total_files: 2, percent: 50 };
+            job.files = [{
+              file_id: 'f1', file_name: 'ABC-123-A.mp4', size: 10,
+              service_path: `${linkedDir.service_path}/gy-browser-1/ABC-123-A.mp4`, local_path: '',
+              state: 'downloading', verified_size: 0,
+            }];
+            job.updated_at = nowSeconds();
+          }
+        }
         return [200, { jobs }];
+      }
+      if (request.method === 'DELETE' && /^\/api\/download-manager\/jobs\/[^/]+$/.test(pathname)) {
+        const id = decodeURIComponent(pathname.split('/').pop());
+        const index = jobs.findIndex(item => item.id === id);
+        if (index < 0) return [404, { detail: '下载作业不存在' }];
+        const job = jobs[index];
+        if (!['local_done', 'failed', 'cancelled'].includes(job.status)) {
+          return [409, { detail: '活动或未结束的下载作业不能清除' }];
+        }
+        if (['submitting', 'needs_review'].includes(job.scrape?.status)) {
+          return [409, { detail: '该作业的刮削待核对，不能清除' }];
+        }
+        jobs.splice(index, 1);
+        counters.clearCalls++;
+        return [200, { cleared: [id], skipped: [], jobs }];
+      }
+      if (request.method === 'POST' && pathname === '/api/download-manager/jobs/clear') {
+        const ids = Array.isArray(body.ids) ? body.ids.map(String) : jobs.map(item => item.id);
+        const cleared = [];
+        const skipped = [];
+        for (const id of ids) {
+          const index = jobs.findIndex(item => item.id === id);
+          if (index < 0) { skipped.push({ id, reason: '本地任务记录不存在或已清除' }); continue; }
+          const job = jobs[index];
+          if (!['local_done', 'failed', 'cancelled'].includes(job.status)) {
+            skipped.push({ id, reason: '活动或未结束的下载作业不能清除' }); continue;
+          }
+          if (['submitting', 'needs_review'].includes(job.scrape?.status)) {
+            skipped.push({ id, reason: '该作业的刮削待核对，不能清除' }); continue;
+          }
+          jobs.splice(index, 1);
+          cleared.push(id);
+        }
+        counters.clearCalls++;
+        return [200, { cleared, skipped, jobs }];
       }
       if (request.method === 'POST' && pathname === '/api/download-manager/resolve') {
         if (!settings.connected) return [403, { detail: '请先连接光鸭' }];
@@ -313,9 +363,22 @@ async function runViewport(browser, name, width, height) {
     await page.getByText(/等待光鸭管理员确认/).first().waitFor();
     fixture.approvePair();
     await page.getByText(/已连接光鸭/).first().waitFor({ timeout: 10000 });
-    await page.getByRole('button', { name: '断开连接', exact: true }).waitFor();
+    // Connected settings auto-collapse to a compact summary with an expand button.
+    await page.getByRole('button', { name: '展开设置', exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: '断开连接' }).count(), 0, `${name}: settings should start collapsed when connected`);
+    assert.equal(await page.getByLabel('光鸭服务地址').count(), 0, `${name}: collapsed settings must not render the form`);
+    await page.getByText('http://127.0.0.1:8998', { exact: true }).waitFor();
+    await page.getByText(`${linkedDir.local_path} → ${linkedDir.service_path}`, { exact: true }).waitFor();
+
+    // Manual expand/collapse keeps working; expanded keeps every setting/action.
+    await page.getByRole('button', { name: '展开设置', exact: true }).click();
+    await page.getByRole('button', { name: '收起设置', exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: '连接光鸭' }).count(), 0, `${name}: connect button still visible when connected`);
     assert.equal(await page.getByLabel('光鸭服务地址').isDisabled(), true, `${name}: service url editable while connected`);
+    await page.getByRole('button', { name: '收起设置', exact: true }).click();
+    await page.getByRole('button', { name: '展开设置', exact: true }).waitFor();
+    await page.getByRole('button', { name: '展开设置', exact: true }).click();
+    await page.getByRole('button', { name: '断开连接', exact: true }).waitFor();
 
     // Settings save keeps auto-scrape and advanced fields; no token is sent.
     await page.getByText('高级设置').click();
@@ -336,31 +399,67 @@ async function runViewport(browser, name, width, height) {
     assert.equal(await page.getByRole('checkbox', { name: '选择 ABC-123-B.mp4' }).isChecked(), false);
     await page.getByText('已选1项', { exact: true }).waitFor();
     await page.getByRole('checkbox', { name: /同名文件夹/ }).check();
+    await page.getByText(/将创建同名文件夹/).waitFor();
+    assert.match(await page.locator('p', { hasText: '将创建同名文件夹' }).innerText(), /ABC-123-A/, `${name}: folder preview must show the selected file name without extension`);
     await page.getByRole('button', { name: '立即添加', exact: true }).click();
     await page.getByText('已提交下载作业 gy-browser-1').waitFor();
     const submitBody = fixture.bodies.filter(entry => entry.method === 'POST' && entry.pathname === '/api/download-manager/jobs').pop();
     assert.deepEqual(submitBody.body.selection, { file_indexes: [0], file_names: [] });
     assert.equal(submitBody.body.wrap_folder, true);
+    assert.equal(submitBody.body.wrap_folder_name, 'ABC-123-A');
     assert.equal(submitBody.body.name, '浏览器测试');
     await page.getByText('浏览器测试', { exact: true }).waitFor();
     await page.getByText('下载到本地', { exact: true }).waitFor();
+    // Active jobs offer no clear action.
+    assert.equal(await page.getByRole('button', { name: /清除已结束记录|清除记录/ }).count(), 0, `${name}: active job exposed a clear action`);
+
+    // Progress auto-syncs without clicking 刷新阶段.
+    const refreshBefore = fixture.counters.activeRefreshCalls;
+    await page.getByText(/50%/).first().waitFor({ timeout: 9000 });
+    await page.getByText('文件清单（1）').waitFor();
+    assert.ok(fixture.counters.activeRefreshCalls > refreshBefore, `${name}: active refresh was not polled`);
+    assert.equal(await page.getByText(/50%/).first().isVisible(), true);
 
     await page.getByRole('button', { name: '刷新阶段', exact: true }).click();
     await page.getByText('下载完成，刮削待核对', { exact: true }).waitFor();
+    // Terminal jobs stop the high-frequency active refresh.
+    await page.waitForTimeout(500);
+    const refreshAfterDone = fixture.counters.activeRefreshCalls;
+    await page.waitForTimeout(3000);
+    assert.equal(fixture.counters.activeRefreshCalls, refreshAfterDone, `${name}: terminal job kept polling refresh=active`);
     await page.getByText(/刮削待核对：已有同源扫描任务 task-abc/).waitFor();
     await page.getByRole('link', { name: '查看刮削任务', exact: true }).waitFor();
     await page.getByRole('button', { name: '核对并恢复刮削', exact: true }).click();
     await page.getByText('已提交精确刮削（任务 task-abc，复用已有任务）').waitFor();
     assert.equal(await page.getByRole('button', { name: '核对并恢复刮削' }).count(), 0, `${name}: recovery button hides after submitted`);
 
-    // Disconnect clears the connection; jobs stay visible, submit is disabled again.
+    // Disconnect clears the connection; settings auto-expand again and jobs stay visible.
     await page.getByRole('button', { name: '断开连接', exact: true }).click();
     await page.getByText('已断开光鸭连接').first().waitFor();
     await page.getByText('请先连接光鸭').first().waitFor();
     assert.equal(await page.getByRole('button', { name: '下一步：解析任务' }).count(), 0, `${name}: submit visible after disconnect`);
     await page.getByText('浏览器测试', { exact: true }).waitFor();
+    await page.getByRole('button', { name: '连接光鸭', exact: true }).waitFor();
+    assert.equal(await page.getByLabel('光鸭服务地址').isDisabled(), false, `${name}: disconnected settings must auto-expand`);
     assert.equal(fixture.settings.connected, false);
     assert.equal(fixture.calls.includes('DELETE /api/download-manager/connection'), true);
+
+    // Clear finished local record: confirmation first, cancel makes no request.
+    assert.equal(await page.getByRole('button', { name: '清除记录', exact: true }).count(), 1, `${name}: terminal job should offer single clear`);
+    await page.getByRole('button', { name: '清除已结束记录（1）', exact: true }).click();
+    await page.getByText(/只从 JavSP 本地任务列表移除这些记录/).waitFor();
+    await page.getByRole('button', { name: '取消', exact: true }).click();
+    assert.equal(fixture.jobs.length, 1, `${name}: cancel closed confirmation without clearing`);
+    assert.equal(fixture.counters.clearCalls, 0);
+    const cancelCallsBeforeClear = fixture.calls.filter(call => call.includes('/cancel')).length;
+    await page.getByRole('button', { name: '清除已结束记录（1）', exact: true }).click();
+    await page.getByRole('button', { name: '确认清除记录', exact: true }).click();
+    await page.getByText(/已清除 1 条本地任务记录/).waitFor();
+    assert.equal(fixture.jobs.length, 0, `${name}: cleared job still in fixture`);
+    assert.equal(fixture.counters.clearCalls, 1, `${name}: clear request not sent once`);
+    assert.equal(await page.getByText('浏览器测试', { exact: true }).count(), 0, `${name}: cleared job still rendered`);
+    assert.equal(fixture.calls.filter(call => call.includes('/cancel')).length, cancelCallsBeforeClear, `${name}: clear must not cancel remote job`);
+    assert.equal(fixture.calls.some(call => call.startsWith('POST /api/download-manager/jobs/gy-browser-1/scrape')), true);
 
     // Never send legacy token/directory fields from the browser.
     for (const entry of fixture.bodies) {

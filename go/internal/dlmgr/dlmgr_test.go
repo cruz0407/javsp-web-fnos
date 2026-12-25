@@ -890,6 +890,8 @@ func TestCreateDisabledAndAuthGuard(t *testing.T) {
 		{http.MethodPost, "/api/download-manager/test"},
 		{http.MethodPost, "/api/download-manager/resolve"},
 		{http.MethodGet, "/api/download-manager/jobs"},
+		{http.MethodPost, "/api/download-manager/jobs/clear"},
+		{http.MethodDelete, "/api/download-manager/jobs/gy-x"},
 	}
 	for _, item := range paths {
 		req := httptest.NewRequest(item.method, item.path, strings.NewReader("{}"))
