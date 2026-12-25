@@ -297,7 +297,7 @@ func TestAwardedDuplicateCodesAndInvalidCodesFailClosed(t *testing.T) {
 	writeCache := func(name string, codeFor func(index int, key string) string) string {
 		cache := &awardedCache{entries: map[string]awardedEntry{}}
 		for i, key := range ids {
-			cache.set(key, awardedEntry{Code: codeFor(i, key), Cover: strPtr("")})
+			cache.set(key, awardedEntry{Code: codeFor(i, key), Cover: strPtr(""), Title: strPtr("样本标题 " + key)})
 		}
 		path := dir + "/" + name
 		if err := writeAwardedCache(path, cache); err != nil {

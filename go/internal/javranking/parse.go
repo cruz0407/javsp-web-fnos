@@ -6,6 +6,7 @@ import (
 	"html"
 	"net/url"
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -710,6 +711,257 @@ func ParseVideoDetail(content string) (string, string, error) {
 	return parser.codes[0], jsonLDCover(content), nil
 }
 
+// ParseVideoDetailWithTitle parses one awarded detail page and additionally
+// resolves its display title. ParseVideoDetail keeps its original signature
+// for Python golden parity; awarded caching uses this richer helper.
+func ParseVideoDetailWithTitle(content string) (code, cover, title string, err error) {
+	code, cover, err = ParseVideoDetail(content)
+	if err != nil {
+		return "", "", "", err
+	}
+	return code, cover, ParseVideoTitle(content, code), nil
+}
+
+// MaxTitleRunes caps an accepted title candidate; longer values are truncated
+// at a rune boundary so a malformed page cannot bloat the cache.
+const MaxTitleRunes = 300
+
+// titleSuffixRE strips a trailing site name from <title> text (for example
+// "Sample Title - JavRanking").
+var titleSuffixRE = regexp.MustCompile(`(?i)\s*[-\x{2013}\x{2014}|·]\s*(?:www\.)?javranking(?:\.[a-z]{2,})?\s*$`)
+
+// cleanTitle normalises a raw title candidate: HTML entities are decoded,
+// whitespace runs collapse to a single space, the value is trimmed and its
+// length is capped. The text is otherwise kept verbatim as a plain string.
+func cleanTitle(value string) string {
+	text := html.UnescapeString(value)
+	text = strings.Join(strings.Fields(text), " ")
+	runes := []rune(text)
+	if len(runes) > MaxTitleRunes {
+		text = strings.TrimSpace(string(runes[:MaxTitleRunes]))
+	}
+	return text
+}
+
+func titleEqualsCode(title, code string) bool {
+	if strings.EqualFold(title, code) {
+		return true
+	}
+	normalizedCode := NormalizeNumber(code)
+	return normalizedCode != "" && strings.EqualFold(NormalizeNumber(title), normalizedCode)
+}
+
+func acceptableTitle(candidate, code string) string {
+	text := cleanTitle(candidate)
+	if text == "" || titleEqualsCode(text, code) {
+		return ""
+	}
+	return text
+}
+
+// jsonLDNames returns every non-empty string "name" found in ld+json scripts,
+// depth-first, in the same traversal order as jsonLDCover.
+func jsonLDNames(content string) []string {
+	var names []string
+	for _, match := range ldJSONRE.FindAllStringSubmatch(content, -1) {
+		value, err := pyjson.ParseJSON([]byte(match[1]))
+		if err != nil {
+			continue
+		}
+		stack := []any{value}
+		for len(stack) > 0 {
+			node := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			switch item := node.(type) {
+			case *pyjson.OrderedMap:
+				if raw, ok := item.Get("name"); ok {
+					if text, ok := raw.(string); ok {
+						if cleaned := cleanTitle(text); cleaned != "" {
+							names = append(names, cleaned)
+						}
+					}
+				}
+				for _, key := range item.Keys() {
+					child, _ := item.Get(key)
+					stack = append(stack, child)
+				}
+			case []any:
+				stack = append(stack, item...)
+			}
+		}
+	}
+	return names
+}
+
+// titleHTMLParser extracts og:title, twitter:title, the first <title> and the
+// first <h1> from one HTML document. It follows the same lightweight tag
+// tokenizer as videoCodeParser: comments and script/style bodies are skipped,
+// nested tags inside h1 are ignored while their text is captured.
+type titleHTMLParser struct {
+	ogTitle      string
+	twitterTitle string
+	title        string
+	h1           string
+	hasTitle     bool
+	hasH1        bool
+	activeTag    string
+	capture      strings.Builder
+}
+
+func (p *titleHTMLParser) finishCapture() {
+	text := strings.TrimSpace(p.capture.String())
+	switch p.activeTag {
+	case "title":
+		if !p.hasTitle && text != "" {
+			p.title = text
+			p.hasTitle = true
+		}
+	case "h1":
+		if !p.hasH1 && text != "" {
+			p.h1 = text
+			p.hasH1 = true
+		}
+	}
+	p.activeTag = ""
+	p.capture.Reset()
+}
+
+func (p *titleHTMLParser) feed(content string) {
+	i := 0
+	for i < len(content) {
+		if content[i] != '<' {
+			end := strings.IndexByte(content[i:], '<')
+			if end < 0 {
+				end = len(content)
+			} else {
+				end += i
+			}
+			if p.activeTag != "" {
+				p.capture.WriteString(content[i:end])
+			}
+			i = end
+			continue
+		}
+		if strings.HasPrefix(content[i:], "<!--") {
+			end := strings.Index(content[i+4:], "-->")
+			if end < 0 {
+				return
+			}
+			i += 4 + end + 3
+			continue
+		}
+		end := tagEnd(content, i)
+		if end < 0 {
+			return
+		}
+		inner := content[i+1 : end]
+		if inner == "" {
+			if p.activeTag != "" {
+				p.capture.WriteString("<>")
+			}
+			i = end + 1
+			continue
+		}
+		if inner[0] == '!' || inner[0] == '?' {
+			i = end + 1
+			continue
+		}
+		if inner[0] == '/' {
+			i = end + 1
+			name := strings.ToLower(strings.TrimSpace(inner[1:]))
+			if space := strings.IndexFunc(name, unicode.IsSpace); space >= 0 {
+				name = name[:space]
+			}
+			if p.activeTag != "" && name == p.activeTag {
+				p.finishCapture()
+			}
+			continue
+		}
+		if !isTagNameStart(inner[0]) {
+			if p.activeTag != "" {
+				p.capture.WriteString(content[i : end+1])
+			}
+			i = end + 1
+			continue
+		}
+		i = end + 1
+		name, attrs, selfClosing := parseStartTag(inner)
+		if name == "" {
+			continue
+		}
+		switch name {
+		case "meta":
+			if p.ogTitle == "" && strings.EqualFold(attrs["property"], "og:title") && attrs["content"] != "" {
+				p.ogTitle = attrs["content"]
+			}
+			if p.twitterTitle == "" && strings.EqualFold(attrs["name"], "twitter:title") && attrs["content"] != "" {
+				p.twitterTitle = attrs["content"]
+			}
+			continue
+		case "title":
+			if !selfClosing && !p.hasTitle && p.activeTag == "" {
+				p.activeTag = "title"
+				p.capture.Reset()
+			}
+		case "h1":
+			if !selfClosing && !p.hasH1 && p.activeTag == "" {
+				p.activeTag = "h1"
+				p.capture.Reset()
+			}
+		case "script", "style":
+			if !selfClosing {
+				closing := "</" + name
+				lower := strings.ToLower(content[i:])
+				idx := strings.Index(lower, closing)
+				if idx < 0 {
+					return
+				}
+				after := i + idx + len(closing)
+				if gt := strings.IndexByte(content[after:], '>'); gt >= 0 {
+					i = after + gt + 1
+				} else {
+					return
+				}
+			}
+			continue
+		}
+		if selfClosing && p.activeTag == name {
+			p.finishCapture()
+		}
+	}
+	if p.activeTag != "" {
+		p.finishCapture()
+	}
+}
+
+// ParseVideoTitle resolves the display title of one detail page. Candidates
+// are tried in priority order: ld+json name, og:title, twitter:title, <title>
+// (with a trailing site suffix removed) and <h1>. The first usable value wins;
+// an empty value or one equal to the catalogue number falls back to code.
+func ParseVideoTitle(content, code string) string {
+	parser := &titleHTMLParser{}
+	parser.feed(content)
+	candidates := jsonLDNames(content)
+	if parser.ogTitle != "" {
+		candidates = append(candidates, parser.ogTitle)
+	}
+	if parser.twitterTitle != "" {
+		candidates = append(candidates, parser.twitterTitle)
+	}
+	if parser.title != "" {
+		candidates = append(candidates, strings.TrimSpace(titleSuffixRE.ReplaceAllString(parser.title, "")))
+	}
+	if parser.h1 != "" {
+		candidates = append(candidates, parser.h1)
+	}
+	for _, candidate := range candidates {
+		if title := acceptableTitle(candidate, code); title != "" {
+			return title
+		}
+	}
+	return code
+}
+
 // ParseVideoCode mirrors javranking.parse_video_code.
 func ParseVideoCode(content string) (string, error) {
 	code, _, err := ParseVideoDetail(content)
@@ -751,12 +1003,14 @@ func uniqueSet(items []string) map[string]bool {
 	return out
 }
 
-// awardedEntry stores the resolved number and public cover of one video id.
-// Cover == nil marks a legacy cache entry that stored only the code string:
-// the next run fetches the cover once.
+// awardedEntry stores the resolved number, public cover and display title of
+// one video id. Cover == nil marks a legacy cache entry that stored only the
+// code string; Title == nil marks a legacy entry without a stored title. The
+// next run fetches the detail page once to fill every missing field.
 type awardedEntry struct {
 	Code  string
 	Cover *string
+	Title *string
 }
 
 type awardedCache struct {
@@ -779,7 +1033,11 @@ func (c *awardedCache) orderedMap() *pyjson.OrderedMap {
 		if entry.Cover != nil {
 			cover = *entry.Cover
 		}
-		out.Set(key, pyjson.NewOrderedMap().Set("code", entry.Code).Set("cover", cover))
+		title := ""
+		if entry.Title != nil {
+			title = *entry.Title
+		}
+		out.Set(key, pyjson.NewOrderedMap().Set("code", entry.Code).Set("title", title).Set("cover", cover))
 	}
 	return out
 }
@@ -812,7 +1070,17 @@ func loadAwardedCache(path string) *awardedCache {
 			code, _ := rawCode.(string)
 			if ValidCode(code) {
 				rawCover, _ := item.Get("cover")
-				cache.set(key, awardedEntry{Code: code, Cover: strPtr(CoverURL(rawCover))})
+				var title *string
+				if rawTitle, ok := item.Get("title"); ok {
+					if text, ok := rawTitle.(string); ok {
+						if cleaned := cleanTitle(text); cleaned != "" {
+							title = strPtr(cleaned)
+						}
+					}
+				}
+				// Unknown entry fields stay ignored; a missing or empty title
+				// keeps Title nil so the next run refetches the detail page.
+				cache.set(key, awardedEntry{Code: code, Cover: strPtr(CoverURL(rawCover)), Title: title})
 			}
 		}
 	}
@@ -840,7 +1108,7 @@ func FetchAwardedItems(fetchMD, fetchDetail func(string) (string, error), cacheP
 	missing := make([]string, 0, len(ids))
 	for _, key := range ids {
 		entry, ok := cache.entries[key]
-		if !ok || entry.Cover == nil {
+		if !ok || entry.Cover == nil || entry.Title == nil {
 			missing = append(missing, key)
 		}
 	}
@@ -873,12 +1141,12 @@ func FetchAwardedItems(fetchMD, fetchDetail func(string) (string, error), cacheP
 						results <- resolved{key: key, err: fetchErr}
 						continue
 					}
-					code, cover, err := ParseVideoDetail(page)
+					code, cover, title, err := ParseVideoDetailWithTitle(page)
 					if err != nil {
 						results <- resolved{key: key, err: err}
 						continue
 					}
-					results <- resolved{key: key, entry: awardedEntry{Code: code, Cover: strPtr(cover)}}
+					results <- resolved{key: key, entry: awardedEntry{Code: code, Cover: strPtr(cover), Title: strPtr(title)}}
 				}
 			}()
 		}
@@ -929,8 +1197,14 @@ func FetchAwardedItems(fetchMD, fetchDetail func(string) (string, error), cacheP
 		if entry.Cover != nil {
 			cover = *entry.Cover
 		}
+		title := code
+		if entry.Title != nil {
+			if cleaned := cleanTitle(*entry.Title); cleaned != "" {
+				title = cleaned
+			}
+		}
 		items = append(items, map[string]any{
-			"rank": index + 1, "code": code, "title": code, "source": "javranking_awarded",
+			"rank": index + 1, "code": code, "title": title, "source": "javranking_awarded",
 			"source_url": Site + "videos/" + key + "/", "cover": cover, "released_at": "",
 		})
 	}
