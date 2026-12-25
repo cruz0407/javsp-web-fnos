@@ -384,6 +384,12 @@ func SummaryForStorage(item Task) map[string]any {
 	if metadata != nil {
 		title = rawString(metadata, "title")
 	}
+	storedTitle := strings.TrimSpace(work.String("title"))
+	if strings.TrimSpace(title) == "" && work.String("task_type") == "copy" {
+		// Copy tasks carry the film title from the NFO/gap plan; a failed fetch
+		// has no metadata event, so the stored title must survive the summary.
+		title = storedTitle
+	}
 	fileName := work.String("file_name")
 	if fileName == "" {
 		fileName = filepath.Base(work.String("input_directory"))

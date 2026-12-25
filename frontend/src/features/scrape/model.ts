@@ -1,5 +1,19 @@
 import type { BatchRetryResult, TaskList } from '../../types';
 
+export type TaskDisplaySource = {
+  id?: string; task_type?: string; title?: string; name?: string; file_name?: string;
+  progress?: { metadata?: { title?: string } };
+};
+
+/** Copy tasks are named 补简介：<file> on disk; the card should show the film title first. */
+export function taskDisplayName(task: TaskDisplaySource) {
+  if (task.task_type === 'copy') {
+    const title = [task.title, task.progress?.metadata?.title].find(value => typeof value === 'string' && value.trim());
+    if (title) return title.trim();
+  }
+  return task.name || task.file_name || task.id || '';
+}
+
 export const retryLimit = 50;
 export const terminalStatuses = ['succeeded', 'failed', 'cancelled'] as const;
 export type RetryCandidate = {

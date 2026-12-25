@@ -399,7 +399,9 @@ def children(batch_id):
         rows = db.execute('''SELECT summary FROM tasks
             WHERE json_extract(summary,'$.batch_id')=? AND id<>?
             ORDER BY created_at,id''', (str(batch_id), str(batch_id))).fetchall()
-        return [json.loads(row['summary']) for row in rows]
+        child_items = [json.loads(row['summary']) for row in rows]
+        _fill_copy_task_titles(db, child_items)
+        return child_items
 
 
 def catalog():
@@ -590,9 +592,36 @@ def catalog_artwork_records(film_ids):
     return found
 
 
+def _fill_copy_task_titles(db, items):
+    """Recover a copy task's film title for summaries saved before #201."""
+    missing = [item for item in items
+               if isinstance(item, dict) and item.get('task_type') == 'copy'
+               and not str(item.get('title') or '').strip() and item.get('id')]
+    if not missing:
+        return
+    ids = list(dict.fromkeys(str(item['id']) for item in missing))
+    titles = {}
+    for start in range(0, len(ids), 500):
+        chunk = ids[start:start + 500]
+        rows = db.execute(
+            "SELECT t.id, coalesce("
+            "nullif(trim(coalesce(json_extract(t.payload,'$.title'),'')),''),"
+            "nullif(trim(coalesce((SELECT json_extract(f.summary,'$.title') FROM library_films f"
+            " WHERE f.id=json_extract(t.payload,'$.library_id')),'')),''),"
+            "nullif(trim(coalesce(json_extract(t.payload,'$.progress.metadata.title'),'')),''),'')"
+            " FROM tasks t WHERE t.id IN (" + ','.join('?' for _ in chunk) + ")", chunk).fetchall()
+        titles.update({row[0]: str(row[1] or '').strip() for row in rows})
+    for item in missing:
+        title = titles.get(str(item['id']), '')
+        if title:
+            item['title'] = title
+
+
 def summaries():
     with connection() as db:
-        return [json.loads(row[0]) for row in db.execute('SELECT summary FROM tasks ORDER BY created_at DESC,id')]
+        items = [json.loads(row[0]) for row in db.execute('SELECT summary FROM tasks ORDER BY created_at DESC,id')]
+        _fill_copy_task_titles(db, items)
+        return items
 
 
 def repair_artwork_paths():
@@ -965,4 +994,5 @@ def page(limit=50, offset=0, view='all', query='', field='all', status='', size_
             offset = min(offset, max(0, ((total - 1) // limit) * limit))
             order = " ORDER BY (status IN ('queued','running')) DESC, CASE WHEN status IN ('queued','running') THEN created_at END ASC, created_at DESC,id"
             items = [json.loads(row[0]) for row in db.execute('SELECT summary FROM tasks' + where + order + ' LIMIT ? OFFSET ?', [*params, limit, offset])]
+            _fill_copy_task_titles(db, items)
         return {'items': items, 'total': total, 'limit': limit, 'offset': offset, 'metrics': metrics}

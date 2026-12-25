@@ -568,6 +568,15 @@ def _artwork_availability(task: dict, output: dict) -> dict:
         incomplete and output.get("fanart_file") and not task.get("image_retry_running"))}
 
 
+def _linked_film_title(record) -> str:
+    if not isinstance(record, dict):
+        return ''
+    progress = record.get('progress') if isinstance(record.get('progress'), dict) else {}
+    metadata = progress.get('metadata') if isinstance(progress.get('metadata'), dict) else {}
+    override = record.get('metadata_override') if isinstance(record.get('metadata_override'), dict) else {}
+    return str(override.get('title') or metadata.get('title') or record.get('title') or '').strip()
+
+
 def _linked_copy_artwork(task: dict) -> None:
     """Expose the associated film's existing artwork on a plot-only copy task.
 
@@ -590,6 +599,16 @@ def _linked_copy_artwork(task: dict) -> None:
     if not linked:
         task.update(linked_film_status='missing', linked_film_reason='关联影片记录已不存在')
         return
+    linked_title = _linked_film_title(linked)
+    if not linked_title and not str(task.get('title') or '').strip():
+        from .task_store import catalog_detail
+
+        try:
+            linked_title = _linked_film_title(catalog_detail(film_id))
+        except (sqlite3.Error, ValueError, TypeError):
+            linked_title = ''
+    if linked_title and not str(task.get('title') or '').strip():
+        task['title'] = linked_title
     output = {}
     if isinstance(linked.get('image_output'), dict):
         output.update(linked['image_output'])
@@ -960,7 +979,11 @@ def _decorate_task(item: dict) -> dict:
     cleaned_logs = _clean_log_lines((_logs.get(item["id"]) or item.get("log_tail") or [])[-_MAX_LOG_LINES:])
     item["progress"] = _task_progress(item, cleaned_logs)
     image_progress = item["progress"]
-    item["title"] = item["progress"]["metadata"].get("title") or ""
+    stored_title = str(item.get("title") or "").strip()
+    metadata_title = item["progress"]["metadata"].get("title") or ""
+    # Plot-only copy tasks store the film title from the NFO/gap plan; failed
+    # copies have no metadata event, so keep that title instead of dropping it.
+    item["title"] = metadata_title or (stored_title if item.get("task_type") == "copy" else "")
     item["name"] = item["title"] if item.get("status") == "succeeded" and item["title"] else item["file_name"]
     item["log_entries"] = build_log_entries(cleaned_logs, item.get("status", ""), item.get("error") or "", bool(item.get("image_retry_running")), organizer=item.get("file_organizer"))[-_MAX_DISPLAY_LOG_LINES:]
     item["log_tail"] = log_text(item["log_entries"])

@@ -1,6 +1,29 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chunkIds, clearableTask, retryableTask, scrapeTaskPage, selectionFlags, singleRetryMessage, targetPreview, withoutSelection, workbenchSnapshot } from '../src/features/scrape/model.ts';
+import { chunkIds, clearableTask, retryableTask, scrapeTaskPage, selectionFlags, singleRetryMessage, targetPreview, taskDisplayName, withoutSelection, workbenchSnapshot } from '../src/features/scrape/model.ts';
+
+
+void test('copy task cards show the film title before the file name and keep other tasks unchanged', () => {
+  assert.equal(taskDisplayName({
+    id: 'copy-1', task_type: 'copy', name: '补简介：DEMO-001.mp4', title: '午夜信号', file_name: 'DEMO-001.mp4',
+  }), '午夜信号');
+  assert.equal(taskDisplayName({
+    id: 'copy-2', task_type: 'copy', name: '补简介：DEMO-002.mp4', title: '',
+    file_name: 'DEMO-002.mp4', progress: { metadata: { title: '海边来信' } },
+  }), '海边来信');
+  assert.equal(taskDisplayName({
+    id: 'copy-3', task_type: 'copy', name: '补简介：DEMO-003.mp4', file_name: 'DEMO-003.mp4',
+    progress: { metadata: {} },
+  }), '补简介：DEMO-003.mp4');
+  assert.equal(taskDisplayName({ id: 'copy-4', task_type: 'copy', file_name: 'DEMO-004.mp4' }), 'DEMO-004.mp4');
+  assert.equal(taskDisplayName({ id: 'copy-5', task_type: 'copy' }), 'copy-5');
+  assert.equal(taskDisplayName({
+    id: 'scrape-1', task_type: 'scrape', name: '原文件名.mp4', title: '旧标题', file_name: '原文件名.mp4',
+  }), '原文件名.mp4');
+  assert.equal(taskDisplayName({
+    id: 'scan-1', task_type: 'scan', name: '扫描：待整理', file_name: '待整理',
+  }), '扫描：待整理');
+});
 
 void test('deleting a last page while it is open keeps navigation on the server-clamped page', () => {
   assert.deepEqual(scrapeTaskPage({ offset: 12, limit: 12, total: 19 }), { previous: 0, next: undefined, first: 13, last: 19 });

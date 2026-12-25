@@ -12,7 +12,7 @@ import contextlib
 import html
 import re
 import threading
-from urllib.parse import quote
+from urllib.parse import quote, urljoin, urlsplit
 
 import requests
 import yaml
@@ -25,17 +25,13 @@ CONTENT_URL = "https://video.dmm.co.jp/av/content/?id={cid}"
 HEADERS = {"Content-Type": "application/json", "Accept": "application/json",
            "User-Agent": "JavSP-Web/1.0 (DMM copy preview)"}
 JAV321_SEARCH_URL = "https://www.jav321.com/search"
+JAV321_BASE_URL = "https://www.jav321.com"
 JAV321_HEADERS = {"User-Agent": "JavSP-Web/1.0 (jav321 plot fallback)",
                   "Accept-Language": "ja,en;q=0.8"}
-# jav321 keeps the description in a later col-md-12 row, after the video player.
-# The player script also sits in a col-md-12 row, so exclude ad/player scripts and
-# read nested text rather than direct text only.
-JAV321_PLOT = (
-    "((//div[contains(concat(' ', normalize-space(@class), ' '), ' panel-body ')])[1]"
-    "//div[contains(concat(' ', normalize-space(@class), ' '), ' col-md-12 ')]"
-    "[not(contains(string(.), 'adsbyjuicy'))][not(descendant::script)][not(descendant::video)]"
-    "[normalize-space(.)!=''])[last()]"
-)
+JAV321_DETAIL_ATTEMPTS = 3
+JAV321_CANDIDATE_LIMIT = 2
+_JAV321_AD_MARKERS = ("adsbyjuicy", "trafficjunky", "juicyads", "propeller", "adsterra")
+_JAV321_PLOT_CLASSES = ("description", "plot", "summary", "intro", "story", "synopsis")
 
 DETAIL_QUERY = (
     "query JavSPWebCopy($id: ID!) { ppvContent(id: $id) {"
@@ -362,19 +358,64 @@ def _dmm_copy(normalized: str, network: dict) -> dict:
     raise CopyError(MISSING_PLOT if matched_without_plot else NOT_FOUND)
 
 
-def _jav321_plot(code: str, network: dict) -> dict | None:
-    """Return jav321's description, classifying every failure separately.
+def _jav321_visible_text(node) -> str:
+    """Read nested text but never player scripts, ads or embedded media."""
+    if node is None or not isinstance(node.tag, str):
+        return ""
+    parts = node.xpath(
+        ".//text()[not(ancestor::script) and not(ancestor::style) and not(ancestor::noscript)"
+        " and not(ancestor::template) and not(ancestor::iframe) and not(ancestor::video)"
+        " and not(ancestor::ins) and not(ancestor::object) and not(ancestor::embed)"
+        " and not(ancestor::svg)]"
+    )
+    joined = " ".join(" ".join(str(part).split()) for part in parts if str(part).strip())
+    return _clean_text(joined)
 
-    Timeout, HTTP status, challenge/login, parse errors, not-found, a different
-    film and a matching film without a plot are distinct statuses.  They are
-    raised as ``CopyError`` so the chain records them, then continues with the
-    next source without hiding the earlier attempts.
-    """
+
+def _jav321_class_tokens(node) -> str:
+    if node is None or not isinstance(node.tag, str):
+        return ""
+    return " ".join(f"{node.get('class', '')} {node.get('id', '')}".split()).lower()
+
+
+def _jav321_is_challenge(document) -> bool:
+    """Detect a Cloudflare/captcha interstitial without reading page text."""
+    title = " ".join((document.xpath("string(//title)") or "").split()).lower()
+    if any(marker in title for marker in ("just a moment", "attention required", "cloudflare")):
+        return True
+    nodes = document.xpath(
+        "//*[@id='challenge-form' or @id='cf-challenge-running'"
+        " or @name='cf-turnstile-response' or contains(@class, 'cf-turnstile')"
+        " or contains(@class, 'g-recaptcha') or contains(@class, 'h-captcha')]"
+    )
+    if nodes:
+        return True
+    return bool(document.xpath(
+        "//script[contains(@src, 'challenges.cloudflare.com')"
+        " or contains(@src, '/cdn-cgi/challenge-platform') or contains(., '__cf_chl')]"
+    ))
+
+
+def _jav321_document(response):
     try:
-        response = requests.post(
-            JAV321_SEARCH_URL, data={"sn": code}, headers=JAV321_HEADERS,
-            proxies=_proxies(network), timeout=_timeout(network), allow_redirects=True,
-        )
+        from lxml import html as lxml_html
+
+        document = lxml_html.fromstring(response.content)
+    except Exception as exc:
+        raise CopyError(JAV321_PARSE, status="parse_error") from exc
+    if _jav321_is_challenge(document):
+        raise CopyError(JAV321_BLOCKED, status="blocked", reason="站点要求验证或拒绝访问")
+    return document
+
+
+def _jav321_request(method: str, url: str, network: dict, data: dict | None = None):
+    try:
+        options = {"headers": JAV321_HEADERS, "proxies": _proxies(network),
+                   "timeout": _timeout(network), "allow_redirects": True}
+        if data is not None:
+            options["data"] = data
+        requester = requests.post if method == "POST" else requests.get
+        response = requester(url, **options)
     except requests.Timeout as exc:
         raise CopyError(JAV321_TIMEOUT, status="timeout") from exc
     except requests.RequestException as exc:
@@ -388,34 +429,284 @@ def _jav321_plot(code: str, network: dict) -> dict | None:
         raise CopyError(JAV321_UNAVAILABLE, status="unavailable")
     if status != 200:
         raise CopyError(JAV321_PARSE, status="http_error", reason=f"HTTP {status}")
-    try:
-        from lxml import html as lxml_html
+    return response
 
-        document = lxml_html.fromstring(response.content)
-    except Exception as exc:
-        raise CopyError(JAV321_PARSE, status="parse_error") from exc
-    try:
-        number = document.xpath(
-            "string((//b[normalize-space(.)='品番']/following-sibling::text())[1])"
-        ).strip().lstrip(':：').strip()
-        if not number:
-            raise CopyError(JAV321_PARSE, status="parse_error", reason="未找到详情品番，可能是错误页")
-        if not _same_film(number, code):
-            raise CopyError(JAV321_WRONG_CODE, status="wrong_code")
-        nodes = document.xpath(JAV321_PLOT)
-        plot = _clean_text(' '.join(' '.join(nodes[0].itertext()).split())) if nodes else ''
-        if not plot:
-            raise CopyError(JAV321_NO_PLOT, status="empty_plot")
-    except CopyError:
-        raise
-    except Exception as exc:
-        raise CopyError(JAV321_PARSE, status="parse_error") from exc
+
+def _jav321_label_value(document, label: str) -> str:
+    nodes = document.xpath(
+        "//b[normalize-space(.)=$label or translate(normalize-space(.), '：:', '')=$label]",
+        label=label,
+    )
+    for node in nodes:
+        tail = " ".join((node.tail or "").split()).lstrip(":：").strip()
+        if tail:
+            return tail.split()[0].strip(":：")
+        sibling = node.getnext()
+        while sibling is not None:
+            if isinstance(sibling.tag, str):
+                if sibling.tag.lower() == "br":
+                    break
+                value = " ".join((sibling.text_content() or "").split())
+            else:
+                value = " ".join((sibling.tail or "").split())
+            value = value.lstrip(":：").strip()
+            if value:
+                return value.split()[0].strip(":：")
+            sibling = sibling.getnext()
+    return ""
+
+
+def _jav321_detail_number(document) -> str:
+    for label in ("品番", "品番号", "番号"):
+        value = _jav321_label_value(document, label)
+        if value:
+            return value
+    return ""
+
+
+def _jav321_plot_candidate(node) -> str:
+    if node is None or not isinstance(node.tag, str):
+        return ""
+    marker = _jav321_class_tokens(node)
+    if any(word in marker for word in (
+            "video", "player", "overlay", "thumbnail", "related", "advert",
+            "adsby", "sidebar", "comment-list")):
+        return ""
+    if node.xpath(".//script | .//video | .//iframe | .//object | .//embed | .//ins | .//noscript"):
+        return ""
+    if node.xpath(".//*[contains(concat(' ', normalize-space(@class), ' '), ' thumbnail ')"
+                  " or contains(concat(' ', normalize-space(@class), ' '), ' col-xs-6 ')]"):
+        return ""
+    if node.xpath(".//img") or node.xpath(".//b[normalize-space(.)='品番']"):
+        return ""
+    if len(node.xpath(".//a")) > 2:
+        return ""
+    text = _jav321_visible_text(node)
+    if not text:
+        return ""
+    if any(marker in text.lower() for marker in _JAV321_AD_MARKERS):
+        return ""
+    return text
+
+
+def _jav321_plot_text(document) -> str:
+    """Read the description block from the detail panel, not the video/related grids."""
+    panels = document.xpath(
+        "//div[contains(concat(' ', normalize-space(@class), ' '), ' panel-body ')]"
+        "[.//b[normalize-space(.)='品番']]"
+    )
+    if not panels:
+        panels = document.xpath(
+            "//div[contains(concat(' ', normalize-space(@class), ' '), ' panel-body ')]"
+        )[:1]
+    for panel in panels[:1]:
+        rows = panel.xpath("./div[contains(concat(' ', normalize-space(@class), ' '), ' row ')]")
+        after_video = []
+        seen_video = False
+        for row in rows:
+            if row.xpath(".//video | .//*[contains(@class, 'video-js')]"):
+                seen_video = True
+                continue
+            if not seen_video:
+                continue
+            for node in row.xpath(".//div[contains(concat(' ', normalize-space(@class), ' '), ' col-md-12 ')]"):
+                text = _jav321_plot_candidate(node)
+                if text:
+                    after_video.append(text)
+        if after_video:
+            return after_video[-1]
+        fallback = []
+        for node in panel.xpath(".//div[contains(concat(' ', normalize-space(@class), ' '), ' col-md-12 ')]"):
+            text = _jav321_plot_candidate(node)
+            if text:
+                fallback.append(text)
+        if fallback:
+            return fallback[-1]
+        explicit = []
+        for node in panel.xpath(".//*[@class]"):
+            marker = _jav321_class_tokens(node)
+            if not any(word in marker for word in _JAV321_PLOT_CLASSES):
+                continue
+            text = _jav321_plot_candidate(node)
+            if text:
+                explicit.append(text)
+        if explicit:
+            return max(explicit, key=len)
+    return ""
+
+
+def _jav321_cid_from_url(url: str) -> str:
+    match = re.fullmatch(r"/video/([^/]+)", urlsplit(str(url or "")).path.rstrip("/"))
+    return match.group(1) if match else ""
+
+
+def _jav321_video_url(cid: str) -> str:
+    return f"{JAV321_BASE_URL}/video/{quote(cid, safe='')}"
+
+
+def _jav321_result_links(document) -> list[tuple[str, str, str]]:
+    links: list[tuple[str, str, str]] = []
+    seen: set[str] = set()
+    nodes = document.xpath(
+        "//div[contains(concat(' ', normalize-space(@class), ' '), ' thumbnail ')]//a[contains(@href, '/video/')]"
+        " | //div[contains(concat(' ', normalize-space(@class), ' '), ' panel-body ')]//a[contains(@href, '/video/')]"
+    )
+    for node in nodes:
+        url = urljoin(JAV321_BASE_URL, str(node.get("href") or "").strip())
+        cid = _jav321_cid_from_url(url)
+        if not cid or cid in seen:
+            continue
+        seen.add(cid)
+        text = " ".join((node.text_content() or "").split())
+        links.append((url, cid, text))
+    for href in document.xpath("//link[@rel='canonical']/@href | //meta[@property='og:url']/@content"):
+        url = urljoin(JAV321_BASE_URL, str(href).strip())
+        cid = _jav321_cid_from_url(url)
+        if cid and cid not in seen:
+            seen.add(cid)
+            links.append((url, cid, ""))
+    return links
+
+
+def _jav321_code_key(value: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]", "", str(value or "")).upper()
+
+
+def _jav321_text_matches(text: str, code: str) -> bool:
+    key = _jav321_code_key(code)
+    if key and key in _jav321_code_key(text):
+        return True
+    for token in re.findall(r"[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)+", text or ""):
+        if _same_film(token, code):
+            return True
+    return False
+
+
+def _jav321_no_results(document) -> bool:
+    if document.xpath(
+        "//div[contains(concat(' ', normalize-space(@class), ' '), ' alert ')]"
+        " | //div[contains(concat(' ', normalize-space(@class), ' '), ' alert-danger ')]"
+    ):
+        return True
+    return bool(document.xpath("//form//input[@name='sn']") and not _jav321_result_links(document))
+
+
+def _jav321_candidate_cids(code: str) -> list[str]:
+    cids: list[str] = []
+    guessed = _guessed_cid(code)
+    if guessed:
+        cids.append(guessed)
+    matched = re.fullmatch(r"([a-z0-9]+)[-_]([0-9]{1,8})", str(code or "").strip(), re.IGNORECASE)
+    if matched:
+        prefix, number = matched.groups()
+        cids.extend((prefix.lower() + number.zfill(5), prefix.lower() + number))
+    return list(dict.fromkeys(cids))
+
+
+def _jav321_success(code: str, response, plot: str) -> dict:
     return {
         "code": code,
         "source": "jav321",
-        "source_url": str(response.url or ""),
+        "source_url": str(getattr(response, "url", "") or ""),
         "original": {"plot": plot},
     }
+
+
+def _jav321_check_detail(document, response, code: str, *, raise_on_mismatch: bool = True):
+    number = _jav321_detail_number(document)
+    if not number:
+        return None
+    if not _same_film(number, code):
+        if raise_on_mismatch:
+            raise CopyError(JAV321_WRONG_CODE, status="wrong_code")
+        return False
+    plot = _jav321_plot_text(document)
+    if not plot:
+        raise CopyError(JAV321_NO_PLOT, status="empty_plot")
+    return _jav321_success(code, response, plot)
+
+
+def _jav321_plot(code: str, network: dict) -> dict | None:
+    """Return jav321's description, classifying every failure separately.
+
+    Search may redirect straight to ``/video/<cid>`` or return a result list.
+    Result rows and generated detail URLs are verified against the requested
+    code before their description is used.  Timeout, HTTP status, challenge,
+    parse errors, not-found, a different film and a matching film without a
+    plot are distinct statuses.  They are raised as ``CopyError`` so the chain
+    records them, then continues with the next source without hiding earlier
+    attempts.
+    """
+    response = _jav321_request("POST", JAV321_SEARCH_URL, network, data={"sn": code})
+    document = _jav321_document(response)
+    detail = _jav321_check_detail(document, response, code)
+    if isinstance(detail, dict):
+        return detail
+    links = _jav321_result_links(document)
+    if links:
+        search_outcome = "list"
+    elif _jav321_no_results(document):
+        search_outcome = "not_found"
+    else:
+        search_outcome = "ambiguous"
+    candidate_error: CopyError | None = None
+    wrong_code = False
+    tried: set[str] = set()
+    matched = [
+        (url, cid) for url, cid, text in links
+        if _cid_matches(code, cid) or _jav321_text_matches(text, code)
+    ]
+    for url, _cid in matched[:JAV321_DETAIL_ATTEMPTS]:
+        if url in tried:
+            continue
+        tried.add(url)
+        try:
+            detail_response = _jav321_request("GET", url, network)
+            detail_document = _jav321_document(detail_response)
+        except CopyError as exc:
+            candidate_error = candidate_error or exc
+            continue
+        try:
+            result = _jav321_check_detail(detail_document, detail_response, code)
+        except CopyError as exc:
+            if str(getattr(exc, "status", "")) == "wrong_code":
+                wrong_code = True
+                continue
+            raise
+        if isinstance(result, dict):
+            return result
+    for cid in _jav321_candidate_cids(code)[:JAV321_CANDIDATE_LIMIT]:
+        url = _jav321_video_url(cid)
+        if url in tried:
+            continue
+        tried.add(url)
+        try:
+            detail_response = _jav321_request("GET", url, network)
+            detail_document = _jav321_document(detail_response)
+        except CopyError as exc:
+            if getattr(exc, "status", "") != "not_found":
+                candidate_error = candidate_error or exc
+            continue
+        result = _jav321_check_detail(
+            detail_document, detail_response, code, raise_on_mismatch=False)
+        if isinstance(result, dict):
+            return result
+    if search_outcome == "list" and matched:
+        if candidate_error is not None:
+            raise candidate_error
+        if wrong_code:
+            raise CopyError(JAV321_WRONG_CODE, status="wrong_code")
+    if search_outcome in {"list", "not_found"}:
+        if search_outcome == "list" and not matched and candidate_error is not None:
+            raise candidate_error
+        if search_outcome == "not_found":
+            raise CopyError(JAV321_NOT_FOUND, status="not_found")
+        if wrong_code:
+            raise CopyError(JAV321_WRONG_CODE, status="wrong_code")
+        raise CopyError(JAV321_NOT_FOUND, status="not_found")
+    if candidate_error is not None:
+        raise candidate_error
+    raise CopyError(JAV321_PARSE, status="parse_error", reason="页面中没有可识别的影片详情或搜索结果")
 
 
 def _dmm_status(message: str) -> str:
