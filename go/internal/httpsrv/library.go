@@ -1209,14 +1209,18 @@ type LibraryService struct {
 	availability    map[string]*availabilityResult
 	availabilityTTL time.Duration
 	availabilityNow func() time.Time
-	generation      int
-	responseMu      sync.Mutex
-	responseCache   *lruCache[*cacheResponse]
-	statsMu         sync.Mutex
-	stats           map[string]int
-	collectionLock  sync.Mutex
-	responseLock    sync.Mutex
-	stat            *statDirCache
+	// availabilityEpoch isolates explicit manual refreshes from in-flight TTL
+	// checks: ClearAvailabilityCache bumps it, so a check that started before
+	// the refresh can never satisfy a request after it.
+	availabilityEpoch uint64
+	generation        int
+	responseMu        sync.Mutex
+	responseCache     *lruCache[*cacheResponse]
+	statsMu           sync.Mutex
+	stats             map[string]int
+	collectionLock    sync.Mutex
+	responseLock      sync.Mutex
+	stat              *statDirCache
 }
 
 type lruBuildWait struct{ done chan struct{} }
@@ -1245,14 +1249,17 @@ type collectionEntry struct {
 	groups     map[string][]*OrderedMap
 	everything *OrderedMap
 	under      map[string][]bool
-	ids        []string
-	added      []tsValue
-	updated    []tsValue
-	first      []tsValue
-	publish    []string
-	search     []string
-	searchSet  bool
-	dirCounts  map[string]int
+	// catalogDeleted records that this build removed unavailable catalog rows
+	// through localCatalog, so the caller refreshes the metrics snapshot.
+	catalogDeleted bool
+	ids            []string
+	added          []tsValue
+	updated        []tsValue
+	first          []tsValue
+	publish        []string
+	search         []string
+	searchSet      bool
+	dirCounts      map[string]int
 }
 
 type tsValue struct {
@@ -1430,6 +1437,7 @@ func (l *LibraryService) ClearLibraryCaches() {
 	}
 	l.checkInflight = map[string]*lruCheck{}
 	l.availability = map[string]*availabilityResult{}
+	l.availabilityEpoch++
 	l.generation++
 	l.mu.Unlock()
 	l.collectionLock.Unlock()
@@ -1438,6 +1446,22 @@ func (l *LibraryService) ClearLibraryCaches() {
 	l.responseCache.Clear()
 	l.responseMu.Unlock()
 	l.responseLock.Unlock()
+}
+
+// ClearAvailabilityCache drops only the shared availability verdict cache
+// (261 M-4). It is the explicit manual-refresh hook used by
+// overview/overview-groups ?refresh=1 and is available to admin/API callers
+// without discarding the collection/response caches: the next request runs a
+// fresh availability pass and, if rows were deleted, rebuilds a new collection
+// entry/generation.
+func (l *LibraryService) ClearAvailabilityCache() {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	l.availability = map[string]*availabilityResult{}
+	l.availabilityEpoch++
+	l.mu.Unlock()
 }
 
 func (l *LibraryService) mediaRootsNow() []string {
@@ -1461,7 +1485,7 @@ func (l *LibraryService) mediaRootsNow() []string {
 	return roots
 }
 
-func (l *LibraryService) localCatalog(revision string) []*OrderedMap {
+func (l *LibraryService) localCatalog(revision string) ([]*OrderedMap, bool) {
 	items, _ := l.sources.Catalog()
 	roots := l.mediaRootsNow()
 	// Python uses _video_paths (the raw list) for _available_local_items.
@@ -1517,7 +1541,7 @@ func (l *LibraryService) localCatalog(revision string) []*OrderedMap {
 	if len(deletedIDs) > 0 {
 		l.sources.DeleteCatalogEntries(deletedIDs)
 	}
-	return out
+	return out, len(deletedIDs) > 0
 }
 
 func (l *LibraryService) librariesKey(libraries []Library) string {
@@ -1607,10 +1631,7 @@ func (l *LibraryService) WarmOverview(libraries []Library) {
 
 func (l *LibraryService) collectionEntry(libraries []Library) (*collectionEntry, *OrderedMap) {
 	mappings := l.sources.ListPathMappings()
-	metrics := l.sources.CatalogMetrics()
-	if metrics == nil {
-		metrics = NewOrderedMap()
-	}
+	metrics := l.catalogMetrics()
 	signature := l.signature(libraries, mappings)
 	l.mu.Lock()
 	entry, hit := l.collection.Get(signature)
@@ -1620,6 +1641,7 @@ func (l *LibraryService) collectionEntry(libraries []Library) (*collectionEntry,
 		l.bumpStat("miss", 1)
 	}
 	l.mu.Unlock()
+	rebuilt := false
 	if entry != nil {
 		if missing := l.missingShared(entry, signature); len(missing) == 0 {
 			return entry, metrics
@@ -1629,8 +1651,26 @@ func (l *LibraryService) collectionEntry(libraries []Library) (*collectionEntry,
 			l.collection.Delete(signature)
 		}
 		l.mu.Unlock()
+		rebuilt = true
 	}
-	return l.buildShared(libraries, mappings, signature), metrics
+	built := l.buildShared(libraries, mappings, signature)
+	if built != nil && (rebuilt || built.catalogDeleted) {
+		// Availability detection removed catalog rows during this request. The
+		// metrics snapshot taken before the build is stale; re-read it (the
+		// store clears its 0.5s metrics cache on catalog deletes) so this same
+		// response carries consistent metrics/total and its ETag stays stable
+		// for the next request.
+		metrics = l.catalogMetrics()
+	}
+	return built, metrics
+}
+
+func (l *LibraryService) catalogMetrics() *OrderedMap {
+	metrics := l.sources.CatalogMetrics()
+	if metrics == nil {
+		return NewOrderedMap()
+	}
+	return metrics
 }
 
 func (l *LibraryService) buildShared(libraries []Library, mappings []PathMapping, signature string) *collectionEntry {
@@ -1679,7 +1719,7 @@ func (l *LibraryService) buildShared(libraries []Library, mappings []PathMapping
 }
 
 func (l *LibraryService) buildCollection(libraries []Library, mappings []PathMapping, signature string) *collectionEntry {
-	local := l.localCatalog(signature)
+	local, catalogDeleted := l.localCatalog(signature)
 	remote, errorsList := l.sources.MediaCatalog()
 	// The catalog ownership contract: sources that return freshly parsed rows
 	// (the SQLite adapter, which re-reads every summary) can hand them over
@@ -1705,13 +1745,14 @@ func (l *LibraryService) buildCollection(libraries []Library, mappings []PathMap
 		item.SetDefault("updated_at", "")
 	}
 	entry := &collectionEntry{
-		items:  items,
-		errors: errorsList,
-		paths:  preparePaths(paths),
-		orders: map[string][]int{},
-		keys:   map[string][][]string{},
-		groups: map[string][]*OrderedMap{},
-		under:  map[string][]bool{},
+		items:          items,
+		errors:         errorsList,
+		paths:          preparePaths(paths),
+		orders:         map[string][]int{},
+		keys:           map[string][][]string{},
+		groups:         map[string][]*OrderedMap{},
+		under:          map[string][]bool{},
+		catalogDeleted: catalogDeleted,
 	}
 	entry.ids = make([]string, len(items))
 	entry.added = make([]tsValue, len(items))
@@ -1883,7 +1924,10 @@ func (l *LibraryService) missingShared(entry *collectionEntry, revision string) 
 	// Media roots are part of the key: a root that disappears must not reuse a
 	// cached deletion list (empty-root protection).
 	roots := l.mediaRootsNow()
-	key := strconv.Itoa(entry.generation) + "|" + strings.Join(roots, "\x00")
+	l.mu.Lock()
+	epoch := l.availabilityEpoch
+	l.mu.Unlock()
+	key := strconv.Itoa(entry.generation) + "|" + strconv.FormatUint(epoch, 10) + "|" + strings.Join(roots, "\x00")
 	now := l.availabilityTime()
 	if l.availabilityTTL > 0 {
 		l.mu.Lock()

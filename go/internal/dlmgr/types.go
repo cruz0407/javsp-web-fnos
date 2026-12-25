@@ -24,6 +24,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"javsp-go/internal/tasks"
 )
@@ -580,13 +582,45 @@ func magnetDisplayName(magnet string) string {
 		rest = rest[:end]
 	}
 	if decoded, err := url.QueryUnescape(rest); err == nil && strings.TrimSpace(decoded) != "" {
-		name := strings.TrimSpace(decoded)
-		if len(name) > 200 {
-			name = name[:200]
-		}
-		return name
+		return truncateNameRunes(strings.TrimSpace(decoded))
 	}
 	return ""
+}
+
+const maxNameRunes = 200
+
+// truncateNameRunes bounds a display name without splitting a UTF-8 rune.
+func truncateNameRunes(value string) string {
+	if utf8.RuneCountInString(value) <= maxNameRunes {
+		return value
+	}
+	return string([]rune(value)[:maxNameRunes])
+}
+
+// validateWrapFolderName validates the same-name folder sent to the download
+// service (261 L-6). Path separators, dot-dot segments, control characters,
+// empty names and overlong names are rejected; Chinese/Unicode characters and
+// internal spaces are preserved. The returned value is trimmed.
+func validateWrapFolderName(raw string) (string, error) {
+	for _, r := range raw {
+		switch {
+		case r == '/' || r == '\\':
+			return "", errors.New("同名文件夹名称不能包含路径分隔符")
+		case unicode.IsControl(r):
+			return "", errors.New("同名文件夹名称不能包含控制字符")
+		}
+	}
+	name := strings.TrimSpace(raw)
+	if name == "" {
+		return "", errors.New("同名文件夹名称不能为空")
+	}
+	if name == "." || name == ".." || strings.Contains(name, "..") {
+		return "", errors.New("同名文件夹名称不能包含 . 或 .. 路径段")
+	}
+	if utf8.RuneCountInString(name) > maxNameRunes {
+		return "", errors.New("同名文件夹名称过长（最多 200 个字符）")
+	}
+	return name, nil
 }
 
 func idempotencyKey(btih string, selection Selection, targetDir string, wrapFolder string) string {

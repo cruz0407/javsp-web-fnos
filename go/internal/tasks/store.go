@@ -82,6 +82,17 @@ func (s *TaskStore) StoreRevision() uint64 {
 	return s.revision.Load()
 }
 
+// BumpStoreRevision advances the process-local write revision for direct-SQL
+// catalog writers (artwork updateCatalogCopySQL, 261 L-4) that bypass the
+// normal TaskStore write paths. It also clears the coalesced metrics cache just
+// like an in-store write.
+func (s *TaskStore) BumpStoreRevision() {
+	if s == nil {
+		return
+	}
+	s.bumpGeneration()
+}
+
 type metricsCacheEntry struct {
 	until time.Time
 	value map[string]any

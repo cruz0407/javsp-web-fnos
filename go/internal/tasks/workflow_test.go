@@ -519,6 +519,146 @@ func TestWorkflowPreviewFramesComingFromPreviewFields(t *testing.T) {
 	}
 }
 
+func TestWorkflowArtworkRepairCopyGapRepairFailureDoesNotBlameCopy(t *testing.T) {
+	for _, copyStatus := range []string{"", "disabled"} {
+		copyProgress := map[string]any{}
+		if copyStatus != "" {
+			copyProgress["status"] = copyStatus
+		}
+		item := map[string]any{
+			"id": "repair-fail", "task_type": "artwork_repair", "status": TaskFailed,
+			"error": "补图失败：封面写入失败", "copy_gap": true, "preview_gap": true,
+			"progress":       map[string]any{"copy": copyProgress},
+			"preview_status": "missing", "preview_stage": "missing",
+		}
+		wf := workflowPlain(t, item)
+		nodes := workflowNodesByID(t, wf)
+		artwork := nodes["artwork"]
+		if artwork["state"] != WorkflowFailed || artwork["error"] != "补图失败：封面写入失败" {
+			t.Fatalf("copy_status=%q artwork = %v", copyStatus, artwork)
+		}
+		copyNode := nodes["copy"]
+		if copyNode["state"] != WorkflowSkipped && copyNode["state"] != WorkflowPending {
+			t.Fatalf("copy_status=%q unexecuted copy state = %v", copyStatus, copyNode)
+		}
+		if copyNode["error"] != nil {
+			t.Fatalf("copy_status=%q unexecuted copy copied repair error: %v", copyStatus, copyNode)
+		}
+		if detail, _ := copyNode["detail"].(string); !strings.Contains(detail, "未执行") {
+			t.Fatalf("copy_status=%q copy detail = %q", copyStatus, detail)
+		}
+		preview := nodes["preview"]
+		if preview["state"] != WorkflowSkipped || preview["error"] != nil {
+			t.Fatalf("copy_status=%q unexecuted preview = %v", copyStatus, preview)
+		}
+		if detail, _ := preview["detail"].(string); strings.Contains(detail, "任务失败") {
+			t.Fatalf("copy_status=%q preview detail still blames the task: %q", copyStatus, detail)
+		}
+		if wf["current"] != WorkflowNodeArtwork {
+			t.Fatalf("copy_status=%q current = %v, want artwork", copyStatus, wf["current"])
+		}
+	}
+}
+
+func TestWorkflowArtworkRepairCopyGapRepairRunningWaitsForCopy(t *testing.T) {
+	item := map[string]any{
+		"id": "repair-running", "task_type": "artwork_repair", "status": TaskRunning,
+		"copy_gap": true, "preview_gap": true,
+		"progress":       map[string]any{"copy": map[string]any{"status": "disabled"}},
+		"preview_status": "running", "preview_stage": "extract",
+	}
+	nodes := workflowNodesByID(t, workflowPlain(t, item))
+	if nodes["artwork"]["state"] != WorkflowRunning {
+		t.Fatalf("artwork = %v", nodes["artwork"])
+	}
+	if nodes["copy"]["state"] != WorkflowPending {
+		t.Fatalf("copy before repair finished = %v, want pending", nodes["copy"])
+	}
+	if detail, _ := nodes["copy"]["detail"].(string); !strings.Contains(detail, "等待") {
+		t.Fatalf("copy detail = %q", detail)
+	}
+	if nodes["preview"]["state"] != WorkflowRunning {
+		t.Fatalf("preview = %v", nodes["preview"])
+	}
+}
+
+func TestWorkflowArtworkRepairCopyGapCopyFailureKeepsOwnErrorAndPreviewState(t *testing.T) {
+	item := map[string]any{
+		"id": "repair-copy-fail", "task_type": "artwork_repair", "status": TaskFailed,
+		"error": "补抓简介失败：上游不可用", "copy_gap": true, "preview_gap": true,
+		"progress": map[string]any{"copy": map[string]any{
+			"status": "failed", "error": "补抓简介失败：所有来源均无结果",
+		}},
+		"preview_status": "failed", "preview_stage": "failed",
+		"preview_error": "无法读取视频信息：文件不可解码",
+	}
+	nodes := workflowNodesByID(t, workflowPlain(t, item))
+	if nodes["artwork"]["state"] != WorkflowDone {
+		t.Fatalf("artwork after copy stage started = %v, want done", nodes["artwork"])
+	}
+	copyNode := nodes["copy"]
+	if copyNode["state"] != WorkflowFailed || copyNode["error"] != "补抓简介失败：所有来源均无结果" {
+		t.Fatalf("copy = %v", copyNode)
+	}
+	preview := nodes["preview"]
+	if preview["state"] != WorkflowFailed || preview["error"] != "无法读取视频信息：文件不可解码" {
+		t.Fatalf("preview = %v, want its own failure", preview)
+	}
+}
+
+func TestWorkflowArtworkRepairCopyGapSuccessAndCancel(t *testing.T) {
+	success := map[string]any{
+		"id": "repair-ok", "task_type": "artwork_repair", "status": TaskSucceeded,
+		"copy_gap": true, "preview_gap": true,
+		"progress": map[string]any{"copy": map[string]any{
+			"status": "success", "source": "dmm",
+		}},
+		"preview_status": "done", "preview_stage": "done",
+		"frames_done": 40, "frames_total": 40, "preview_columns": 4,
+	}
+	successNodes := workflowNodesByID(t, workflowPlain(t, success))
+	if successNodes["artwork"]["state"] != WorkflowDone || successNodes["copy"]["state"] != WorkflowDone ||
+		successNodes["preview"]["state"] != WorkflowDone || successNodes["complete"]["state"] != WorkflowDone {
+		t.Fatalf("success nodes = %v", successNodes)
+	}
+
+	cancelled := map[string]any{
+		"id": "repair-cancel", "task_type": "artwork_repair", "status": TaskCancelled,
+		"copy_gap": true, "preview_gap": true,
+		"progress":       map[string]any{"copy": map[string]any{"status": "disabled"}},
+		"preview_status": "missing", "preview_stage": "missing",
+	}
+	cancelNodes := workflowNodesByID(t, workflowPlain(t, cancelled))
+	if cancelNodes["artwork"]["state"] != WorkflowCancelled {
+		t.Fatalf("cancelled artwork = %v", cancelNodes["artwork"])
+	}
+	cancelCopy := cancelNodes["copy"]
+	if cancelCopy["state"] != WorkflowSkipped || cancelCopy["error"] != nil {
+		t.Fatalf("cancelled unexecuted copy = %v", cancelCopy)
+	}
+	if detail, _ := cancelCopy["detail"].(string); !strings.Contains(detail, "未执行") {
+		t.Fatalf("cancelled copy detail = %q", detail)
+	}
+	cancelPreview := cancelNodes["preview"]
+	if cancelPreview["state"] != WorkflowSkipped || cancelPreview["error"] != nil {
+		t.Fatalf("cancelled preview = %v", cancelPreview)
+	}
+
+	cancelDuringCopy := map[string]any{
+		"id": "repair-cancel-copy", "task_type": "artwork_repair", "status": TaskCancelled,
+		"copy_gap": true, "preview_gap": true,
+		"progress":       map[string]any{"copy": map[string]any{"status": "running"}},
+		"preview_status": "pending", "preview_stage": "queued",
+	}
+	copyCancelNodes := workflowNodesByID(t, workflowPlain(t, cancelDuringCopy))
+	if copyCancelNodes["copy"]["state"] != WorkflowCancelled {
+		t.Fatalf("copy cancelled while running = %v", copyCancelNodes["copy"])
+	}
+	if copyCancelNodes["preview"]["state"] != WorkflowSkipped {
+		t.Fatalf("preview cancelled while pending = %v", copyCancelNodes["preview"])
+	}
+}
+
 func TestWorkflowForDoesNotMutateInput(t *testing.T) {
 	item := scrapeItem(TaskRunning)
 	item["preview_status"] = "running"
