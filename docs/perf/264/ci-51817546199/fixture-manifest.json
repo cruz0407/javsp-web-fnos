@@ -1,0 +1,64 @@
+{
+  "generator": "scripts/gen_perf_fixture.py",
+  "generator_sha256": "436e3150e1c68db460e1fd83f27a6ed929601ffe9d569a744a2b7a069638d7d3",
+  "benchmark_library_sha256": "c48e8c2e76c9355d8541c22396a435ae1d97adf7df82361f7c288213516094e7",
+  "generated_at": "2026-12-25T16:54:30Z",
+  "sizes": {
+    "1000": {
+      "films": 1000,
+      "records": 1020,
+      "media_files": 4002,
+      "media_bytes": 4784899,
+      "media_tree_sha256": "dc117410d41d5ed1178069a99433e8146ce4584501f65fae7a4c65c343802c12",
+      "data_files": 8,
+      "data_bytes": 4794673,
+      "data_tree_sha256": "3f76380694f9d69a570ebc8dbf2c26a9032ef1b9eaab938df15dd8c2ce2be051",
+      "tasks_db_bytes": 4763648,
+      "tasks_db_sha256": "81fa6ba60ef9f826b7f340bf4959c0d70b557cc5474cf7fb25bd1315b9ea765a",
+      "media_dir": "media-1000",
+      "data_dir": "size-1000/data",
+      "grouped": {
+        "per_dir": 100,
+        "media_dir": "media-grouped-1000",
+        "data_dir": "size-grouped-1000/data",
+        "media_files": 2021,
+        "media_bytes": 181395,
+        "media_tree_sha256": "7794c865f1a9aad3a5b2593be356c4c9126d8e7b49381ea50a6b0b228fe056e7",
+        "data_files": 8,
+        "data_bytes": 4819257,
+        "data_tree_sha256": "741a20d1ccdcf6a20a2628f3b83f6878006d8709735f653912d86015e7ae9c7a",
+        "tasks_db_bytes": 4788224,
+        "tasks_db_sha256": "2f6b47b43abbab3dee142e45e29dc0c3af0461ee8e5137434c612db0067a3d5f"
+      },
+      "generation_seconds": 1.72
+    },
+    "10000": {
+      "films": 10000,
+      "records": 10200,
+      "media_files": 40002,
+      "media_bytes": 47858901,
+      "media_tree_sha256": "295500c6adced7929bd53a2fda38d7cd4606996efbc514109e5aaf946966f623",
+      "data_files": 8,
+      "data_bytes": 47122738,
+      "data_tree_sha256": "b99f3c5243557bae99d34dd9cb254e2536d042aedc9f997639d73ffa8927a5dd",
+      "tasks_db_bytes": 47091712,
+      "tasks_db_sha256": "dee2fa052ff378f67c65a8081da1dffcae3898bd68d2d9b501c0f412a9d73053",
+      "media_dir": "media-10000",
+      "data_dir": "size-10000/data",
+      "grouped": {
+        "per_dir": 100,
+        "media_dir": "media-grouped-10000",
+        "data_dir": "size-grouped-10000/data",
+        "media_files": 20201,
+        "media_bytes": 1823896,
+        "media_tree_sha256": "767dfe96fa22efe1ebb898a988ab1cb384492eaca43cfda5d79cd479cd06ed32",
+        "data_files": 8,
+        "data_bytes": 47368506,
+        "data_tree_sha256": "fc4b4137cb1be608388b0ff19795d267b078b7cd20a9e2aacf6ef1f80e60de27",
+        "tasks_db_bytes": 47337472,
+        "tasks_db_sha256": "7d08816279d519ee0914f517ee4e1299113b0c220afeb6a481c3f2bd7c04154f"
+      },
+      "generation_seconds": 14.76
+    }
+  }
+}

@@ -1,0 +1,4952 @@
+{
+  "schema": 1,
+  "item": "264",
+  "generated_at": "2026-12-25T16:58:30Z",
+  "environment": {
+    "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+    "machine": "x86_64",
+    "cpu_count": 4,
+    "python": "3.12.16"
+  },
+  "films": 4,
+  "rounds": 3,
+  "stills": 12,
+  "size": [
+    1280,
+    720
+  ],
+  "diverge": 2,
+  "slots": 6,
+  "status_polls": 20,
+  "baselines": [
+    {
+      "label": "current-go",
+      "kind": "go",
+      "sha": "8ceda28d966d29ddc92a9e510e8a2d85c5521945",
+      "repo": "/home/runner/work/javsp-web-fnos/javsp-web-fnos",
+      "binary": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/perf-bin/javsp-go-current",
+      "env": {}
+    },
+    {
+      "label": "d5-go",
+      "kind": "go",
+      "sha": "d5dcb6d460de6315ff40007421932828854a8aac",
+      "repo": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/baselines/d5",
+      "binary": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/perf-bin/javsp-go-d5",
+      "env": {}
+    },
+    {
+      "label": "3911-go",
+      "kind": "go",
+      "sha": "3911c8dc483a27d1342624ab1fb07f7cd0da03fc",
+      "repo": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/baselines/3911",
+      "binary": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/perf-bin/javsp-go-3911",
+      "env": {}
+    },
+    {
+      "label": "py-final",
+      "kind": "python",
+      "sha": "f68dc76c9af53253aa907a08f66b0e68d73dbb57",
+      "repo": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/baselines/py",
+      "python": "/opt/hostedtoolcache/Python/3.12.16/x64/bin/python",
+      "env": {}
+    }
+  ],
+  "cases": [
+    {
+      "label": "current-go",
+      "kind": "go",
+      "sha": "8ceda28d966d29ddc92a9e510e8a2d85c5521945",
+      "env": {},
+      "start_ms": 53.4,
+      "image_state": {
+        "pause_http": 404,
+        "status": {
+          "detail": "以图搜片未启用，请在系统设置中启用"
+        }
+      },
+      "idle_memory": {
+        "rss_bytes": 59985920,
+        "peak_wset_bytes": null,
+        "hwm_bytes": 59985920,
+        "private_bytes": null
+      },
+      "idle_heap": {
+        "heap_alloc": 15313112,
+        "heap_inuse": 17424384,
+        "heap_idle": 15507456,
+        "heap_released": 1236992,
+        "heap_sys": 32931840,
+        "heap_objects": 131578,
+        "stack_inuse": 622592,
+        "next_gc": 30040872,
+        "total_alloc": 36628232,
+        "sys": 39146760,
+        "num_gc": 4,
+        "num_forced_gc": 0,
+        "pause_total_ns": 934332,
+        "gc_cpu_fraction": 0.04012020815116034,
+        "goroutines": 10,
+        "gogc": 100,
+        "memory_limit": 9223372036854775807,
+        "uptime_seconds": 0.313845687
+      },
+      "rounds": [
+        {
+          "film": "CD-000",
+          "round": 0,
+          "list_version": "2026-11-29T05:39:59.000000+08:00",
+          "version_field": "artwork_version",
+          "cold": {
+            "wall_ms": 248.0,
+            "p50_total_ms": 88.5,
+            "p95_total_ms": 247.7,
+            "max_total_ms": 247.7,
+            "p50_ttfb_ms": 85.4,
+            "p95_ttfb_ms": 247.7,
+            "p50_queue_ms": 0.0,
+            "requests": 12,
+            "bytes": 223055,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.3,
+                "ttfb_p95": 1.3,
+                "total_p50": 1.3,
+                "total_p95": 1.3,
+                "bytes": 88
+              },
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 1.2,
+                "ttfb_p95": 1.2,
+                "total_p50": 1.2,
+                "total_p95": 1.2,
+                "bytes": 197
+              },
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 3.7,
+                "ttfb_p95": 3.7,
+                "total_p50": 3.8,
+                "total_p95": 3.8,
+                "bytes": 90593
+              },
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 80.4,
+                "ttfb_p95": 80.4,
+                "total_p50": 83.0,
+                "total_p95": 83.0,
+                "bytes": 25772
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 109.3,
+                "ttfb_p95": 175.7,
+                "total_p50": 109.4,
+                "total_p95": 175.8,
+                "bytes": 61746
+              },
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 136.1,
+                "ttfb_p95": 136.1,
+                "total_p50": 136.4,
+                "total_p95": 136.4,
+                "bytes": 40879
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 247.7,
+                "ttfb_p95": 247.7,
+                "total_p50": 247.7,
+                "total_p95": 247.7,
+                "bytes": 3780
+              }
+            },
+            "server_cpu_ms": 950.0,
+            "readstats": {
+              "enabled": true,
+              "ops": 35,
+              "bytes": 2454495,
+              "by_category": {
+                "original_fanart": {
+                  "ops": 1,
+                  "bytes": 108182
+                },
+                "original_poster": {
+                  "ops": 1,
+                  "bytes": 66779
+                },
+                "original_preview": {
+                  "ops": 1,
+                  "bytes": 90593
+                },
+                "original_still": {
+                  "ops": 24,
+                  "bytes": 2060544
+                },
+                "thumbnail_cache": {
+                  "ops": 8,
+                  "bytes": 128397
+                }
+              }
+            }
+          },
+          "detail_version": "2026-11-29T05:39:59.000000+08:00",
+          "version_agree": true,
+          "hot": {
+            "wall_ms": 7.0,
+            "p50_total_ms": 2.1,
+            "p95_total_ms": 4.7,
+            "max_total_ms": 4.7,
+            "p50_ttfb_ms": 2.0,
+            "p95_ttfb_ms": 4.3,
+            "p50_queue_ms": 0.1,
+            "requests": 12,
+            "bytes": 223055,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 2.8,
+                "ttfb_p95": 2.8,
+                "total_p50": 2.8,
+                "total_p95": 2.8,
+                "bytes": 40879
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 3.9,
+                "ttfb_p95": 3.9,
+                "total_p50": 3.9,
+                "total_p95": 3.9,
+                "bytes": 3780
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.3,
+                "ttfb_p95": 2.3,
+                "total_p50": 1.3,
+                "total_p95": 2.3,
+                "bytes": 61746
+              },
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 1.1,
+                "ttfb_p95": 1.1,
+                "total_p50": 1.1,
+                "total_p95": 1.1,
+                "bytes": 197
+              },
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 3.9,
+                "ttfb_p95": 3.9,
+                "total_p50": 4.6,
+                "total_p95": 4.6,
+                "bytes": 25772
+              },
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 2.6,
+                "ttfb_p95": 2.6,
+                "total_p50": 2.6,
+                "total_p95": 2.6,
+                "bytes": 88
+              },
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 4.3,
+                "ttfb_p95": 4.3,
+                "total_p50": 4.7,
+                "total_p95": 4.7,
+                "bytes": 90593
+              }
+            },
+            "server_cpu_ms": 10.0,
+            "readstats": {
+              "enabled": true,
+              "ops": 17,
+              "bytes": 219502,
+              "by_category": {
+                "original_preview": {
+                  "ops": 1,
+                  "bytes": 90593
+                },
+                "thumbnail_cache": {
+                  "ops": 8,
+                  "bytes": 128397
+                },
+                "thumbnail_meta": {
+                  "ops": 8,
+                  "bytes": 512
+                }
+              }
+            }
+          },
+          "revalidate": {
+            "wall_ms": 3.9,
+            "p50_total_ms": 1.9,
+            "p95_total_ms": 2.4,
+            "max_total_ms": 2.4,
+            "p50_ttfb_ms": 1.8,
+            "p95_ttfb_ms": 2.4,
+            "p50_queue_ms": 0.2,
+            "requests": 9,
+            "bytes": 0,
+            "statuses": [
+              304
+            ],
+            "errors": 0,
+            "routes": {
+              "cover": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 0.8,
+                "ttfb_p95": 0.8,
+                "total_p50": 0.8,
+                "total_p95": 0.8,
+                "bytes": 0
+              },
+              "backdrop": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 1.8,
+                "ttfb_p95": 1.8,
+                "total_p50": 1.9,
+                "total_p95": 1.9,
+                "bytes": 0
+              },
+              "fanart": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 1.6,
+                "ttfb_p95": 2.3,
+                "total_p50": 1.7,
+                "total_p95": 2.3,
+                "bytes": 0
+              },
+              "preview": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 2.4,
+                "ttfb_p95": 2.4,
+                "total_p50": 2.4,
+                "total_p95": 2.4,
+                "bytes": 0
+              }
+            },
+            "readstats": {
+              "enabled": true,
+              "ops": 0,
+              "bytes": 0,
+              "by_category": {}
+            }
+          },
+          "preview_status_poll": {
+            "requests": 20,
+            "samples": 20,
+            "errors": 0,
+            "statuses": {
+              "200": 20
+            },
+            "p50_ms": 0.27,
+            "p95_ms": 0.32,
+            "mean_ms": 0.27,
+            "max_ms": 0.4,
+            "rps": 3595.0,
+            "response_bytes": 88,
+            "readstats": {
+              "enabled": true,
+              "ops": 0,
+              "bytes": 0,
+              "by_category": {}
+            }
+          }
+        },
+        {
+          "film": "CD-001",
+          "round": 1,
+          "list_version": "2026-11-29T05:39:59.000000+08:00",
+          "version_field": "artwork_version",
+          "cold": {
+            "wall_ms": 243.3,
+            "p50_total_ms": 113.8,
+            "p95_total_ms": 243.1,
+            "max_total_ms": 243.1,
+            "p50_ttfb_ms": 113.7,
+            "p95_ttfb_ms": 243.0,
+            "p50_queue_ms": 0.0,
+            "requests": 12,
+            "bytes": 214120,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.5,
+                "ttfb_p95": 1.5,
+                "total_p50": 1.7,
+                "total_p95": 1.7,
+                "bytes": 68545
+              },
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 5.1,
+                "ttfb_p95": 5.1,
+                "total_p50": 5.1,
+                "total_p95": 5.1,
+                "bytes": 88
+              },
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 13.9,
+                "ttfb_p95": 13.9,
+                "total_p50": 13.9,
+                "total_p95": 13.9,
+                "bytes": 197
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 113.7,
+                "ttfb_p95": 220.1,
+                "total_p50": 113.8,
+                "total_p95": 220.2,
+                "bytes": 73987
+              },
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 114.3,
+                "ttfb_p95": 114.3,
+                "total_p50": 116.1,
+                "total_p95": 116.1,
+                "bytes": 30776
+              },
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 172.5,
+                "ttfb_p95": 172.5,
+                "total_p50": 172.5,
+                "total_p95": 172.5,
+                "bytes": 36747
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 243.0,
+                "ttfb_p95": 243.0,
+                "total_p50": 243.1,
+                "total_p95": 243.1,
+                "bytes": 3780
+              }
+            },
+            "server_cpu_ms": 950.0,
+            "readstats": {
+              "enabled": true,
+              "ops": 33,
+              "bytes": 2537361,
+              "by_category": {
+                "original_fanart": {
+                  "ops": 1,
+                  "bytes": 96241
+                },
+                "original_poster": {
+                  "ops": 1,
+                  "bytes": 77728
+                },
+                "original_preview": {
+                  "ops": 1,
+                  "bytes": 68545
+                },
+                "original_still": {
+                  "ops": 22,
+                  "bytes": 2153337
+                },
+                "thumbnail_cache": {
+                  "ops": 8,
+                  "bytes": 141510
+                }
+              }
+            }
+          },
+          "detail_version": "2026-11-29T05:39:59.000000+08:00",
+          "version_agree": true,
+          "hot": {
+            "wall_ms": 6.0,
+            "p50_total_ms": 1.7,
+            "p95_total_ms": 3.9,
+            "max_total_ms": 3.9,
+            "p50_ttfb_ms": 1.5,
+            "p95_ttfb_ms": 3.9,
+            "p50_queue_ms": 0.1,
+            "requests": 12,
+            "bytes": 214120,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.6,
+                "ttfb_p95": 1.6,
+                "total_p50": 1.6,
+                "total_p95": 1.6,
+                "bytes": 30776
+              },
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.0,
+                "ttfb_p95": 1.0,
+                "total_p50": 1.1,
+                "total_p95": 1.1,
+                "bytes": 88
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.3,
+                "ttfb_p95": 1.8,
+                "total_p50": 1.4,
+                "total_p95": 2.0,
+                "bytes": 73987
+              },
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 1.8,
+                "ttfb_p95": 1.8,
+                "total_p50": 1.9,
+                "total_p95": 1.9,
+                "bytes": 197
+              },
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 2.7,
+                "ttfb_p95": 2.7,
+                "total_p50": 3.0,
+                "total_p95": 3.0,
+                "bytes": 36747
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 3.9,
+                "ttfb_p95": 3.9,
+                "total_p50": 3.9,
+                "total_p95": 3.9,
+                "bytes": 3780
+              },
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 2.0,
+                "ttfb_p95": 2.0,
+                "total_p50": 3.5,
+                "total_p95": 3.5,
+                "bytes": 68545
+              }
+            },
+            "server_cpu_ms": 0.0,
+            "readstats": {
+              "enabled": true,
+              "ops": 17,
+              "bytes": 210567,
+              "by_category": {
+                "original_preview": {
+                  "ops": 1,
+                  "bytes": 68545
+                },
+                "thumbnail_cache": {
+                  "ops": 8,
+                  "bytes": 141510
+                },
+                "thumbnail_meta": {
+                  "ops": 8,
+                  "bytes": 512
+                }
+              }
+            }
+          },
+          "revalidate": {
+            "wall_ms": 4.0,
+            "p50_total_ms": 1.5,
+            "p95_total_ms": 2.5,
+            "max_total_ms": 2.5,
+            "p50_ttfb_ms": 1.5,
+            "p95_ttfb_ms": 2.5,
+            "p50_queue_ms": 0.2,
+            "requests": 9,
+            "bytes": 0,
+            "statuses": [
+              304
+            ],
+            "errors": 0,
+            "routes": {
+              "backdrop": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 1.3,
+                "ttfb_p95": 1.3,
+                "total_p50": 1.3,
+                "total_p95": 1.3,
+                "bytes": 0
+              },
+              "cover": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 1.6,
+                "ttfb_p95": 1.6,
+                "total_p50": 1.6,
+                "total_p95": 1.6,
+                "bytes": 0
+              },
+              "fanart": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 1.2,
+                "ttfb_p95": 2.5,
+                "total_p50": 1.3,
+                "total_p95": 2.5,
+                "bytes": 0
+              },
+              "preview": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 1.5,
+                "ttfb_p95": 1.5,
+                "total_p50": 1.5,
+                "total_p95": 1.5,
+                "bytes": 0
+              }
+            },
+            "readstats": {
+              "enabled": true,
+              "ops": 0,
+              "bytes": 0,
+              "by_category": {}
+            }
+          },
+          "preview_status_poll": {
+            "requests": 20,
+            "samples": 20,
+            "errors": 0,
+            "statuses": {
+              "200": 20
+            },
+            "p50_ms": 0.28,
+            "p95_ms": 0.31,
+            "mean_ms": 0.29,
+            "max_ms": 0.45,
+            "rps": 3373.3,
+            "response_bytes": 88,
+            "readstats": {
+              "enabled": true,
+              "ops": 0,
+              "bytes": 0,
+              "by_category": {}
+            }
+          }
+        },
+        {
+          "film": "CD-002",
+          "round": 2,
+          "list_version": "2026-11-29T05:39:59.000000+08:00",
+          "version_field": "artwork_version",
+          "cold": {
+            "wall_ms": 246.6,
+            "p50_total_ms": 113.3,
+            "p95_total_ms": 246.4,
+            "max_total_ms": 246.4,
+            "p50_ttfb_ms": 113.2,
+            "p95_ttfb_ms": 246.3,
+            "p50_queue_ms": 0.0,
+            "requests": 12,
+            "bytes": 282951,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 4.7,
+                "ttfb_p95": 4.7,
+                "total_p50": 4.7,
+                "total_p95": 4.7,
+                "bytes": 88
+              },
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 5.7,
+                "ttfb_p95": 5.7,
+                "total_p50": 5.9,
+                "total_p95": 5.9,
+                "bytes": 125384
+              },
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 4.6,
+                "ttfb_p95": 4.6,
+                "total_p50": 4.6,
+                "total_p95": 4.6,
+                "bytes": 197
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 130.6,
+                "ttfb_p95": 186.5,
+                "total_p50": 130.7,
+                "total_p95": 189.2,
+                "bytes": 79252
+              },
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 96.0,
+                "ttfb_p95": 96.0,
+                "total_p50": 96.1,
+                "total_p95": 96.1,
+                "bytes": 34943
+              },
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 113.2,
+                "ttfb_p95": 113.2,
+                "total_p50": 113.3,
+                "total_p95": 113.3,
+                "bytes": 39307
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 246.3,
+                "ttfb_p95": 246.3,
+                "total_p50": 246.4,
+                "total_p95": 246.4,
+                "bytes": 3780
+              }
+            },
+            "server_cpu_ms": 950.0,
+            "readstats": {
+              "enabled": true,
+              "ops": 35,
+              "bytes": 2598100,
+              "by_category": {
+                "original_fanart": {
+                  "ops": 1,
+                  "bytes": 104385
+                },
+                "original_poster": {
+                  "ops": 1,
+                  "bytes": 86941
+                },
+                "original_preview": {
+                  "ops": 1,
+                  "bytes": 125384
+                },
+                "original_still": {
+                  "ops": 24,
+                  "bytes": 2127888
+                },
+                "thumbnail_cache": {
+                  "ops": 8,
+                  "bytes": 153502
+                }
+              }
+            }
+          },
+          "detail_version": "2026-11-29T05:39:59.000000+08:00",
+          "version_agree": true,
+          "hot": {
+            "wall_ms": 6.2,
+            "p50_total_ms": 1.7,
+            "p95_total_ms": 4.4,
+            "max_total_ms": 4.4,
+            "p50_ttfb_ms": 1.6,
+            "p95_ttfb_ms": 4.4,
+            "p50_queue_ms": 0.1,
+            "requests": 12,
+            "bytes": 282951,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.5,
+                "ttfb_p95": 1.5,
+                "total_p50": 1.7,
+                "total_p95": 1.7,
+                "bytes": 125384
+              },
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.4,
+                "ttfb_p95": 1.4,
+                "total_p50": 1.6,
+                "total_p95": 1.6,
+                "bytes": 39307
+              },
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 1.6,
+                "ttfb_p95": 1.6,
+                "total_p50": 1.6,
+                "total_p95": 1.6,
+                "bytes": 197
+              },
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 2.2,
+                "ttfb_p95": 2.2,
+                "total_p50": 2.2,
+                "total_p95": 2.2,
+                "bytes": 88
+              },
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 3.1,
+                "ttfb_p95": 3.1,
+                "total_p50": 3.3,
+                "total_p95": 3.3,
+                "bytes": 34943
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.6,
+                "ttfb_p95": 2.7,
+                "total_p50": 1.7,
+                "total_p95": 2.8,
+                "bytes": 79252
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 4.4,
+                "ttfb_p95": 4.4,
+                "total_p50": 4.4,
+                "total_p95": 4.4,
+                "bytes": 3780
+              }
+            },
+            "server_cpu_ms": 20.0,
+            "readstats": {
+              "enabled": true,
+              "ops": 17,
+              "bytes": 279398,
+              "by_category": {
+                "original_preview": {
+                  "ops": 1,
+                  "bytes": 125384
+                },
+                "thumbnail_cache": {
+                  "ops": 8,
+                  "bytes": 153502
+                },
+                "thumbnail_meta": {
+                  "ops": 8,
+                  "bytes": 512
+                }
+              }
+            }
+          },
+          "revalidate": {
+            "wall_ms": 4.4,
+            "p50_total_ms": 1.1,
+            "p95_total_ms": 3.3,
+            "max_total_ms": 3.3,
+            "p50_ttfb_ms": 1.1,
+            "p95_ttfb_ms": 3.3,
+            "p50_queue_ms": 0.3,
+            "requests": 9,
+            "bytes": 0,
+            "statuses": [
+              304
+            ],
+            "errors": 0,
+            "routes": {
+              "backdrop": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 1.8,
+                "ttfb_p95": 1.8,
+                "total_p50": 1.8,
+                "total_p95": 1.8,
+                "bytes": 0
+              },
+              "fanart": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 1.0,
+                "ttfb_p95": 2.8,
+                "total_p50": 1.0,
+                "total_p95": 2.8,
+                "bytes": 0
+              },
+              "preview": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 2.7,
+                "ttfb_p95": 2.7,
+                "total_p50": 2.7,
+                "total_p95": 2.7,
+                "bytes": 0
+              },
+              "cover": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 3.3,
+                "ttfb_p95": 3.3,
+                "total_p50": 3.3,
+                "total_p95": 3.3,
+                "bytes": 0
+              }
+            },
+            "readstats": {
+              "enabled": true,
+              "ops": 0,
+              "bytes": 0,
+              "by_category": {}
+            }
+          },
+          "preview_status_poll": {
+            "requests": 20,
+            "samples": 20,
+            "errors": 0,
+            "statuses": {
+              "200": 20
+            },
+            "p50_ms": 0.29,
+            "p95_ms": 0.3,
+            "mean_ms": 0.29,
+            "max_ms": 0.41,
+            "rps": 3388.7,
+            "response_bytes": 88,
+            "readstats": {
+              "enabled": true,
+              "ops": 0,
+              "bytes": 0,
+              "by_category": {}
+            }
+          }
+        }
+      ],
+      "list": {
+        "status": 200,
+        "ms": 4.1,
+        "bytes": 7950
+      },
+      "final_memory": {
+        "rss_bytes": 89149440,
+        "peak_wset_bytes": null,
+        "hwm_bytes": 126820352,
+        "private_bytes": null
+      },
+      "peak_memory_seen": {
+        "rss_bytes": 121475072,
+        "peak_wset_bytes": null,
+        "hwm_bytes": 126820352,
+        "private_bytes": null
+      },
+      "final_heap": {
+        "heap_alloc": 29765040,
+        "heap_inuse": 32235520,
+        "heap_idle": 67641344,
+        "heap_released": 42795008,
+        "heap_sys": 99876864,
+        "heap_objects": 174061,
+        "stack_inuse": 786432,
+        "next_gc": 55257136,
+        "total_alloc": 438026128,
+        "sys": 106848536,
+        "num_gc": 17,
+        "num_forced_gc": 0,
+        "pause_total_ns": 2601551,
+        "gc_cpu_fraction": 0.02051059414298858,
+        "goroutines": 11,
+        "gogc": 100,
+        "memory_limit": 9223372036854775807,
+        "uptime_seconds": 1.120656446
+      },
+      "heap_after_gc": {
+        "heap_alloc": 11120344,
+        "heap_inuse": 13877248,
+        "heap_idle": 86032384,
+        "heap_released": 46465024,
+        "heap_sys": 99909632,
+        "heap_objects": 132386,
+        "stack_inuse": 753664,
+        "next_gc": 22882536,
+        "total_alloc": 438036352,
+        "sys": 106848536,
+        "num_gc": 18,
+        "num_forced_gc": 1,
+        "pause_total_ns": 2653137,
+        "gc_cpu_fraction": 0.020207673843509258,
+        "goroutines": 11,
+        "gogc": 100,
+        "memory_limit": 9223372036854775807,
+        "uptime_seconds": 1.124483883
+      },
+      "summary": {
+        "cold": {
+          "n": 3,
+          "requests_per_open": 12,
+          "wall_ms": [
+            248.0,
+            243.3,
+            246.6
+          ],
+          "wall_p50_ms": 246.6,
+          "wall_p95_ms": 248.0,
+          "route_total_p50_ms": 113.3,
+          "route_p95_median_ms": 246.4,
+          "bytes_per_open": [
+            223055,
+            214120,
+            282951
+          ],
+          "bytes_p50": 223055,
+          "statuses": [
+            200,
+            404
+          ],
+          "errors": 3,
+          "read_ops": 103,
+          "read_bytes": 7589956
+        },
+        "hot": {
+          "n": 3,
+          "requests_per_open": 12,
+          "wall_ms": [
+            7.0,
+            6.0,
+            6.2
+          ],
+          "wall_p50_ms": 6.2,
+          "wall_p95_ms": 7.0,
+          "route_total_p50_ms": 1.7,
+          "route_p95_median_ms": 4.4,
+          "bytes_per_open": [
+            223055,
+            214120,
+            282951
+          ],
+          "bytes_p50": 223055,
+          "statuses": [
+            200,
+            404
+          ],
+          "errors": 3,
+          "read_ops": 51,
+          "read_bytes": 709467
+        },
+        "revalidate": {
+          "n": 3,
+          "requests_per_open": 9,
+          "wall_ms": [
+            3.9,
+            4.0,
+            4.4
+          ],
+          "wall_p50_ms": 4.0,
+          "wall_p95_ms": 4.4,
+          "route_total_p50_ms": 1.5,
+          "route_p95_median_ms": 2.5,
+          "bytes_per_open": [
+            0,
+            0,
+            0
+          ],
+          "bytes_p50": 0,
+          "statuses": [
+            304
+          ],
+          "errors": 0,
+          "read_ops": 0,
+          "read_bytes": 0
+        },
+        "second_open": {
+          "n": 0
+        },
+        "preview_status_poll": {
+          "requests": 20,
+          "p50_ms_median": 0.28,
+          "p95_ms_median": 0.31,
+          "bytes": 88,
+          "errors": 0,
+          "statuses": [
+            "200"
+          ],
+          "read_ops": 0
+        },
+        "version_agree": "3/3"
+      }
+    },
+    {
+      "label": "d5-go",
+      "kind": "go",
+      "sha": "d5dcb6d460de6315ff40007421932828854a8aac",
+      "env": {},
+      "start_ms": 51.7,
+      "image_state": {
+        "pause_http": 404,
+        "status": {
+          "detail": "以图搜片未启用，请在系统设置中启用"
+        }
+      },
+      "idle_memory": {
+        "rss_bytes": 56406016,
+        "peak_wset_bytes": null,
+        "hwm_bytes": 56406016,
+        "private_bytes": null
+      },
+      "idle_heap": {
+        "heap_alloc": 16887032,
+        "heap_inuse": 19038208,
+        "heap_idle": 9699328,
+        "heap_released": 409600,
+        "heap_sys": 28737536,
+        "heap_objects": 131792,
+        "stack_inuse": 622592,
+        "next_gc": 25835008,
+        "total_alloc": 36563576,
+        "sys": 35214600,
+        "num_gc": 4,
+        "num_forced_gc": 0,
+        "pause_total_ns": 268017,
+        "gc_cpu_fraction": 0.01828432847254722,
+        "goroutines": 10,
+        "gogc": 100,
+        "memory_limit": 9223372036854775807,
+        "uptime_seconds": 0.304252935
+      },
+      "rounds": [
+        {
+          "film": "CD-000",
+          "round": 0,
+          "list_version": "2026-12-12T18:16:31.000000+08:00",
+          "version_field": "updated_at",
+          "cold": {
+            "wall_ms": 252.6,
+            "p50_total_ms": 113.5,
+            "p95_total_ms": 252.3,
+            "max_total_ms": 252.3,
+            "p50_ttfb_ms": 111.1,
+            "p95_ttfb_ms": 252.3,
+            "p50_queue_ms": 0.0,
+            "requests": 12,
+            "bytes": 222132,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 2.2,
+                "ttfb_p95": 2.2,
+                "total_p50": 2.3,
+                "total_p95": 2.3,
+                "bytes": 90593
+              },
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.7,
+                "ttfb_p95": 1.7,
+                "total_p50": 1.7,
+                "total_p95": 1.7,
+                "bytes": 88
+              },
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 1.9,
+                "ttfb_p95": 1.9,
+                "total_p50": 2.0,
+                "total_p95": 2.0,
+                "bytes": 197
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 164.5,
+                "ttfb_p95": 240.7,
+                "total_p50": 164.6,
+                "total_p95": 240.7,
+                "bytes": 61746
+              },
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 76.1,
+                "ttfb_p95": 76.1,
+                "total_p50": 78.5,
+                "total_p95": 78.5,
+                "bytes": 25772
+              },
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 119.7,
+                "ttfb_p95": 119.7,
+                "total_p50": 120.2,
+                "total_p95": 120.2,
+                "bytes": 40879
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 252.3,
+                "ttfb_p95": 252.3,
+                "total_p50": 252.3,
+                "total_p95": 252.3,
+                "bytes": 2857
+              }
+            },
+            "server_cpu_ms": 960.0,
+            "readstats": {
+              "enabled": true,
+              "ops": 34,
+              "bytes": 2421727,
+              "by_category": {
+                "original_fanart": {
+                  "ops": 1,
+                  "bytes": 108182
+                },
+                "original_poster": {
+                  "ops": 1,
+                  "bytes": 66779
+                },
+                "original_preview": {
+                  "ops": 1,
+                  "bytes": 90593
+                },
+                "original_still": {
+                  "ops": 23,
+                  "bytes": 2027776
+                },
+                "thumbnail_cache": {
+                  "ops": 8,
+                  "bytes": 128397
+                }
+              }
+            }
+          },
+          "detail_version": "2026-11-29T05:39:59.000000+08:00",
+          "version_agree": false,
+          "hot": {
+            "wall_ms": 6.1,
+            "p50_total_ms": 1.5,
+            "p95_total_ms": 4.6,
+            "max_total_ms": 4.6,
+            "p50_ttfb_ms": 1.5,
+            "p95_ttfb_ms": 4.6,
+            "p50_queue_ms": 0.0,
+            "requests": 12,
+            "bytes": 222132,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.1,
+                "ttfb_p95": 1.1,
+                "total_p50": 1.2,
+                "total_p95": 1.2,
+                "bytes": 40879
+              },
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.3,
+                "ttfb_p95": 1.3,
+                "total_p50": 1.5,
+                "total_p95": 1.5,
+                "bytes": 25772
+              },
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.0,
+                "ttfb_p95": 1.0,
+                "total_p50": 1.0,
+                "total_p95": 1.0,
+                "bytes": 88
+              },
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 2.3,
+                "ttfb_p95": 2.3,
+                "total_p50": 2.4,
+                "total_p95": 2.4,
+                "bytes": 90593
+              },
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 2.1,
+                "ttfb_p95": 2.1,
+                "total_p50": 2.1,
+                "total_p95": 2.1,
+                "bytes": 197
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.5,
+                "ttfb_p95": 3.0,
+                "total_p50": 1.5,
+                "total_p95": 3.0,
+                "bytes": 61746
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 4.6,
+                "ttfb_p95": 4.6,
+                "total_p50": 4.6,
+                "total_p95": 4.6,
+                "bytes": 2857
+              }
+            },
+            "server_cpu_ms": 0.0,
+            "readstats": {
+              "enabled": true,
+              "ops": 17,
+              "bytes": 219502,
+              "by_category": {
+                "original_preview": {
+                  "ops": 1,
+                  "bytes": 90593
+                },
+                "thumbnail_cache": {
+                  "ops": 8,
+                  "bytes": 128397
+                },
+                "thumbnail_meta": {
+                  "ops": 8,
+                  "bytes": 512
+                }
+              }
+            }
+          },
+          "revalidate": {
+            "wall_ms": 4.9,
+            "p50_total_ms": 1.9,
+            "p95_total_ms": 3.2,
+            "max_total_ms": 3.2,
+            "p50_ttfb_ms": 1.8,
+            "p95_ttfb_ms": 3.2,
+            "p50_queue_ms": 0.2,
+            "requests": 9,
+            "bytes": 0,
+            "statuses": [
+              304
+            ],
+            "errors": 0,
+            "routes": {
+              "fanart": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 1.7,
+                "ttfb_p95": 2.3,
+                "total_p50": 1.7,
+                "total_p95": 2.3,
+                "bytes": 0
+              },
+              "cover": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 2.1,
+                "ttfb_p95": 2.1,
+                "total_p50": 2.1,
+                "total_p95": 2.1,
+                "bytes": 0
+              },
+              "preview": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 1.7,
+                "ttfb_p95": 1.7,
+                "total_p50": 1.7,
+                "total_p95": 1.7,
+                "bytes": 0
+              },
+              "backdrop": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 3.2,
+                "ttfb_p95": 3.2,
+                "total_p50": 3.2,
+                "total_p95": 3.2,
+                "bytes": 0
+              }
+            },
+            "readstats": {
+              "enabled": true,
+              "ops": 0,
+              "bytes": 0,
+              "by_category": {}
+            }
+          },
+          "second_open": {
+            "wall_ms": 110.0,
+            "p50_total_ms": 43.3,
+            "p95_total_ms": 105.6,
+            "max_total_ms": 105.6,
+            "p50_ttfb_ms": 43.3,
+            "p95_ttfb_ms": 105.5,
+            "p50_queue_ms": 0.0,
+            "requests": 12,
+            "bytes": 222132,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 3.5,
+                "ttfb_p95": 3.5,
+                "total_p50": 3.5,
+                "total_p95": 3.5,
+                "bytes": 2857
+              },
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 4.6,
+                "ttfb_p95": 4.6,
+                "total_p50": 5.4,
+                "total_p95": 5.4,
+                "bytes": 90593
+              },
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 4.2,
+                "ttfb_p95": 4.2,
+                "total_p50": 4.2,
+                "total_p95": 4.2,
+                "bytes": 88
+              },
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 4.2,
+                "ttfb_p95": 4.2,
+                "total_p50": 4.2,
+                "total_p95": 4.2,
+                "bytes": 197
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 56.9,
+                "ttfb_p95": 75.4,
+                "total_p50": 57.0,
+                "total_p95": 77.2,
+                "bytes": 61746
+              },
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 77.2,
+                "ttfb_p95": 77.2,
+                "total_p50": 77.2,
+                "total_p95": 77.2,
+                "bytes": 25772
+              },
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 105.5,
+                "ttfb_p95": 105.5,
+                "total_p50": 105.6,
+                "total_p95": 105.6,
+                "bytes": 40879
+              }
+            },
+            "readstats": {
+              "enabled": true,
+              "ops": 17,
+              "bytes": 943257,
+              "by_category": {
+                "original_fanart": {
+                  "ops": 1,
+                  "bytes": 108182
+                },
+                "original_poster": {
+                  "ops": 1,
+                  "bytes": 66779
+                },
+                "original_preview": {
+                  "ops": 1,
+                  "bytes": 90593
+                },
+                "original_still": {
+                  "ops": 6,
+                  "bytes": 549306
+                },
+                "thumbnail_cache": {
+                  "ops": 8,
+                  "bytes": 128397
+                }
+              }
+            }
+          },
+          "preview_status_poll": {
+            "requests": 20,
+            "samples": 20,
+            "errors": 0,
+            "statuses": {
+              "200": 20
+            },
+            "p50_ms": 0.51,
+            "p95_ms": 0.56,
+            "mean_ms": 0.53,
+            "max_ms": 0.83,
+            "rps": 1864.0,
+            "response_bytes": 88,
+            "readstats": {
+              "enabled": true,
+              "ops": 0,
+              "bytes": 0,
+              "by_category": {}
+            }
+          }
+        },
+        {
+          "film": "CD-001",
+          "round": 1,
+          "list_version": "2026-12-12T18:16:31.000000+08:00",
+          "version_field": "updated_at",
+          "cold": {
+            "wall_ms": 249.8,
+            "p50_total_ms": 91.1,
+            "p95_total_ms": 249.4,
+            "max_total_ms": 249.4,
+            "p50_ttfb_ms": 91.0,
+            "p95_ttfb_ms": 249.4,
+            "p50_queue_ms": 0.0,
+            "requests": 12,
+            "bytes": 213197,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.5,
+                "ttfb_p95": 1.5,
+                "total_p50": 1.5,
+                "total_p95": 1.5,
+                "bytes": 88
+              },
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 2.9,
+                "ttfb_p95": 2.9,
+                "total_p50": 2.9,
+                "total_p95": 2.9,
+                "bytes": 197
+              },
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 5.2,
+                "ttfb_p95": 5.2,
+                "total_p50": 5.3,
+                "total_p95": 5.3,
+                "bytes": 68545
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 91.0,
+                "ttfb_p95": 224.0,
+                "total_p50": 91.1,
+                "total_p95": 224.1,
+                "bytes": 73987
+              },
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 124.2,
+                "ttfb_p95": 124.2,
+                "total_p50": 124.3,
+                "total_p95": 124.3,
+                "bytes": 30776
+              },
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 137.3,
+                "ttfb_p95": 137.3,
+                "total_p50": 137.4,
+                "total_p95": 137.4,
+                "bytes": 36747
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 249.4,
+                "ttfb_p95": 249.4,
+                "total_p50": 249.4,
+                "total_p95": 249.4,
+                "bytes": 2857
+              }
+            },
+            "server_cpu_ms": 940.0,
+            "readstats": {
+              "enabled": true,
+              "ops": 34,
+              "bytes": 2570129,
+              "by_category": {
+                "original_fanart": {
+                  "ops": 1,
+                  "bytes": 96241
+                },
+                "original_poster": {
+                  "ops": 1,
+                  "bytes": 77728
+                },
+                "original_preview": {
+                  "ops": 1,
+                  "bytes": 68545
+                },
+                "original_still": {
+                  "ops": 23,
+                  "bytes": 2186105
+                },
+                "thumbnail_cache": {
+                  "ops": 8,
+                  "bytes": 141510
+                }
+              }
+            }
+          },
+          "detail_version": "2026-11-29T05:39:59.000000+08:00",
+          "version_agree": false,
+          "hot": {
+            "wall_ms": 5.9,
+            "p50_total_ms": 1.6,
+            "p95_total_ms": 5.4,
+            "max_total_ms": 5.4,
+            "p50_ttfb_ms": 1.5,
+            "p95_ttfb_ms": 5.3,
+            "p50_queue_ms": 0.0,
+            "requests": 12,
+            "bytes": 213197,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.6,
+                "ttfb_p95": 1.6,
+                "total_p50": 1.7,
+                "total_p95": 1.7,
+                "bytes": 36747
+              },
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 1.1,
+                "ttfb_p95": 1.1,
+                "total_p50": 1.1,
+                "total_p95": 1.1,
+                "bytes": 197
+              },
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 2.2,
+                "ttfb_p95": 2.2,
+                "total_p50": 2.2,
+                "total_p95": 2.2,
+                "bytes": 30776
+              },
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 2.2,
+                "ttfb_p95": 2.2,
+                "total_p50": 2.3,
+                "total_p95": 2.3,
+                "bytes": 68545
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.5,
+                "ttfb_p95": 1.9,
+                "total_p50": 1.5,
+                "total_p95": 1.9,
+                "bytes": 73987
+              },
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 3.8,
+                "ttfb_p95": 3.8,
+                "total_p50": 3.8,
+                "total_p95": 3.8,
+                "bytes": 88
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 5.3,
+                "ttfb_p95": 5.3,
+                "total_p50": 5.4,
+                "total_p95": 5.4,
+                "bytes": 2857
+              }
+            },
+            "server_cpu_ms": 10.0,
+            "readstats": {
+              "enabled": true,
+              "ops": 17,
+              "bytes": 210567,
+              "by_category": {
+                "original_preview": {
+                  "ops": 1,
+                  "bytes": 68545
+                },
+                "thumbnail_cache": {
+                  "ops": 8,
+                  "bytes": 141510
+                },
+                "thumbnail_meta": {
+                  "ops": 8,
+                  "bytes": 512
+                }
+              }
+            }
+          },
+          "revalidate": {
+            "wall_ms": 4.4,
+            "p50_total_ms": 1.4,
+            "p95_total_ms": 2.4,
+            "max_total_ms": 2.4,
+            "p50_ttfb_ms": 1.4,
+            "p95_ttfb_ms": 2.4,
+            "p50_queue_ms": 0.2,
+            "requests": 9,
+            "bytes": 0,
+            "statuses": [
+              304
+            ],
+            "errors": 0,
+            "routes": {
+              "backdrop": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 1.0,
+                "ttfb_p95": 1.0,
+                "total_p50": 1.0,
+                "total_p95": 1.0,
+                "bytes": 0
+              },
+              "cover": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 1.3,
+                "ttfb_p95": 1.3,
+                "total_p50": 1.3,
+                "total_p95": 1.3,
+                "bytes": 0
+              },
+              "preview": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 1.4,
+                "ttfb_p95": 1.4,
+                "total_p50": 1.4,
+                "total_p95": 1.4,
+                "bytes": 0
+              },
+              "fanart": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 2.0,
+                "ttfb_p95": 2.4,
+                "total_p50": 2.0,
+                "total_p95": 2.4,
+                "bytes": 0
+              }
+            },
+            "readstats": {
+              "enabled": true,
+              "ops": 0,
+              "bytes": 0,
+              "by_category": {}
+            }
+          },
+          "second_open": {
+            "wall_ms": 113.4,
+            "p50_total_ms": 54.2,
+            "p95_total_ms": 106.1,
+            "max_total_ms": 106.1,
+            "p50_ttfb_ms": 54.1,
+            "p95_ttfb_ms": 106.0,
+            "p50_queue_ms": 0.0,
+            "requests": 12,
+            "bytes": 213197,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 2.4,
+                "ttfb_p95": 2.4,
+                "total_p50": 2.4,
+                "total_p95": 2.4,
+                "bytes": 197
+              },
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 3.2,
+                "ttfb_p95": 3.2,
+                "total_p50": 3.2,
+                "total_p95": 3.2,
+                "bytes": 68545
+              },
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 3.3,
+                "ttfb_p95": 3.3,
+                "total_p50": 3.3,
+                "total_p95": 3.3,
+                "bytes": 88
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 36.7,
+                "ttfb_p95": 36.7,
+                "total_p50": 36.7,
+                "total_p95": 36.7,
+                "bytes": 2857
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 55.5,
+                "ttfb_p95": 82.7,
+                "total_p50": 55.5,
+                "total_p95": 82.8,
+                "bytes": 73987
+              },
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 102.0,
+                "ttfb_p95": 102.0,
+                "total_p50": 102.1,
+                "total_p95": 102.1,
+                "bytes": 36747
+              },
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 106.0,
+                "ttfb_p95": 106.0,
+                "total_p50": 106.1,
+                "total_p95": 106.1,
+                "bytes": 30776
+              }
+            },
+            "readstats": {
+              "enabled": true,
+              "ops": 17,
+              "bytes": 1024950,
+              "by_category": {
+                "original_fanart": {
+                  "ops": 1,
+                  "bytes": 96241
+                },
+                "original_poster": {
+                  "ops": 1,
+                  "bytes": 77728
+                },
+                "original_preview": {
+                  "ops": 1,
+                  "bytes": 68545
+                },
+                "original_still": {
+                  "ops": 6,
+                  "bytes": 640926
+                },
+                "thumbnail_cache": {
+                  "ops": 8,
+                  "bytes": 141510
+                }
+              }
+            }
+          },
+          "preview_status_poll": {
+            "requests": 20,
+            "samples": 20,
+            "errors": 0,
+            "statuses": {
+              "200": 20
+            },
+            "p50_ms": 0.51,
+            "p95_ms": 0.55,
+            "mean_ms": 0.52,
+            "max_ms": 0.8,
+            "rps": 1924.1,
+            "response_bytes": 88,
+            "readstats": {
+              "enabled": true,
+              "ops": 0,
+              "bytes": 0,
+              "by_category": {}
+            }
+          }
+        },
+        {
+          "film": "CD-002",
+          "round": 2,
+          "list_version": "2026-11-29T05:39:59.000000+08:00",
+          "version_field": "updated_at",
+          "cold": {
+            "wall_ms": 251.6,
+            "p50_total_ms": 100.4,
+            "p95_total_ms": 251.3,
+            "max_total_ms": 251.3,
+            "p50_ttfb_ms": 100.4,
+            "p95_ttfb_ms": 251.3,
+            "p50_queue_ms": 0.0,
+            "requests": 12,
+            "bytes": 282028,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 4.7,
+                "ttfb_p95": 4.7,
+                "total_p50": 4.7,
+                "total_p95": 4.7,
+                "bytes": 197
+              },
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 9.1,
+                "ttfb_p95": 9.1,
+                "total_p50": 9.2,
+                "total_p95": 9.2,
+                "bytes": 88
+              },
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 12.3,
+                "ttfb_p95": 12.3,
+                "total_p50": 12.4,
+                "total_p95": 12.4,
+                "bytes": 125384
+              },
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 81.6,
+                "ttfb_p95": 81.6,
+                "total_p50": 81.7,
+                "total_p95": 81.7,
+                "bytes": 34943
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 103.0,
+                "ttfb_p95": 193.5,
+                "total_p50": 103.0,
+                "total_p95": 193.6,
+                "bytes": 79252
+              },
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 153.8,
+                "ttfb_p95": 153.8,
+                "total_p50": 153.9,
+                "total_p95": 153.9,
+                "bytes": 39307
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 251.3,
+                "ttfb_p95": 251.3,
+                "total_p50": 251.3,
+                "total_p95": 251.3,
+                "bytes": 2857
+              }
+            },
+            "server_cpu_ms": 940.0,
+            "readstats": {
+              "enabled": true,
+              "ops": 33,
+              "bytes": 2532564,
+              "by_category": {
+                "original_fanart": {
+                  "ops": 1,
+                  "bytes": 104385
+                },
+                "original_poster": {
+                  "ops": 1,
+                  "bytes": 86941
+                },
+                "original_preview": {
+                  "ops": 1,
+                  "bytes": 125384
+                },
+                "original_still": {
+                  "ops": 22,
+                  "bytes": 2062352
+                },
+                "thumbnail_cache": {
+                  "ops": 8,
+                  "bytes": 153502
+                }
+              }
+            }
+          },
+          "detail_version": "2026-11-29T05:39:59.000000+08:00",
+          "version_agree": true,
+          "hot": {
+            "wall_ms": 6.8,
+            "p50_total_ms": 1.8,
+            "p95_total_ms": 6.3,
+            "max_total_ms": 6.3,
+            "p50_ttfb_ms": 1.7,
+            "p95_ttfb_ms": 6.3,
+            "p50_queue_ms": 0.1,
+            "requests": 12,
+            "bytes": 282028,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.7,
+                "ttfb_p95": 1.7,
+                "total_p50": 1.8,
+                "total_p95": 1.8,
+                "bytes": 34943
+              },
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.6,
+                "ttfb_p95": 1.6,
+                "total_p50": 1.7,
+                "total_p95": 1.7,
+                "bytes": 88
+              },
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.5,
+                "ttfb_p95": 1.5,
+                "total_p50": 1.6,
+                "total_p95": 1.6,
+                "bytes": 39307
+              },
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 2.1,
+                "ttfb_p95": 2.1,
+                "total_p50": 2.4,
+                "total_p95": 2.4,
+                "bytes": 125384
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.7,
+                "ttfb_p95": 3.1,
+                "total_p50": 1.7,
+                "total_p95": 3.1,
+                "bytes": 79252
+              },
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 2.7,
+                "ttfb_p95": 2.7,
+                "total_p50": 2.7,
+                "total_p95": 2.7,
+                "bytes": 197
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 6.3,
+                "ttfb_p95": 6.3,
+                "total_p50": 6.3,
+                "total_p95": 6.3,
+                "bytes": 2857
+              }
+            },
+            "server_cpu_ms": 20.0,
+            "readstats": {
+              "enabled": true,
+              "ops": 17,
+              "bytes": 279398,
+              "by_category": {
+                "original_preview": {
+                  "ops": 1,
+                  "bytes": 125384
+                },
+                "thumbnail_cache": {
+                  "ops": 8,
+                  "bytes": 153502
+                },
+                "thumbnail_meta": {
+                  "ops": 8,
+                  "bytes": 512
+                }
+              }
+            }
+          },
+          "revalidate": {
+            "wall_ms": 4.4,
+            "p50_total_ms": 1.8,
+            "p95_total_ms": 2.2,
+            "max_total_ms": 2.2,
+            "p50_ttfb_ms": 1.8,
+            "p95_ttfb_ms": 2.2,
+            "p50_queue_ms": 0.2,
+            "requests": 9,
+            "bytes": 0,
+            "statuses": [
+              304
+            ],
+            "errors": 0,
+            "routes": {
+              "preview": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 1.4,
+                "ttfb_p95": 1.4,
+                "total_p50": 1.4,
+                "total_p95": 1.4,
+                "bytes": 0
+              },
+              "fanart": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 1.5,
+                "ttfb_p95": 2.0,
+                "total_p50": 1.5,
+                "total_p95": 2.0,
+                "bytes": 0
+              },
+              "cover": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 1.9,
+                "ttfb_p95": 1.9,
+                "total_p50": 1.9,
+                "total_p95": 1.9,
+                "bytes": 0
+              },
+              "backdrop": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 2.2,
+                "ttfb_p95": 2.2,
+                "total_p50": 2.2,
+                "total_p95": 2.2,
+                "bytes": 0
+              }
+            },
+            "readstats": {
+              "enabled": true,
+              "ops": 0,
+              "bytes": 0,
+              "by_category": {}
+            }
+          },
+          "preview_status_poll": {
+            "requests": 20,
+            "samples": 20,
+            "errors": 0,
+            "statuses": {
+              "200": 20
+            },
+            "p50_ms": 0.51,
+            "p95_ms": 0.57,
+            "mean_ms": 0.52,
+            "max_ms": 0.66,
+            "rps": 1921.7,
+            "response_bytes": 88,
+            "readstats": {
+              "enabled": true,
+              "ops": 0,
+              "bytes": 0,
+              "by_category": {}
+            }
+          }
+        }
+      ],
+      "list": {
+        "status": 200,
+        "ms": 4.1,
+        "bytes": 7738
+      },
+      "final_memory": {
+        "rss_bytes": 112398336,
+        "peak_wset_bytes": null,
+        "hwm_bytes": 131403776,
+        "private_bytes": null
+      },
+      "peak_memory_seen": {
+        "rss_bytes": 118210560,
+        "peak_wset_bytes": null,
+        "hwm_bytes": 131403776,
+        "private_bytes": null
+      },
+      "final_heap": {
+        "heap_alloc": 39451712,
+        "heap_inuse": 41771008,
+        "heap_idle": 62103552,
+        "heap_released": 23560192,
+        "heap_sys": 103874560,
+        "heap_objects": 181426,
+        "stack_inuse": 983040,
+        "next_gc": 62851336,
+        "total_alloc": 592946896,
+        "sys": 111108376,
+        "num_gc": 23,
+        "num_forced_gc": 0,
+        "pause_total_ns": 3106207,
+        "gc_cpu_fraction": 0.022566975081721227,
+        "goroutines": 11,
+        "gogc": 100,
+        "memory_limit": 9223372036854775807,
+        "uptime_seconds": 1.368120107
+      },
+      "heap_after_gc": {
+        "heap_alloc": 11073864,
+        "heap_inuse": 13697024,
+        "heap_idle": 90210304,
+        "heap_released": 33210368,
+        "heap_sys": 103907328,
+        "heap_objects": 131768,
+        "stack_inuse": 950272,
+        "next_gc": 22789328,
+        "total_alloc": 592957120,
+        "sys": 111108376,
+        "num_gc": 24,
+        "num_forced_gc": 1,
+        "pause_total_ns": 3214321,
+        "gc_cpu_fraction": 0.022047291187629627,
+        "goroutines": 11,
+        "gogc": 100,
+        "memory_limit": 9223372036854775807,
+        "uptime_seconds": 1.372265292
+      },
+      "summary": {
+        "cold": {
+          "n": 3,
+          "requests_per_open": 12,
+          "wall_ms": [
+            252.6,
+            249.8,
+            251.6
+          ],
+          "wall_p50_ms": 251.6,
+          "wall_p95_ms": 252.6,
+          "route_total_p50_ms": 100.4,
+          "route_p95_median_ms": 251.3,
+          "bytes_per_open": [
+            222132,
+            213197,
+            282028
+          ],
+          "bytes_p50": 222132,
+          "statuses": [
+            200,
+            404
+          ],
+          "errors": 3,
+          "read_ops": 101,
+          "read_bytes": 7524420
+        },
+        "hot": {
+          "n": 3,
+          "requests_per_open": 12,
+          "wall_ms": [
+            6.1,
+            5.9,
+            6.8
+          ],
+          "wall_p50_ms": 6.1,
+          "wall_p95_ms": 6.8,
+          "route_total_p50_ms": 1.6,
+          "route_p95_median_ms": 5.4,
+          "bytes_per_open": [
+            222132,
+            213197,
+            282028
+          ],
+          "bytes_p50": 222132,
+          "statuses": [
+            200,
+            404
+          ],
+          "errors": 3,
+          "read_ops": 51,
+          "read_bytes": 709467
+        },
+        "revalidate": {
+          "n": 3,
+          "requests_per_open": 9,
+          "wall_ms": [
+            4.9,
+            4.4,
+            4.4
+          ],
+          "wall_p50_ms": 4.4,
+          "wall_p95_ms": 4.9,
+          "route_total_p50_ms": 1.8,
+          "route_p95_median_ms": 2.4,
+          "bytes_per_open": [
+            0,
+            0,
+            0
+          ],
+          "bytes_p50": 0,
+          "statuses": [
+            304
+          ],
+          "errors": 0,
+          "read_ops": 0,
+          "read_bytes": 0
+        },
+        "second_open": {
+          "n": 2,
+          "requests_per_open": 12,
+          "wall_ms": [
+            110.0,
+            113.4
+          ],
+          "wall_p50_ms": 110.0,
+          "wall_p95_ms": 113.4,
+          "route_total_p50_ms": 48.75,
+          "route_p95_median_ms": 105.85,
+          "bytes_per_open": [
+            222132,
+            213197
+          ],
+          "bytes_p50": 213197,
+          "statuses": [
+            200,
+            404
+          ],
+          "errors": 2,
+          "read_ops": 34,
+          "read_bytes": 1968207
+        },
+        "preview_status_poll": {
+          "requests": 20,
+          "p50_ms_median": 0.51,
+          "p95_ms_median": 0.56,
+          "bytes": 88,
+          "errors": 0,
+          "statuses": [
+            "200"
+          ],
+          "read_ops": 0
+        },
+        "version_agree": "1/3"
+      }
+    },
+    {
+      "label": "3911-go",
+      "kind": "go",
+      "sha": "3911c8dc483a27d1342624ab1fb07f7cd0da03fc",
+      "env": {},
+      "start_ms": 51.5,
+      "image_state": {
+        "pause_http": 200,
+        "status": {
+          "state": "paused",
+          "ready": false,
+          "images": 0,
+          "films": 0,
+          "skipped": 0,
+          "scanned_films": 0,
+          "last_finished_at": null,
+          "detail": null,
+          "model": {
+            "id": "pixel-hash-v2",
+            "weights_required": false,
+            "semantic": false
+          }
+        }
+      },
+      "idle_memory": {
+        "rss_bytes": 60121088,
+        "peak_wset_bytes": null,
+        "hwm_bytes": 60121088,
+        "private_bytes": null
+      },
+      "idle_heap": {
+        "heap_alloc": 15256984,
+        "heap_inuse": 17580032,
+        "heap_idle": 15384576,
+        "heap_released": 983040,
+        "heap_sys": 32964608,
+        "heap_objects": 130583,
+        "stack_inuse": 589824,
+        "next_gc": 29952704,
+        "total_alloc": 44965184,
+        "sys": 39146760,
+        "num_gc": 5,
+        "num_forced_gc": 0,
+        "pause_total_ns": 284590,
+        "gc_cpu_fraction": 0.025913126467770383,
+        "goroutines": 11,
+        "gogc": 100,
+        "memory_limit": 9223372036854775807,
+        "uptime_seconds": 0.303479949
+      },
+      "rounds": [
+        {
+          "film": "CD-000",
+          "round": 0,
+          "list_version": "2026-12-12T18:16:31.000000+08:00",
+          "version_field": "updated_at",
+          "cold": {
+            "wall_ms": 251.3,
+            "p50_total_ms": 91.7,
+            "p95_total_ms": 251.1,
+            "max_total_ms": 251.1,
+            "p50_ttfb_ms": 89.0,
+            "p95_ttfb_ms": 251.0,
+            "p50_queue_ms": 0.1,
+            "requests": 12,
+            "bytes": 222132,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 0.9,
+                "ttfb_p95": 0.9,
+                "total_p50": 0.9,
+                "total_p95": 0.9,
+                "bytes": 197
+              },
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 2.0,
+                "ttfb_p95": 2.0,
+                "total_p50": 2.1,
+                "total_p95": 2.1,
+                "bytes": 90593
+              },
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 21.1,
+                "ttfb_p95": 21.1,
+                "total_p50": 21.1,
+                "total_p95": 21.1,
+                "bytes": 88
+              },
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 78.4,
+                "ttfb_p95": 78.4,
+                "total_p50": 78.4,
+                "total_p95": 78.4,
+                "bytes": 25772
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 111.1,
+                "ttfb_p95": 189.6,
+                "total_p50": 112.7,
+                "total_p95": 189.6,
+                "bytes": 61746
+              },
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 115.6,
+                "ttfb_p95": 115.6,
+                "total_p50": 115.6,
+                "total_p95": 115.6,
+                "bytes": 40879
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 251.0,
+                "ttfb_p95": 251.0,
+                "total_p50": 251.1,
+                "total_p95": 251.1,
+                "bytes": 2857
+              }
+            },
+            "server_cpu_ms": 950.0,
+            "readstats": {
+              "enabled": false
+            }
+          },
+          "detail_version": "2026-11-29T05:39:59.000000+08:00",
+          "version_agree": false,
+          "hot": {
+            "wall_ms": 6.8,
+            "p50_total_ms": 1.7,
+            "p95_total_ms": 4.5,
+            "max_total_ms": 4.5,
+            "p50_ttfb_ms": 1.5,
+            "p95_ttfb_ms": 4.5,
+            "p50_queue_ms": 0.2,
+            "requests": 12,
+            "bytes": 222132,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.5,
+                "ttfb_p95": 1.5,
+                "total_p50": 1.5,
+                "total_p95": 1.5,
+                "bytes": 25772
+              },
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 1.3,
+                "ttfb_p95": 1.3,
+                "total_p50": 1.3,
+                "total_p95": 1.3,
+                "bytes": 197
+              },
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.8,
+                "ttfb_p95": 1.8,
+                "total_p50": 2.5,
+                "total_p95": 2.5,
+                "bytes": 90593
+              },
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 2.5,
+                "ttfb_p95": 2.5,
+                "total_p50": 2.5,
+                "total_p95": 2.5,
+                "bytes": 40879
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.4,
+                "ttfb_p95": 2.5,
+                "total_p50": 1.5,
+                "total_p95": 2.6,
+                "bytes": 61746
+              },
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 3.8,
+                "ttfb_p95": 3.8,
+                "total_p50": 3.8,
+                "total_p95": 3.8,
+                "bytes": 88
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 4.5,
+                "ttfb_p95": 4.5,
+                "total_p50": 4.5,
+                "total_p95": 4.5,
+                "bytes": 2857
+              }
+            },
+            "server_cpu_ms": 10.0,
+            "readstats": {
+              "enabled": false
+            }
+          },
+          "revalidate": {
+            "wall_ms": 4.5,
+            "p50_total_ms": 1.8,
+            "p95_total_ms": 2.8,
+            "max_total_ms": 2.8,
+            "p50_ttfb_ms": 1.8,
+            "p95_ttfb_ms": 2.8,
+            "p50_queue_ms": 0.1,
+            "requests": 9,
+            "bytes": 0,
+            "statuses": [
+              304
+            ],
+            "errors": 0,
+            "routes": {
+              "cover": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 1.6,
+                "ttfb_p95": 1.6,
+                "total_p50": 1.6,
+                "total_p95": 1.6,
+                "bytes": 0
+              },
+              "fanart": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 1.6,
+                "ttfb_p95": 2.0,
+                "total_p50": 1.6,
+                "total_p95": 2.0,
+                "bytes": 0
+              },
+              "backdrop": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 2.8,
+                "ttfb_p95": 2.8,
+                "total_p50": 2.8,
+                "total_p95": 2.8,
+                "bytes": 0
+              },
+              "preview": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 1.8,
+                "ttfb_p95": 1.8,
+                "total_p50": 1.8,
+                "total_p95": 1.8,
+                "bytes": 0
+              }
+            },
+            "readstats": {
+              "enabled": false
+            }
+          },
+          "second_open": {
+            "wall_ms": 115.5,
+            "p50_total_ms": 46.2,
+            "p95_total_ms": 115.1,
+            "max_total_ms": 115.1,
+            "p50_ttfb_ms": 45.9,
+            "p95_ttfb_ms": 115.1,
+            "p50_queue_ms": 0.0,
+            "requests": 12,
+            "bytes": 222132,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.8,
+                "ttfb_p95": 1.8,
+                "total_p50": 1.9,
+                "total_p95": 1.9,
+                "bytes": 90593
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 4.3,
+                "ttfb_p95": 4.3,
+                "total_p50": 4.3,
+                "total_p95": 4.3,
+                "bytes": 2857
+              },
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 17.5,
+                "ttfb_p95": 17.5,
+                "total_p50": 17.5,
+                "total_p95": 17.5,
+                "bytes": 88
+              },
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 17.4,
+                "ttfb_p95": 17.4,
+                "total_p50": 17.4,
+                "total_p95": 17.4,
+                "bytes": 197
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 54.4,
+                "ttfb_p95": 72.5,
+                "total_p50": 54.4,
+                "total_p95": 72.6,
+                "bytes": 61746
+              },
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 53.6,
+                "ttfb_p95": 53.6,
+                "total_p50": 53.6,
+                "total_p95": 53.6,
+                "bytes": 25772
+              },
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 115.1,
+                "ttfb_p95": 115.1,
+                "total_p50": 115.1,
+                "total_p95": 115.1,
+                "bytes": 40879
+              }
+            },
+            "readstats": {
+              "enabled": false
+            }
+          },
+          "preview_status_poll": {
+            "requests": 20,
+            "samples": 20,
+            "errors": 0,
+            "statuses": {
+              "200": 20
+            },
+            "p50_ms": 0.5,
+            "p95_ms": 0.53,
+            "mean_ms": 0.5,
+            "max_ms": 0.92,
+            "rps": 1963.6,
+            "response_bytes": 88,
+            "readstats": {
+              "enabled": false
+            }
+          }
+        },
+        {
+          "film": "CD-001",
+          "round": 1,
+          "list_version": "2026-12-12T18:16:31.000000+08:00",
+          "version_field": "updated_at",
+          "cold": {
+            "wall_ms": 249.6,
+            "p50_total_ms": 84.0,
+            "p95_total_ms": 234.5,
+            "max_total_ms": 234.5,
+            "p50_ttfb_ms": 83.9,
+            "p95_ttfb_ms": 234.4,
+            "p50_queue_ms": 0.0,
+            "requests": 12,
+            "bytes": 213197,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 1.4,
+                "ttfb_p95": 1.4,
+                "total_p50": 1.5,
+                "total_p95": 1.5,
+                "bytes": 197
+              },
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 2.2,
+                "ttfb_p95": 2.2,
+                "total_p50": 2.2,
+                "total_p95": 2.2,
+                "bytes": 88
+              },
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 18.2,
+                "ttfb_p95": 18.2,
+                "total_p50": 18.3,
+                "total_p95": 18.3,
+                "bytes": 68545
+              },
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 53.8,
+                "ttfb_p95": 53.8,
+                "total_p50": 53.9,
+                "total_p95": 53.9,
+                "bytes": 30776
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 125.2,
+                "ttfb_p95": 194.2,
+                "total_p50": 127.7,
+                "total_p95": 194.3,
+                "bytes": 73987
+              },
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 165.0,
+                "ttfb_p95": 165.0,
+                "total_p50": 165.1,
+                "total_p95": 165.1,
+                "bytes": 36747
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 234.4,
+                "ttfb_p95": 234.4,
+                "total_p50": 234.5,
+                "total_p95": 234.5,
+                "bytes": 2857
+              }
+            },
+            "server_cpu_ms": 920.0,
+            "readstats": {
+              "enabled": false
+            }
+          },
+          "detail_version": "2026-11-29T05:39:59.000000+08:00",
+          "version_agree": false,
+          "hot": {
+            "wall_ms": 8.2,
+            "p50_total_ms": 2.4,
+            "p95_total_ms": 7.2,
+            "max_total_ms": 7.2,
+            "p50_ttfb_ms": 2.0,
+            "p95_ttfb_ms": 7.2,
+            "p50_queue_ms": 0.0,
+            "requests": 12,
+            "bytes": 213197,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.2,
+                "ttfb_p95": 1.2,
+                "total_p50": 1.3,
+                "total_p95": 1.3,
+                "bytes": 88
+              },
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.8,
+                "ttfb_p95": 1.8,
+                "total_p50": 1.8,
+                "total_p95": 1.8,
+                "bytes": 36747
+              },
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 1.4,
+                "ttfb_p95": 1.4,
+                "total_p50": 1.4,
+                "total_p95": 1.4,
+                "bytes": 197
+              },
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.4,
+                "ttfb_p95": 1.4,
+                "total_p50": 2.4,
+                "total_p95": 2.4,
+                "bytes": 30776
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 2.4,
+                "ttfb_p95": 4.7,
+                "total_p50": 2.5,
+                "total_p95": 4.7,
+                "bytes": 73987
+              },
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 4.8,
+                "ttfb_p95": 4.8,
+                "total_p50": 4.9,
+                "total_p95": 4.9,
+                "bytes": 68545
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 7.2,
+                "ttfb_p95": 7.2,
+                "total_p50": 7.2,
+                "total_p95": 7.2,
+                "bytes": 2857
+              }
+            },
+            "server_cpu_ms": 10.0,
+            "readstats": {
+              "enabled": false
+            }
+          },
+          "revalidate": {
+            "wall_ms": 5.4,
+            "p50_total_ms": 1.8,
+            "p95_total_ms": 3.4,
+            "max_total_ms": 3.4,
+            "p50_ttfb_ms": 1.8,
+            "p95_ttfb_ms": 3.4,
+            "p50_queue_ms": 0.1,
+            "requests": 9,
+            "bytes": 0,
+            "statuses": [
+              304
+            ],
+            "errors": 0,
+            "routes": {
+              "cover": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 0.8,
+                "ttfb_p95": 0.8,
+                "total_p50": 0.8,
+                "total_p95": 0.8,
+                "bytes": 0
+              },
+              "backdrop": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 1.4,
+                "ttfb_p95": 1.4,
+                "total_p50": 1.5,
+                "total_p95": 1.5,
+                "bytes": 0
+              },
+              "preview": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 1.7,
+                "ttfb_p95": 1.7,
+                "total_p50": 1.7,
+                "total_p95": 1.7,
+                "bytes": 0
+              },
+              "fanart": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 2.3,
+                "ttfb_p95": 3.4,
+                "total_p50": 2.3,
+                "total_p95": 3.4,
+                "bytes": 0
+              }
+            },
+            "readstats": {
+              "enabled": false
+            }
+          },
+          "second_open": {
+            "wall_ms": 113.5,
+            "p50_total_ms": 54.3,
+            "p95_total_ms": 101.6,
+            "max_total_ms": 101.6,
+            "p50_ttfb_ms": 54.2,
+            "p95_ttfb_ms": 101.5,
+            "p50_queue_ms": 0.0,
+            "requests": 12,
+            "bytes": 213197,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.7,
+                "ttfb_p95": 1.7,
+                "total_p50": 1.8,
+                "total_p95": 1.8,
+                "bytes": 68545
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 4.1,
+                "ttfb_p95": 4.1,
+                "total_p50": 4.1,
+                "total_p95": 4.1,
+                "bytes": 2857
+              },
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 3.8,
+                "ttfb_p95": 3.8,
+                "total_p50": 3.8,
+                "total_p95": 3.8,
+                "bytes": 88
+              },
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 4.5,
+                "ttfb_p95": 4.5,
+                "total_p50": 4.6,
+                "total_p95": 4.6,
+                "bytes": 197
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 54.3,
+                "ttfb_p95": 83.2,
+                "total_p50": 54.4,
+                "total_p95": 83.2,
+                "bytes": 73987
+              },
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 60.3,
+                "ttfb_p95": 60.3,
+                "total_p50": 60.4,
+                "total_p95": 60.4,
+                "bytes": 30776
+              },
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 101.5,
+                "ttfb_p95": 101.5,
+                "total_p50": 101.6,
+                "total_p95": 101.6,
+                "bytes": 36747
+              }
+            },
+            "readstats": {
+              "enabled": false
+            }
+          },
+          "preview_status_poll": {
+            "requests": 20,
+            "samples": 20,
+            "errors": 0,
+            "statuses": {
+              "200": 20
+            },
+            "p50_ms": 0.51,
+            "p95_ms": 0.6,
+            "mean_ms": 0.53,
+            "max_ms": 0.89,
+            "rps": 1887.8,
+            "response_bytes": 88,
+            "readstats": {
+              "enabled": false
+            }
+          }
+        },
+        {
+          "film": "CD-002",
+          "round": 2,
+          "list_version": "2026-11-29T05:39:59.000000+08:00",
+          "version_field": "updated_at",
+          "cold": {
+            "wall_ms": 250.9,
+            "p50_total_ms": 79.9,
+            "p95_total_ms": 231.6,
+            "max_total_ms": 231.6,
+            "p50_ttfb_ms": 79.8,
+            "p95_ttfb_ms": 231.5,
+            "p50_queue_ms": 0.1,
+            "requests": 12,
+            "bytes": 282028,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.2,
+                "ttfb_p95": 1.2,
+                "total_p50": 1.2,
+                "total_p95": 1.2,
+                "bytes": 88
+              },
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 3.4,
+                "ttfb_p95": 3.4,
+                "total_p50": 3.5,
+                "total_p95": 3.5,
+                "bytes": 125384
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 143.4,
+                "ttfb_p95": 173.0,
+                "total_p50": 143.4,
+                "total_p95": 173.1,
+                "bytes": 79252
+              },
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 73.5,
+                "ttfb_p95": 73.5,
+                "total_p50": 74.1,
+                "total_p95": 74.1,
+                "bytes": 34943
+              },
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 76.0,
+                "ttfb_p95": 76.0,
+                "total_p50": 76.1,
+                "total_p95": 76.1,
+                "bytes": 197
+              },
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 161.4,
+                "ttfb_p95": 161.4,
+                "total_p50": 161.4,
+                "total_p95": 161.4,
+                "bytes": 39307
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 231.5,
+                "ttfb_p95": 231.5,
+                "total_p50": 231.6,
+                "total_p95": 231.6,
+                "bytes": 2857
+              }
+            },
+            "server_cpu_ms": 940.0,
+            "readstats": {
+              "enabled": false
+            }
+          },
+          "detail_version": "2026-11-29T05:39:59.000000+08:00",
+          "version_agree": true,
+          "hot": {
+            "wall_ms": 6.3,
+            "p50_total_ms": 1.5,
+            "p95_total_ms": 5.6,
+            "max_total_ms": 5.6,
+            "p50_ttfb_ms": 1.4,
+            "p95_ttfb_ms": 5.6,
+            "p50_queue_ms": 0.1,
+            "requests": 12,
+            "bytes": 282028,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.5,
+                "ttfb_p95": 1.5,
+                "total_p50": 1.5,
+                "total_p95": 1.5,
+                "bytes": 34943
+              },
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.2,
+                "ttfb_p95": 1.2,
+                "total_p50": 1.2,
+                "total_p95": 1.2,
+                "bytes": 88
+              },
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 1.2,
+                "ttfb_p95": 1.2,
+                "total_p50": 1.3,
+                "total_p95": 1.3,
+                "bytes": 197
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 1.3,
+                "ttfb_p95": 2.8,
+                "total_p50": 1.3,
+                "total_p95": 2.9,
+                "bytes": 79252
+              },
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 2.2,
+                "ttfb_p95": 2.2,
+                "total_p50": 2.9,
+                "total_p95": 2.9,
+                "bytes": 125384
+              },
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 4.0,
+                "ttfb_p95": 4.0,
+                "total_p50": 4.0,
+                "total_p95": 4.0,
+                "bytes": 39307
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 5.6,
+                "ttfb_p95": 5.6,
+                "total_p50": 5.6,
+                "total_p95": 5.6,
+                "bytes": 2857
+              }
+            },
+            "server_cpu_ms": 0.0,
+            "readstats": {
+              "enabled": false
+            }
+          },
+          "revalidate": {
+            "wall_ms": 4.3,
+            "p50_total_ms": 1.9,
+            "p95_total_ms": 2.9,
+            "max_total_ms": 2.9,
+            "p50_ttfb_ms": 1.9,
+            "p95_ttfb_ms": 2.9,
+            "p50_queue_ms": 0.1,
+            "requests": 9,
+            "bytes": 0,
+            "statuses": [
+              304
+            ],
+            "errors": 0,
+            "routes": {
+              "preview": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 1.2,
+                "ttfb_p95": 1.2,
+                "total_p50": 1.2,
+                "total_p95": 1.2,
+                "bytes": 0
+              },
+              "backdrop": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 1.9,
+                "ttfb_p95": 1.9,
+                "total_p50": 1.9,
+                "total_p95": 1.9,
+                "bytes": 0
+              },
+              "fanart": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 1.9,
+                "ttfb_p95": 2.3,
+                "total_p50": 1.9,
+                "total_p95": 2.4,
+                "bytes": 0
+              },
+              "cover": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 2.9,
+                "ttfb_p95": 2.9,
+                "total_p50": 2.9,
+                "total_p95": 2.9,
+                "bytes": 0
+              }
+            },
+            "readstats": {
+              "enabled": false
+            }
+          },
+          "preview_status_poll": {
+            "requests": 20,
+            "samples": 20,
+            "errors": 0,
+            "statuses": {
+              "200": 20
+            },
+            "p50_ms": 0.47,
+            "p95_ms": 0.51,
+            "mean_ms": 0.48,
+            "max_ms": 0.65,
+            "rps": 2072.8,
+            "response_bytes": 88,
+            "readstats": {
+              "enabled": false
+            }
+          }
+        }
+      ],
+      "list": {
+        "status": 200,
+        "ms": 4.6,
+        "bytes": 7738
+      },
+      "final_memory": {
+        "rss_bytes": 123076608,
+        "peak_wset_bytes": null,
+        "hwm_bytes": 136704000,
+        "private_bytes": null
+      },
+      "peak_memory_seen": {
+        "rss_bytes": 123846656,
+        "peak_wset_bytes": null,
+        "hwm_bytes": 136704000,
+        "private_bytes": null
+      },
+      "final_heap": {
+        "heap_alloc": 45053784,
+        "heap_inuse": 47710208,
+        "heap_idle": 60456960,
+        "heap_released": 15712256,
+        "heap_sys": 108167168,
+        "heap_objects": 211230,
+        "stack_inuse": 884736,
+        "next_gc": 65333824,
+        "total_alloc": 600159944,
+        "sys": 115040536,
+        "num_gc": 23,
+        "num_forced_gc": 0,
+        "pause_total_ns": 3119336,
+        "gc_cpu_fraction": 0.021041449618673918,
+        "goroutines": 11,
+        "gogc": 100,
+        "memory_limit": 9223372036854775807,
+        "uptime_seconds": 1.372105508
+      },
+      "heap_after_gc": {
+        "heap_alloc": 10895096,
+        "heap_inuse": 13541376,
+        "heap_idle": 94625792,
+        "heap_released": 23273472,
+        "heap_sys": 108167168,
+        "heap_objects": 130677,
+        "stack_inuse": 884736,
+        "next_gc": 22429528,
+        "total_alloc": 600171912,
+        "sys": 115040536,
+        "num_gc": 24,
+        "num_forced_gc": 1,
+        "pause_total_ns": 3221748,
+        "gc_cpu_fraction": 0.020531122693238927,
+        "goroutines": 11,
+        "gogc": 100,
+        "memory_limit": 9223372036854775807,
+        "uptime_seconds": 1.375671495
+      },
+      "summary": {
+        "cold": {
+          "n": 3,
+          "requests_per_open": 12,
+          "wall_ms": [
+            251.3,
+            249.6,
+            250.9
+          ],
+          "wall_p50_ms": 250.9,
+          "wall_p95_ms": 251.3,
+          "route_total_p50_ms": 84.0,
+          "route_p95_median_ms": 234.5,
+          "bytes_per_open": [
+            222132,
+            213197,
+            282028
+          ],
+          "bytes_p50": 222132,
+          "statuses": [
+            200,
+            404
+          ],
+          "errors": 3,
+          "read_ops": null,
+          "read_bytes": null
+        },
+        "hot": {
+          "n": 3,
+          "requests_per_open": 12,
+          "wall_ms": [
+            6.8,
+            8.2,
+            6.3
+          ],
+          "wall_p50_ms": 6.8,
+          "wall_p95_ms": 8.2,
+          "route_total_p50_ms": 1.7,
+          "route_p95_median_ms": 5.6,
+          "bytes_per_open": [
+            222132,
+            213197,
+            282028
+          ],
+          "bytes_p50": 222132,
+          "statuses": [
+            200,
+            404
+          ],
+          "errors": 3,
+          "read_ops": null,
+          "read_bytes": null
+        },
+        "revalidate": {
+          "n": 3,
+          "requests_per_open": 9,
+          "wall_ms": [
+            4.5,
+            5.4,
+            4.3
+          ],
+          "wall_p50_ms": 4.5,
+          "wall_p95_ms": 5.4,
+          "route_total_p50_ms": 1.8,
+          "route_p95_median_ms": 2.9,
+          "bytes_per_open": [
+            0,
+            0,
+            0
+          ],
+          "bytes_p50": 0,
+          "statuses": [
+            304
+          ],
+          "errors": 0,
+          "read_ops": null,
+          "read_bytes": null
+        },
+        "second_open": {
+          "n": 2,
+          "requests_per_open": 12,
+          "wall_ms": [
+            115.5,
+            113.5
+          ],
+          "wall_p50_ms": 113.5,
+          "wall_p95_ms": 115.5,
+          "route_total_p50_ms": 50.25,
+          "route_p95_median_ms": 108.35,
+          "bytes_per_open": [
+            222132,
+            213197
+          ],
+          "bytes_p50": 213197,
+          "statuses": [
+            200,
+            404
+          ],
+          "errors": 2,
+          "read_ops": null,
+          "read_bytes": null
+        },
+        "preview_status_poll": {
+          "requests": 20,
+          "p50_ms_median": 0.5,
+          "p95_ms_median": 0.53,
+          "bytes": 88,
+          "errors": 0,
+          "statuses": [
+            "200"
+          ],
+          "read_ops": null
+        },
+        "version_agree": "1/3"
+      }
+    },
+    {
+      "label": "py-final",
+      "kind": "python",
+      "sha": "f68dc76c9af53253aa907a08f66b0e68d73dbb57",
+      "env": {},
+      "start_ms": 860.8,
+      "image_state": {
+        "pause_http": 200,
+        "status": {
+          "state": "paused",
+          "ready": false,
+          "images": 0,
+          "films": 0,
+          "skipped": 0,
+          "scanned_films": 0,
+          "last_finished_at": null,
+          "detail": null,
+          "model": {
+            "id": "pixel-hash-v1",
+            "weights_required": false,
+            "semantic": false
+          }
+        }
+      },
+      "idle_memory": {
+        "rss_bytes": 95842304,
+        "peak_wset_bytes": null,
+        "hwm_bytes": 95842304,
+        "private_bytes": null
+      },
+      "idle_heap": null,
+      "rounds": [
+        {
+          "film": "CD-000",
+          "round": 0,
+          "list_version": "2026-12-12T18:16:31.000000+08:00",
+          "version_field": "updated_at",
+          "cold": {
+            "wall_ms": 443.2,
+            "p50_total_ms": 126.9,
+            "p95_total_ms": 439.6,
+            "max_total_ms": 439.6,
+            "p50_ttfb_ms": 126.9,
+            "p95_ttfb_ms": 439.5,
+            "p50_queue_ms": 0.1,
+            "requests": 12,
+            "bytes": 215473,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 35.5,
+                "ttfb_p95": 35.5,
+                "total_p50": 35.5,
+                "total_p95": 35.5,
+                "bytes": 24682
+              },
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 47.7,
+                "ttfb_p95": 47.7,
+                "total_p50": 47.8,
+                "total_p95": 47.8,
+                "bytes": 39152
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 111.2,
+                "ttfb_p95": 227.1,
+                "total_p50": 111.3,
+                "total_p95": 227.1,
+                "bytes": 57904
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 311.1,
+                "ttfb_p95": 311.1,
+                "total_p50": 311.1,
+                "total_p95": 311.1,
+                "bytes": 2857
+              },
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 387.9,
+                "ttfb_p95": 387.9,
+                "total_p50": 387.9,
+                "total_p95": 387.9,
+                "bytes": 197
+              },
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 435.8,
+                "ttfb_p95": 435.8,
+                "total_p50": 437.9,
+                "total_p95": 437.9,
+                "bytes": 90593
+              },
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 439.5,
+                "ttfb_p95": 439.5,
+                "total_p50": 439.6,
+                "total_p95": 439.6,
+                "bytes": 88
+              }
+            },
+            "server_cpu_ms": 910.0,
+            "readstats": {
+              "enabled": false
+            }
+          },
+          "detail_version": "2026-11-29T05:39:59.000000+08:00",
+          "version_agree": false,
+          "hot": {
+            "wall_ms": 252.1,
+            "p50_total_ms": 79.4,
+            "p95_total_ms": 250.9,
+            "max_total_ms": 250.9,
+            "p50_ttfb_ms": 79.4,
+            "p95_ttfb_ms": 250.8,
+            "p50_queue_ms": 0.1,
+            "requests": 12,
+            "bytes": 215473,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 9.6,
+                "ttfb_p95": 9.6,
+                "total_p50": 9.6,
+                "total_p95": 9.6,
+                "bytes": 24682
+              },
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 26.5,
+                "ttfb_p95": 26.5,
+                "total_p50": 26.5,
+                "total_p95": 26.5,
+                "bytes": 39152
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 74.2,
+                "ttfb_p95": 99.3,
+                "total_p50": 74.2,
+                "total_p95": 99.3,
+                "bytes": 57904
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 161.9,
+                "ttfb_p95": 161.9,
+                "total_p50": 161.9,
+                "total_p95": 161.9,
+                "bytes": 2857
+              },
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 222.0,
+                "ttfb_p95": 222.0,
+                "total_p50": 235.5,
+                "total_p95": 235.5,
+                "bytes": 90593
+              },
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 249.8,
+                "ttfb_p95": 249.8,
+                "total_p50": 249.9,
+                "total_p95": 249.9,
+                "bytes": 88
+              },
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 250.8,
+                "ttfb_p95": 250.8,
+                "total_p50": 250.9,
+                "total_p95": 250.9,
+                "bytes": 197
+              }
+            },
+            "server_cpu_ms": 310.0,
+            "readstats": {
+              "enabled": false
+            }
+          },
+          "revalidate": {
+            "wall_ms": 144.6,
+            "p50_total_ms": 77.3,
+            "p95_total_ms": 144.0,
+            "max_total_ms": 144.0,
+            "p50_ttfb_ms": 77.2,
+            "p95_ttfb_ms": 144.0,
+            "p50_queue_ms": 0.1,
+            "requests": 9,
+            "bytes": 0,
+            "statuses": [
+              304
+            ],
+            "errors": 0,
+            "routes": {
+              "cover": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 8.0,
+                "ttfb_p95": 8.0,
+                "total_p50": 8.0,
+                "total_p95": 8.0,
+                "bytes": 0
+              },
+              "fanart": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 77.2,
+                "ttfb_p95": 94.5,
+                "total_p50": 77.3,
+                "total_p95": 94.6,
+                "bytes": 0
+              },
+              "backdrop": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 54.2,
+                "ttfb_p95": 54.2,
+                "total_p50": 54.2,
+                "total_p95": 54.2,
+                "bytes": 0
+              },
+              "preview": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 144.0,
+                "ttfb_p95": 144.0,
+                "total_p50": 144.0,
+                "total_p95": 144.0,
+                "bytes": 0
+              }
+            },
+            "readstats": {
+              "enabled": false
+            }
+          },
+          "second_open": {
+            "wall_ms": 279.1,
+            "p50_total_ms": 108.9,
+            "p95_total_ms": 273.1,
+            "max_total_ms": 273.1,
+            "p50_ttfb_ms": 108.8,
+            "p95_ttfb_ms": 273.0,
+            "p50_queue_ms": 0.1,
+            "requests": 12,
+            "bytes": 215473,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 59.2,
+                "ttfb_p95": 59.2,
+                "total_p50": 59.3,
+                "total_p95": 59.3,
+                "bytes": 39152
+              },
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 67.8,
+                "ttfb_p95": 67.8,
+                "total_p50": 67.8,
+                "total_p95": 67.8,
+                "bytes": 24682
+              },
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 108.8,
+                "ttfb_p95": 108.8,
+                "total_p50": 108.9,
+                "total_p95": 108.9,
+                "bytes": 88
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 93.0,
+                "ttfb_p95": 150.3,
+                "total_p50": 93.0,
+                "total_p95": 150.4,
+                "bytes": 57904
+              },
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 194.5,
+                "ttfb_p95": 194.5,
+                "total_p50": 196.6,
+                "total_p95": 196.6,
+                "bytes": 90593
+              },
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 228.8,
+                "ttfb_p95": 228.8,
+                "total_p50": 228.8,
+                "total_p95": 228.8,
+                "bytes": 197
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 273.0,
+                "ttfb_p95": 273.0,
+                "total_p50": 273.1,
+                "total_p95": 273.1,
+                "bytes": 2857
+              }
+            },
+            "readstats": {
+              "enabled": false
+            }
+          },
+          "preview_status_poll": {
+            "requests": 20,
+            "samples": 20,
+            "errors": 0,
+            "statuses": {
+              "200": 20
+            },
+            "p50_ms": 28.0,
+            "p95_ms": 28.39,
+            "mean_ms": 27.99,
+            "max_ms": 28.39,
+            "rps": 35.7,
+            "response_bytes": 88,
+            "readstats": {
+              "enabled": false
+            }
+          }
+        },
+        {
+          "film": "CD-001",
+          "round": 1,
+          "list_version": "2026-12-12T18:16:31.000000+08:00",
+          "version_field": "updated_at",
+          "cold": {
+            "wall_ms": 439.1,
+            "p50_total_ms": 119.9,
+            "p95_total_ms": 431.2,
+            "max_total_ms": 431.2,
+            "p50_ttfb_ms": 119.8,
+            "p95_ttfb_ms": 431.1,
+            "p50_queue_ms": 0.1,
+            "requests": 12,
+            "bytes": 205959,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 27.9,
+                "ttfb_p95": 27.9,
+                "total_p50": 27.9,
+                "total_p95": 27.9,
+                "bytes": 29445
+              },
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 38.5,
+                "ttfb_p95": 38.5,
+                "total_p50": 38.6,
+                "total_p95": 38.6,
+                "bytes": 35335
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 108.7,
+                "ttfb_p95": 257.5,
+                "total_p50": 108.8,
+                "total_p95": 257.5,
+                "bytes": 69492
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 367.9,
+                "ttfb_p95": 367.9,
+                "total_p50": 367.9,
+                "total_p95": 367.9,
+                "bytes": 2857
+              },
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 394.5,
+                "ttfb_p95": 394.5,
+                "total_p50": 394.6,
+                "total_p95": 394.6,
+                "bytes": 88
+              },
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 414.7,
+                "ttfb_p95": 414.7,
+                "total_p50": 420.1,
+                "total_p95": 420.1,
+                "bytes": 68545
+              },
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 431.1,
+                "ttfb_p95": 431.1,
+                "total_p50": 431.2,
+                "total_p95": 431.2,
+                "bytes": 197
+              }
+            },
+            "server_cpu_ms": 930.0,
+            "readstats": {
+              "enabled": false
+            }
+          },
+          "detail_version": "2026-11-29T05:39:59.000000+08:00",
+          "version_agree": false,
+          "hot": {
+            "wall_ms": 252.8,
+            "p50_total_ms": 74.8,
+            "p95_total_ms": 251.4,
+            "max_total_ms": 251.4,
+            "p50_ttfb_ms": 74.8,
+            "p95_ttfb_ms": 251.4,
+            "p50_queue_ms": 0.1,
+            "requests": 12,
+            "bytes": 205959,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 10.1,
+                "ttfb_p95": 10.1,
+                "total_p50": 10.2,
+                "total_p95": 10.2,
+                "bytes": 35335
+              },
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 21.3,
+                "ttfb_p95": 21.3,
+                "total_p50": 21.3,
+                "total_p95": 21.3,
+                "bytes": 29445
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 73.6,
+                "ttfb_p95": 105.9,
+                "total_p50": 73.6,
+                "total_p95": 106.2,
+                "bytes": 69492
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 140.6,
+                "ttfb_p95": 140.6,
+                "total_p50": 140.7,
+                "total_p95": 140.7,
+                "bytes": 2857
+              },
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 208.4,
+                "ttfb_p95": 208.4,
+                "total_p50": 208.4,
+                "total_p95": 208.4,
+                "bytes": 88
+              },
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 249.7,
+                "ttfb_p95": 249.7,
+                "total_p50": 250.3,
+                "total_p95": 250.3,
+                "bytes": 68545
+              },
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 251.4,
+                "ttfb_p95": 251.4,
+                "total_p50": 251.4,
+                "total_p95": 251.4,
+                "bytes": 197
+              }
+            },
+            "server_cpu_ms": 310.0,
+            "readstats": {
+              "enabled": false
+            }
+          },
+          "revalidate": {
+            "wall_ms": 142.6,
+            "p50_total_ms": 72.4,
+            "p95_total_ms": 142.0,
+            "max_total_ms": 142.0,
+            "p50_ttfb_ms": 72.3,
+            "p95_ttfb_ms": 142.0,
+            "p50_queue_ms": 0.1,
+            "requests": 9,
+            "bytes": 0,
+            "statuses": [
+              304
+            ],
+            "errors": 0,
+            "routes": {
+              "backdrop": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 41.2,
+                "ttfb_p95": 41.2,
+                "total_p50": 41.2,
+                "total_p95": 41.2,
+                "bytes": 0
+              },
+              "fanart": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 72.3,
+                "ttfb_p95": 90.1,
+                "total_p50": 72.4,
+                "total_p95": 90.1,
+                "bytes": 0
+              },
+              "cover": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 70.2,
+                "ttfb_p95": 70.2,
+                "total_p50": 70.2,
+                "total_p95": 70.2,
+                "bytes": 0
+              },
+              "preview": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 142.0,
+                "ttfb_p95": 142.0,
+                "total_p50": 142.0,
+                "total_p95": 142.0,
+                "bytes": 0
+              }
+            },
+            "readstats": {
+              "enabled": false
+            }
+          },
+          "second_open": {
+            "wall_ms": 281.0,
+            "p50_total_ms": 101.0,
+            "p95_total_ms": 255.8,
+            "max_total_ms": 255.8,
+            "p50_ttfb_ms": 101.0,
+            "p95_ttfb_ms": 255.8,
+            "p50_queue_ms": 0.1,
+            "requests": 12,
+            "bytes": 205959,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 64.6,
+                "ttfb_p95": 64.6,
+                "total_p50": 64.7,
+                "total_p95": 64.7,
+                "bytes": 29445
+              },
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 74.9,
+                "ttfb_p95": 74.9,
+                "total_p50": 75.0,
+                "total_p95": 75.0,
+                "bytes": 35335
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 101.0,
+                "ttfb_p95": 101.0,
+                "total_p50": 101.0,
+                "total_p95": 101.0,
+                "bytes": 2857
+              },
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 158.0,
+                "ttfb_p95": 158.0,
+                "total_p50": 162.4,
+                "total_p95": 162.4,
+                "bytes": 68545
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 95.6,
+                "ttfb_p95": 176.0,
+                "total_p50": 95.7,
+                "total_p95": 176.1,
+                "bytes": 69492
+              },
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 231.8,
+                "ttfb_p95": 231.8,
+                "total_p50": 232.1,
+                "total_p95": 232.1,
+                "bytes": 88
+              },
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 255.8,
+                "ttfb_p95": 255.8,
+                "total_p50": 255.8,
+                "total_p95": 255.8,
+                "bytes": 197
+              }
+            },
+            "readstats": {
+              "enabled": false
+            }
+          },
+          "preview_status_poll": {
+            "requests": 20,
+            "samples": 20,
+            "errors": 0,
+            "statuses": {
+              "200": 20
+            },
+            "p50_ms": 27.8,
+            "p95_ms": 28.4,
+            "mean_ms": 27.89,
+            "max_ms": 28.57,
+            "rps": 35.9,
+            "response_bytes": 88,
+            "readstats": {
+              "enabled": false
+            }
+          }
+        },
+        {
+          "film": "CD-002",
+          "round": 2,
+          "list_version": "2026-11-29T05:39:59.000000+08:00",
+          "version_field": "updated_at",
+          "cold": {
+            "wall_ms": 422.9,
+            "p50_total_ms": 144.3,
+            "p95_total_ms": 410.0,
+            "max_total_ms": 410.0,
+            "p50_ttfb_ms": 144.3,
+            "p95_ttfb_ms": 409.9,
+            "p50_queue_ms": 0.1,
+            "requests": 12,
+            "bytes": 274161,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 32.2,
+                "ttfb_p95": 32.2,
+                "total_p50": 32.3,
+                "total_p95": 32.3,
+                "bytes": 33540
+              },
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 36.9,
+                "ttfb_p95": 36.9,
+                "total_p50": 36.9,
+                "total_p95": 36.9,
+                "bytes": 37667
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 132.8,
+                "ttfb_p95": 230.1,
+                "total_p50": 132.9,
+                "total_p95": 230.1,
+                "bytes": 74428
+              },
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 280.8,
+                "ttfb_p95": 280.8,
+                "total_p50": 280.8,
+                "total_p95": 280.8,
+                "bytes": 88
+              },
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 370.1,
+                "ttfb_p95": 370.1,
+                "total_p50": 370.1,
+                "total_p95": 370.1,
+                "bytes": 197
+              },
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 392.5,
+                "ttfb_p95": 392.5,
+                "total_p50": 396.1,
+                "total_p95": 396.1,
+                "bytes": 125384
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 409.9,
+                "ttfb_p95": 409.9,
+                "total_p50": 410.0,
+                "total_p95": 410.0,
+                "bytes": 2857
+              }
+            },
+            "server_cpu_ms": 870.0,
+            "readstats": {
+              "enabled": false
+            }
+          },
+          "detail_version": "2026-11-29T05:39:59.000000+08:00",
+          "version_agree": true,
+          "hot": {
+            "wall_ms": 252.5,
+            "p50_total_ms": 78.6,
+            "p95_total_ms": 252.3,
+            "max_total_ms": 252.3,
+            "p50_ttfb_ms": 78.6,
+            "p95_ttfb_ms": 252.2,
+            "p50_queue_ms": 0.1,
+            "requests": 12,
+            "bytes": 274161,
+            "statuses": [
+              200,
+              404
+            ],
+            "errors": 1,
+            "routes": {
+              "cover": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 25.0,
+                "ttfb_p95": 25.0,
+                "total_p50": 25.0,
+                "total_p95": 25.0,
+                "bytes": 33540
+              },
+              "backdrop": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 27.9,
+                "ttfb_p95": 27.9,
+                "total_p50": 28.0,
+                "total_p95": 28.0,
+                "bytes": 37667
+              },
+              "fanart": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 74.9,
+                "ttfb_p95": 105.0,
+                "total_p50": 75.0,
+                "total_p95": 105.3,
+                "bytes": 74428
+              },
+              "preview_status": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 142.6,
+                "ttfb_p95": 142.6,
+                "total_p50": 142.7,
+                "total_p95": 142.7,
+                "bytes": 88
+              },
+              "preview": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 203.1,
+                "ttfb_p95": 203.1,
+                "total_p50": 206.8,
+                "total_p95": 206.8,
+                "bytes": 125384
+              },
+              "playback": {
+                "status": [
+                  404
+                ],
+                "ttfb_p50": 247.8,
+                "ttfb_p95": 247.8,
+                "total_p50": 247.9,
+                "total_p95": 247.9,
+                "bytes": 197
+              },
+              "detail": {
+                "status": [
+                  200
+                ],
+                "ttfb_p50": 252.2,
+                "ttfb_p95": 252.2,
+                "total_p50": 252.3,
+                "total_p95": 252.3,
+                "bytes": 2857
+              }
+            },
+            "server_cpu_ms": 310.0,
+            "readstats": {
+              "enabled": false
+            }
+          },
+          "revalidate": {
+            "wall_ms": 141.8,
+            "p50_total_ms": 60.9,
+            "p95_total_ms": 141.2,
+            "max_total_ms": 141.2,
+            "p50_ttfb_ms": 60.8,
+            "p95_ttfb_ms": 141.2,
+            "p50_queue_ms": 0.1,
+            "requests": 9,
+            "bytes": 0,
+            "statuses": [
+              304
+            ],
+            "errors": 0,
+            "routes": {
+              "cover": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 9.0,
+                "ttfb_p95": 9.0,
+                "total_p50": 9.0,
+                "total_p95": 9.0,
+                "bytes": 0
+              },
+              "backdrop": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 12.6,
+                "ttfb_p95": 12.6,
+                "total_p50": 12.6,
+                "total_p95": 12.6,
+                "bytes": 0
+              },
+              "fanart": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 60.8,
+                "ttfb_p95": 116.1,
+                "total_p50": 60.9,
+                "total_p95": 116.1,
+                "bytes": 0
+              },
+              "preview": {
+                "status": [
+                  304
+                ],
+                "ttfb_p50": 141.2,
+                "ttfb_p95": 141.2,
+                "total_p50": 141.2,
+                "total_p95": 141.2,
+                "bytes": 0
+              }
+            },
+            "readstats": {
+              "enabled": false
+            }
+          },
+          "preview_status_poll": {
+            "requests": 20,
+            "samples": 20,
+            "errors": 0,
+            "statuses": {
+              "200": 20
+            },
+            "p50_ms": 28.06,
+            "p95_ms": 29.72,
+            "mean_ms": 28.36,
+            "max_ms": 31.32,
+            "rps": 35.3,
+            "response_bytes": 88,
+            "readstats": {
+              "enabled": false
+            }
+          }
+        }
+      ],
+      "list": {
+        "status": 200,
+        "ms": 10.2,
+        "bytes": 7738
+      },
+      "final_memory": {
+        "rss_bytes": 173383680,
+        "peak_wset_bytes": null,
+        "hwm_bytes": 173383680,
+        "private_bytes": null
+      },
+      "peak_memory_seen": {
+        "rss_bytes": 173383680,
+        "peak_wset_bytes": null,
+        "hwm_bytes": 173383680,
+        "private_bytes": null
+      },
+      "summary": {
+        "cold": {
+          "n": 3,
+          "requests_per_open": 12,
+          "wall_ms": [
+            443.2,
+            439.1,
+            422.9
+          ],
+          "wall_p50_ms": 439.1,
+          "wall_p95_ms": 443.2,
+          "route_total_p50_ms": 126.9,
+          "route_p95_median_ms": 431.2,
+          "bytes_per_open": [
+            215473,
+            205959,
+            274161
+          ],
+          "bytes_p50": 215473,
+          "statuses": [
+            200,
+            404
+          ],
+          "errors": 3,
+          "read_ops": null,
+          "read_bytes": null
+        },
+        "hot": {
+          "n": 3,
+          "requests_per_open": 12,
+          "wall_ms": [
+            252.1,
+            252.8,
+            252.5
+          ],
+          "wall_p50_ms": 252.5,
+          "wall_p95_ms": 252.8,
+          "route_total_p50_ms": 78.6,
+          "route_p95_median_ms": 251.4,
+          "bytes_per_open": [
+            215473,
+            205959,
+            274161
+          ],
+          "bytes_p50": 215473,
+          "statuses": [
+            200,
+            404
+          ],
+          "errors": 3,
+          "read_ops": null,
+          "read_bytes": null
+        },
+        "revalidate": {
+          "n": 3,
+          "requests_per_open": 9,
+          "wall_ms": [
+            144.6,
+            142.6,
+            141.8
+          ],
+          "wall_p50_ms": 142.6,
+          "wall_p95_ms": 144.6,
+          "route_total_p50_ms": 72.4,
+          "route_p95_median_ms": 142.0,
+          "bytes_per_open": [
+            0,
+            0,
+            0
+          ],
+          "bytes_p50": 0,
+          "statuses": [
+            304
+          ],
+          "errors": 0,
+          "read_ops": null,
+          "read_bytes": null
+        },
+        "second_open": {
+          "n": 2,
+          "requests_per_open": 12,
+          "wall_ms": [
+            279.1,
+            281.0
+          ],
+          "wall_p50_ms": 279.1,
+          "wall_p95_ms": 281.0,
+          "route_total_p50_ms": 104.95,
+          "route_p95_median_ms": 264.45,
+          "bytes_per_open": [
+            215473,
+            205959
+          ],
+          "bytes_p50": 205959,
+          "statuses": [
+            200,
+            404
+          ],
+          "errors": 2,
+          "read_ops": null,
+          "read_bytes": null
+        },
+        "preview_status_poll": {
+          "requests": 20,
+          "p50_ms_median": 28.0,
+          "p95_ms_median": 28.4,
+          "bytes": 88,
+          "errors": 0,
+          "statuses": [
+            "200"
+          ],
+          "read_ops": null
+        },
+        "version_agree": "1/3"
+      }
+    }
+  ],
+  "command": "scripts/bench_detail_264.py --baselines perf-out/baselines-detail.json --work /home/runner/work/_temp/perf-work-detail --films 4 --rounds 3 --stills 12 --width 1280 --height 720 --diverge 2 --slots 6 --status-polls 20 --cores 4 --reseed --json perf-out/detail-264.json --report perf-out/detail-264.md"
+}

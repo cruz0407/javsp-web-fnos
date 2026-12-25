@@ -1,0 +1,23 @@
+{
+  "os": "Linux 7.0.0-1024-azure",
+  "kernel": "Linux 7.0.0-1024-azure",
+  "arch": "x86_64",
+  "cpu_model": "AMD EPYC 7763 64-Core Processor",
+  "cpu_count": 4,
+  "memory_total_bytes": 16759398400,
+  "disk_root_bytes": 154993672192,
+  "python": "3.12.16",
+  "go": "go version go1.22.12 linux/amd64",
+  "node": "v22.24.0",
+  "sqlite": "3.46.1",
+  "runner_image": "ubuntu26 / 20261214.36.1",
+  "runner_name": "GitHub Actions 1000003418",
+  "pillow": "12.3.0",
+  "fastapi": "0.168.5",
+  "uvicorn": "0.58.0",
+  "starlette": "1.11.2",
+  "pydantic": "2.14.4",
+  "psutil": "7.2.2",
+  "libwebp": "1.5.0",
+  "collected_at": "2026-12-25T16:54:13Z"
+}

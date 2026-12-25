@@ -1,0 +1,27 @@
+goos: linux
+goarch: amd64
+pkg: javsp-go/internal/artwork
+cpu: AMD EPYC 7763 64-Core Processor                
+BenchmarkFanartPathsWarm-4   	    3304	     66660 ns/op	   12249 B/op	     148 allocs/op
+BenchmarkFanartPathsWarm-4   	    3192	     66547 ns/op	   12238 B/op	     148 allocs/op
+BenchmarkFanartPathsWarm-4   	    3396	     66522 ns/op	   12246 B/op	     148 allocs/op
+BenchmarkFanartPathsCold-4   	     100	   2059159 ns/op	  438568 B/op	     397 allocs/op
+BenchmarkFanartPathsCold-4   	     100	   2048650 ns/op	  438116 B/op	     397 allocs/op
+BenchmarkFanartPathsCold-4   	     100	   2051082 ns/op	  439158 B/op	     397 allocs/op
+PASS
+ok  	javsp-go/internal/artwork	2.017s
+goos: linux
+goarch: amd64
+pkg: javsp-go/internal/imaging
+cpu: AMD EPYC 7763 64-Core Processor                
+BenchmarkWriteDerivativeCover-4          	       6	  39418419 ns/op	15576852 B/op	  202063 allocs/op
+BenchmarkWriteDerivativeCover-4          	       6	  40127072 ns/op	15576773 B/op	  202062 allocs/op
+BenchmarkWriteDerivativeCover-4          	       6	  39592450 ns/op	15576757 B/op	  202062 allocs/op
+BenchmarkWriteDerivativeFanart480-4      	       5	  47365728 ns/op	18420488 B/op	  132132 allocs/op
+BenchmarkWriteDerivativeFanart480-4      	       5	  48364987 ns/op	18420382 B/op	  132131 allocs/op
+BenchmarkWriteDerivativeFanart480-4      	       5	  47002640 ns/op	18420635 B/op	  132132 allocs/op
+BenchmarkWriteDerivativeBackdrop1280-4   	       2	 116457370 ns/op	39463360 B/op	  925681 allocs/op
+BenchmarkWriteDerivativeBackdrop1280-4   	       2	 116791741 ns/op	39463312 B/op	  925680 allocs/op
+BenchmarkWriteDerivativeBackdrop1280-4   	       2	 117693824 ns/op	39463320 B/op	  925680 allocs/op
+PASS
+ok  	javsp-go/internal/imaging	5.114s

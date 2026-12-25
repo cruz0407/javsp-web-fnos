@@ -1,0 +1,21 @@
+goos: linux
+goarch: amd64
+pkg: javsp-go/internal/tasks
+cpu: AMD EPYC 7763 64-Core Processor                
+BenchmarkScanDiscoverVideos-4         	     351	   1719676 ns/op	       122.0 entryinfo/op	       313.0 fsops/op	         1.000 stat/op	  616182 B/op	    8835 allocs/op
+BenchmarkScanDiscoverVideos-4         	     348	   1717544 ns/op	       122.0 entryinfo/op	       313.0 fsops/op	         1.000 stat/op	  615055 B/op	    8822 allocs/op
+BenchmarkScanDiscoverVideos-4         	     354	   1728189 ns/op	       122.0 entryinfo/op	       313.0 fsops/op	         1.000 stat/op	  614330 B/op	    8814 allocs/op
+BenchmarkScanClassifyGroups-4         	      15	  34841250 ns/op	      1481 fsops/op	       160.0 stat/op	 4415850 B/op	   38834 allocs/op
+BenchmarkScanClassifyGroups-4         	      16	  34340103 ns/op	      1481 fsops/op	       160.0 stat/op	 4403977 B/op	   38832 allocs/op
+BenchmarkScanClassifyGroups-4         	      16	  34177004 ns/op	      1481 fsops/op	       160.0 stat/op	 4429118 B/op	   38838 allocs/op
+BenchmarkScanClassifyGroupsCached-4   	      13	  39902561 ns/op	      1441 fsops/op	 5055326 B/op	   51812 allocs/op
+BenchmarkScanClassifyGroupsCached-4   	      13	  41787376 ns/op	      1441 fsops/op	 5089548 B/op	   51820 allocs/op
+BenchmarkScanClassifyGroupsCached-4   	      13	  40196085 ns/op	      1441 fsops/op	 5074648 B/op	   51819 allocs/op
+BenchmarkScanPrepareTasksPlan-4       	      16	  35454689 ns/op	      1677 fsops/op	 6841687 B/op	   55003 allocs/op
+BenchmarkScanPrepareTasksPlan-4       	      16	  35150588 ns/op	      1677 fsops/op	 6837196 B/op	   55034 allocs/op
+BenchmarkScanPrepareTasksPlan-4       	      15	  35578510 ns/op	      1677 fsops/op	 6841932 B/op	   55088 allocs/op
+BenchmarkScanPrepareTasksForced-4     	      19	  31961100 ns/op	       549.0 fsops/op	 6170084 B/op	   31907 allocs/op
+BenchmarkScanPrepareTasksForced-4     	      18	  32253762 ns/op	       549.0 fsops/op	 6182620 B/op	   31908 allocs/op
+BenchmarkScanPrepareTasksForced-4     	      18	  31315464 ns/op	       549.0 fsops/op	 6174459 B/op	   31913 allocs/op
+PASS
+ok  	javsp-go/internal/tasks	14.174s

@@ -1,0 +1,23 @@
+[seed] 3 films x 12 stills 1280x720 in 2.3s
+
+== 210 browser cold-detail ==
+films=3 stills=12 size=[1280, 720] diverge=2 cores=4 mask=[0, 1, 2, 3] server_cpu_ms=3360.0 browser_exit=0
+  cold: detail_ttfb=[281, 275.9000000000233, 258.5] detail_stalled=[2.8999999999650754, 1.099999999976717, 1.7000000000116415]
+        detail_ttfb p50=275.9 p95=281.0 | stalled p95=2.9
+        fanart_n=[7, 7, 7] fanart_ttfb_p50=[71.20000000001164, 53.40000000002328, 56] fanart_ttfb_p95=[131.20000000001164, 168.29999999998836, 191.59999999997672]
+        peak_concurrency=[0, 0, 0] api_requests=[12, 12, 12]
+        statuses=[{'200': 11, '404': 1}, {'200': 11, '404': 1}, {'200': 11, '404': 1}] api_bytes=[342676, 285972, 269935]
+        first_screen_ms=[0, 0, 0]
+  hot: detail_ttfb=[0, 0, 0] detail_stalled=[0, 0, 0]
+        detail_ttfb p50=0.0 p95=0.0 | stalled p95=0.0
+        fanart_n=[0, 0, 0] fanart_ttfb_p50=[0, 0, 0] fanart_ttfb_p95=[0, 0, 0]
+        peak_concurrency=[0, 0, 0] api_requests=[1, 1, 1]
+        statuses=[{'404': 1}, {'404': 1}, {'404': 1}] api_bytes=[197, 197, 197]
+        first_screen_ms=[0, 0, 0]
+  reload: detail_ttfb=[4.600000000034925, 3, 3.099999999976717] detail_stalled=[1.2999999999883585, 0.5, 1.900000000023283]
+        detail_ttfb p50=3.1 p95=4.6 | stalled p95=1.9
+        fanart_n=[7, 7, 7] fanart_ttfb_p50=[0.6000000000349246, 0.6999999999534339, 0.9000000000232831] fanart_ttfb_p95=[2.5, 2.099999999976717, 2]
+        peak_concurrency=[0, 0, 0] api_requests=[15, 15, 15]
+        statuses=[{'200': 14, '404': 1}, {'200': 14, '404': 1}, {'200': 14, '404': 1}] api_bytes=[1657, 1655, 1658]
+        first_screen_ms=[0, 0, 0]
+report: perf-out/browser-current-d2.json

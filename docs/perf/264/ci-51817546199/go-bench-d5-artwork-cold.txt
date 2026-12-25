@@ -1,0 +1,12 @@
+goos: linux
+goarch: amd64
+pkg: javsp-go/internal/artwork
+cpu: AMD EPYC 7763 64-Core Processor                
+BenchmarkColdDetailSignaturePass-4     	       1	 649786201 ns/op	187533120 B/op	    3989 allocs/op
+BenchmarkColdDetailSignaturePass-4     	       1	 636037020 ns/op	187528768 B/op	    3981 allocs/op
+BenchmarkColdDetailSignaturePass-4     	       1	 634844307 ns/op	187527904 B/op	    3977 allocs/op
+BenchmarkColdDetailSliceDerivative-4   	       1	  76754480 ns/op	15535176 B/op	   62540 allocs/op
+BenchmarkColdDetailSliceDerivative-4   	       1	  76118597 ns/op	15535016 B/op	   62539 allocs/op
+BenchmarkColdDetailSliceDerivative-4   	       1	  76508766 ns/op	15534824 B/op	   62536 allocs/op
+PASS
+ok  	javsp-go/internal/artwork	13.397s

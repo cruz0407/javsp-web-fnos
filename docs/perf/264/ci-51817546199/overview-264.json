@@ -1,0 +1,3118 @@
+{
+  "schema": 1,
+  "item": "264",
+  "generated_at": "2026-12-25T16:58:17Z",
+  "environment": {
+    "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+    "machine": "x86_64",
+    "processor": "",
+    "cpu_count": 4,
+    "python": "3.12.16",
+    "sqlite": "3.46.1"
+  },
+  "fixture_root": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/perf-fixtures",
+  "fixture_manifest": {
+    "generator": "scripts/gen_perf_fixture.py",
+    "generator_sha256": "436e3150e1c68db460e1fd83f27a6ed929601ffe9d569a744a2b7a069638d7d3",
+    "benchmark_library_sha256": "c48e8c2e76c9355d8541c22396a435ae1d97adf7df82361f7c288213516094e7",
+    "generated_at": "2026-12-25T16:54:30Z",
+    "sizes": {
+      "1000": {
+        "films": 1000,
+        "records": 1020,
+        "media_files": 4002,
+        "media_bytes": 4784899,
+        "media_tree_sha256": "dc117410d41d5ed1178069a99433e8146ce4584501f65fae7a4c65c343802c12",
+        "data_files": 8,
+        "data_bytes": 4794673,
+        "data_tree_sha256": "3f76380694f9d69a570ebc8dbf2c26a9032ef1b9eaab938df15dd8c2ce2be051",
+        "tasks_db_bytes": 4763648,
+        "tasks_db_sha256": "81fa6ba60ef9f826b7f340bf4959c0d70b557cc5474cf7fb25bd1315b9ea765a",
+        "media_dir": "media-1000",
+        "data_dir": "size-1000/data",
+        "grouped": {
+          "per_dir": 100,
+          "media_dir": "media-grouped-1000",
+          "data_dir": "size-grouped-1000/data",
+          "media_files": 2021,
+          "media_bytes": 181395,
+          "media_tree_sha256": "7794c865f1a9aad3a5b2593be356c4c9126d8e7b49381ea50a6b0b228fe056e7",
+          "data_files": 8,
+          "data_bytes": 4819257,
+          "data_tree_sha256": "741a20d1ccdcf6a20a2628f3b83f6878006d8709735f653912d86015e7ae9c7a",
+          "tasks_db_bytes": 4788224,
+          "tasks_db_sha256": "2f6b47b43abbab3dee142e45e29dc0c3af0461ee8e5137434c612db0067a3d5f"
+        },
+        "generation_seconds": 1.72
+      },
+      "10000": {
+        "films": 10000,
+        "records": 10200,
+        "media_files": 40002,
+        "media_bytes": 47858901,
+        "media_tree_sha256": "295500c6adced7929bd53a2fda38d7cd4606996efbc514109e5aaf946966f623",
+        "data_files": 8,
+        "data_bytes": 47122738,
+        "data_tree_sha256": "b99f3c5243557bae99d34dd9cb254e2536d042aedc9f997639d73ffa8927a5dd",
+        "tasks_db_bytes": 47091712,
+        "tasks_db_sha256": "dee2fa052ff378f67c65a8081da1dffcae3898bd68d2d9b501c0f412a9d73053",
+        "media_dir": "media-10000",
+        "data_dir": "size-10000/data",
+        "grouped": {
+          "per_dir": 100,
+          "media_dir": "media-grouped-10000",
+          "data_dir": "size-grouped-10000/data",
+          "media_files": 20201,
+          "media_bytes": 1823896,
+          "media_tree_sha256": "767dfe96fa22efe1ebb898a988ab1cb384492eaca43cfda5d79cd479cd06ed32",
+          "data_files": 8,
+          "data_bytes": 47368506,
+          "data_tree_sha256": "fc4b4137cb1be608388b0ff19795d267b078b7cd20a9e2aacf6ef1f80e60de27",
+          "tasks_db_bytes": 47337472,
+          "tasks_db_sha256": "7d08816279d519ee0914f517ee4e1299113b0c220afeb6a481c3f2bd7c04154f"
+        },
+        "generation_seconds": 14.76
+      }
+    }
+  },
+  "method": {
+    "cold_runs": 3,
+    "hot_requests": 200,
+    "probe_requests": 100,
+    "conditional_requests": 20,
+    "warmups": 5,
+    "clients": 5,
+    "per_client_requests": 40,
+    "probe_per_client": 20,
+    "start_timeout": 120.0,
+    "keep_work": false,
+    "cores": 4,
+    "routes": [
+      {
+        "name": "overview_limit24",
+        "path": "/api/tasks?view=overview&limit=24"
+      },
+      {
+        "name": "overview_limit1",
+        "path": "/api/tasks?view=overview&limit=1"
+      },
+      {
+        "name": "overview_nolimit",
+        "path": "/api/tasks?view=overview"
+      }
+    ],
+    "baselines": [
+      {
+        "label": "current-go",
+        "kind": "go",
+        "sha": "8ceda28d966d29ddc92a9e510e8a2d85c5521945",
+        "repo": "/home/runner/work/javsp-web-fnos/javsp-web-fnos",
+        "binary": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/perf-bin/javsp-go-current",
+        "env": {}
+      },
+      {
+        "label": "current-go-ttl0",
+        "kind": "go",
+        "sha": "8ceda28d966d29ddc92a9e510e8a2d85c5521945",
+        "repo": "/home/runner/work/javsp-web-fnos/javsp-web-fnos",
+        "binary": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/perf-bin/javsp-go-current",
+        "env": {
+          "JAVSP_LIBRARY_AVAILABILITY_TTL": "0"
+        }
+      },
+      {
+        "label": "d5-go",
+        "kind": "go",
+        "sha": "d5dcb6d460de6315ff40007421932828854a8aac",
+        "repo": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/baselines/d5",
+        "binary": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/perf-bin/javsp-go-d5",
+        "env": {}
+      },
+      {
+        "label": "3911-go",
+        "kind": "go",
+        "sha": "3911c8dc483a27d1342624ab1fb07f7cd0da03fc",
+        "repo": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/baselines/3911",
+        "binary": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/perf-bin/javsp-go-3911",
+        "env": {}
+      },
+      {
+        "label": "py-final",
+        "kind": "python",
+        "sha": "f68dc76c9af53253aa907a08f66b0e68d73dbb57",
+        "repo": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/baselines/py",
+        "python": "/opt/hostedtoolcache/Python/3.12.16/x64/bin/python",
+        "env": {}
+      }
+    ],
+    "notes": [
+      "每条基线启动时使用同一夹具 data 的全新副本；媒体目录共享只读。",
+      "冷启动/冷 overview：3 次独立新进程，login 后暂停图搜（一次 POST，不轮询），等待 CPU 静默 0.25s×2 后测首个 overview。",
+      "热探针：单条 keep-alive 连接、同一 admin cookie、Accept-Encoding: identity；先 warmup 再计时。",
+      "并发：独立连接，屏障同时起跑。",
+      "资源：psutil rss / peak_wset(Win)/private；Go 额外通过 JAVSP_GO_DIAG_ADDR 读取 /debug/memstats。",
+      "Windows 无 /proc、无 cgroup、无 PSS；跨平台绝对值不可直接比较，仅同机基线间比较。"
+    ]
+  },
+  "results": {
+    "1000": {
+      "order": [
+        "current-go",
+        "current-go-ttl0",
+        "d5-go",
+        "3911-go",
+        "py-final"
+      ],
+      "fixture": {
+        "films": 1000,
+        "records": 1020,
+        "media_files": 4002,
+        "media_bytes": 4784899,
+        "media_tree_sha256": "dc117410d41d5ed1178069a99433e8146ce4584501f65fae7a4c65c343802c12",
+        "data_files": 8,
+        "data_bytes": 4794673,
+        "data_tree_sha256": "3f76380694f9d69a570ebc8dbf2c26a9032ef1b9eaab938df15dd8c2ce2be051",
+        "tasks_db_bytes": 4763648,
+        "tasks_db_sha256": "81fa6ba60ef9f826b7f340bf4959c0d70b557cc5474cf7fb25bd1315b9ea765a",
+        "media_dir": "media-1000",
+        "data_dir": "size-1000/data",
+        "grouped": {
+          "per_dir": 100,
+          "media_dir": "media-grouped-1000",
+          "data_dir": "size-grouped-1000/data",
+          "media_files": 2021,
+          "media_bytes": 181395,
+          "media_tree_sha256": "7794c865f1a9aad3a5b2593be356c4c9126d8e7b49381ea50a6b0b228fe056e7",
+          "data_files": 8,
+          "data_bytes": 4819257,
+          "data_tree_sha256": "741a20d1ccdcf6a20a2628f3b83f6878006d8709735f653912d86015e7ae9c7a",
+          "tasks_db_bytes": 4788224,
+          "tasks_db_sha256": "2f6b47b43abbab3dee142e45e29dc0c3af0461ee8e5137434c612db0067a3d5f"
+        },
+        "generation_seconds": 1.72,
+        "data_path": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/perf-fixtures/size-1000/data",
+        "media_path": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/perf-fixtures/media-1000"
+      },
+      "cases": [
+        {
+          "label": "current-go",
+          "kind": "go",
+          "sha": "8ceda28d966d29ddc92a9e510e8a2d85c5521945",
+          "repo": "/home/runner/work/javsp-web-fnos/javsp-web-fnos",
+          "binary": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/perf-bin/javsp-go-current",
+          "env": {},
+          "cold_start": {
+            "runs_ms": [
+              42.58,
+              42.26,
+              42.19
+            ],
+            "median_ms": 42.26,
+            "min_ms": 42.19,
+            "max_ms": 42.58,
+            "p95_ms": 42.58
+          },
+          "cold_overview": {
+            "runs_ms": [
+              20.62,
+              18.66,
+              19.27
+            ],
+            "median_ms": 19.27,
+            "min_ms": 18.66,
+            "max_ms": 20.62,
+            "p95_ms": 20.62
+          },
+          "cold_runs": [
+            {
+              "start_ms": 42.58,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 55.51,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 404,
+                "ms": 0.49,
+                "image_status": 404,
+                "state": null,
+                "ready": null
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 751.1
+              },
+              "overview_ms": 20.62,
+              "overview_status": 200,
+              "overview_bytes": 33740,
+              "etag": "W/\"1bd22f084ebc758430ba9f4d9268a14916f7ec77aaf10d45994cff8092065fed\""
+            },
+            {
+              "start_ms": 42.26,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 53.55,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 404,
+                "ms": 0.51,
+                "image_status": 404,
+                "state": null,
+                "ready": null
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 751.2
+              },
+              "overview_ms": 18.66,
+              "overview_status": 200,
+              "overview_bytes": 33740,
+              "etag": "W/\"26902bd51227ba5d61ee666689548a11358542bc0588468545d028a5c576c816\""
+            },
+            {
+              "start_ms": 42.19,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 61.09,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 404,
+                "ms": 0.52,
+                "image_status": 404,
+                "state": null,
+                "ready": null
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 751.1
+              },
+              "overview_ms": 19.27,
+              "overview_status": 200,
+              "overview_bytes": 33740,
+              "etag": "W/\"fb1190eab7513086b22a2407e09acec5c7a4f2d4a8b1afdf9d9570ff920b86cc\""
+            }
+          ],
+          "main": {
+            "start_ms": 42.4,
+            "login": {
+              "ok": true,
+              "status": 200,
+              "ms": 61.22,
+              "role": "admin",
+              "cookie_reused": true
+            },
+            "pause": {
+              "status": 404,
+              "ms": 0.5,
+              "image_status": 404,
+              "state": null,
+              "ready": null
+            },
+            "cpu_quiet": {
+              "supported": true,
+              "quiet": true,
+              "waited_ms": 751.2
+            },
+            "idle_memory": {
+              "rss_bytes": 70574080,
+              "peak_wset_bytes": null,
+              "hwm_bytes": 70574080,
+              "private_bytes": null
+            },
+            "idle_heap": {
+              "heap_alloc": 34222704,
+              "heap_inuse": 36847616,
+              "heap_idle": 4472832,
+              "heap_released": 4440064,
+              "heap_sys": 41320448,
+              "heap_objects": 229215,
+              "stack_inuse": 622592,
+              "next_gc": 42747400,
+              "total_alloc": 52164720,
+              "sys": 47535368,
+              "num_gc": 7,
+              "num_forced_gc": 0,
+              "pause_total_ns": 323954,
+              "gc_cpu_fraction": 0.02092305666785712,
+              "goroutines": 18,
+              "gogc": 100,
+              "memory_limit": 9223372036854775807,
+              "uptime_seconds": 0.998388949
+            },
+            "cold_overview": {
+              "ms": 19.58,
+              "status": 200,
+              "bytes": 33740,
+              "etag": "W/\"bb4bf97b515c221eceb46e70283cf594bc6e1c8ed65bafc705fb0f91fb5ace11\""
+            },
+            "probes": {
+              "overview_limit24": {
+                "route": "/api/tasks?view=overview&limit=24",
+                "requests": 200,
+                "samples": 200,
+                "errors": 0,
+                "statuses": {
+                  "200": 200
+                },
+                "p50_ms": 0.65,
+                "p95_ms": 0.72,
+                "mean_ms": 0.66,
+                "min_ms": 0.55,
+                "max_ms": 1.71,
+                "rps": 1484.8,
+                "response_bytes": 33740,
+                "response_byte_variants": [
+                  33740
+                ],
+                "etag_variants": 1
+              },
+              "overview_limit1": {
+                "route": "/api/tasks?view=overview&limit=1",
+                "requests": 100,
+                "samples": 100,
+                "errors": 0,
+                "statuses": {
+                  "200": 100
+                },
+                "p50_ms": 0.58,
+                "p95_ms": 0.63,
+                "mean_ms": 0.58,
+                "min_ms": 0.5,
+                "max_ms": 0.67,
+                "rps": 1690.6,
+                "response_bytes": 1727,
+                "response_byte_variants": [
+                  1727
+                ],
+                "etag_variants": 1
+              },
+              "overview_nolimit": {
+                "route": "/api/tasks?view=overview",
+                "requests": 100,
+                "samples": 100,
+                "errors": 0,
+                "statuses": {
+                  "200": 100
+                },
+                "p50_ms": 0.63,
+                "p95_ms": 0.67,
+                "mean_ms": 0.62,
+                "min_ms": 0.55,
+                "max_ms": 0.69,
+                "rps": 1571.2,
+                "response_bytes": 33740,
+                "response_byte_variants": [
+                  33740
+                ],
+                "etag_variants": 1
+              }
+            },
+            "conditional": {
+              "requests": 20,
+              "not_modified": 20,
+              "hit_rate": 1.0,
+              "statuses": {
+                "304": 20
+              }
+            },
+            "concurrent": {
+              "route": "/api/tasks?view=overview&limit=24",
+              "clients": 5,
+              "per_client_requests": 40,
+              "requests": 200,
+              "samples": 200,
+              "errors": 0,
+              "statuses": {
+                "200": 200
+              },
+              "duration_ms": 69.0,
+              "rps": 2900.1,
+              "p50_ms": 1.49,
+              "p95_ms": 2.89,
+              "max_ms": 4.5
+            },
+            "concurrent_limit1": {
+              "route": "/api/tasks?view=overview&limit=1",
+              "clients": 5,
+              "per_client_requests": 20,
+              "requests": 100,
+              "samples": 100,
+              "errors": 0,
+              "statuses": {
+                "200": 100
+              },
+              "duration_ms": 31.3,
+              "rps": 3199.3,
+              "p50_ms": 1.34,
+              "p95_ms": 2.44,
+              "max_ms": 4.15
+            },
+            "expiry_probe": null,
+            "peak_memory": {
+              "rss_bytes": 73994240,
+              "peak_wset_bytes": null,
+              "hwm_bytes": 76521472,
+              "private_bytes": null
+            },
+            "peak_heap": {
+              "heap_alloc": 22205632,
+              "heap_inuse": 24731648,
+              "heap_idle": 20422656,
+              "heap_released": 6529024,
+              "heap_sys": 45154304,
+              "heap_objects": 300767,
+              "stack_inuse": 983040,
+              "next_gc": 32071712,
+              "total_alloc": 76122856,
+              "sys": 52647176,
+              "num_gc": 9,
+              "num_forced_gc": 0,
+              "pause_total_ns": 638932,
+              "gc_cpu_fraction": 0.005158609459020108,
+              "goroutines": 18,
+              "gogc": 100,
+              "memory_limit": 9223372036854775807,
+              "uptime_seconds": 1.398922144,
+              "heap_alloc_after_gc": 15088792
+            },
+            "log": "/home/runner/work/_temp/perf-work-overview/logs/current-go-1000-main.log"
+          }
+        },
+        {
+          "label": "current-go-ttl0",
+          "kind": "go",
+          "sha": "8ceda28d966d29ddc92a9e510e8a2d85c5521945",
+          "repo": "/home/runner/work/javsp-web-fnos/javsp-web-fnos",
+          "binary": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/perf-bin/javsp-go-current",
+          "env": {
+            "JAVSP_LIBRARY_AVAILABILITY_TTL": "0"
+          },
+          "cold_start": {
+            "runs_ms": [
+              42.17,
+              42.35,
+              42.58
+            ],
+            "median_ms": 42.35,
+            "min_ms": 42.17,
+            "max_ms": 42.58,
+            "p95_ms": 42.58
+          },
+          "cold_overview": {
+            "runs_ms": [
+              22.73,
+              24.48,
+              20.97
+            ],
+            "median_ms": 22.73,
+            "min_ms": 20.97,
+            "max_ms": 24.48,
+            "p95_ms": 24.48
+          },
+          "cold_runs": [
+            {
+              "start_ms": 42.17,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 63.06,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 404,
+                "ms": 0.51,
+                "image_status": 404,
+                "state": null,
+                "ready": null
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 751.2
+              },
+              "overview_ms": 22.73,
+              "overview_status": 200,
+              "overview_bytes": 33740,
+              "etag": "W/\"4c6f5322bb8643bb4ebaabb7b961addb1e33c3b309ff3a36b2f1454c75a68bbf\""
+            },
+            {
+              "start_ms": 42.35,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 55.46,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 404,
+                "ms": 0.44,
+                "image_status": 404,
+                "state": null,
+                "ready": null
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 751.1
+              },
+              "overview_ms": 24.48,
+              "overview_status": 200,
+              "overview_bytes": 33740,
+              "etag": "W/\"ad143090e33ab356fcd4e70f5b3611d64094bd325e87db051d226b90a6108912\""
+            },
+            {
+              "start_ms": 42.58,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 69.04,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 404,
+                "ms": 0.56,
+                "image_status": 404,
+                "state": null,
+                "ready": null
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 751.2
+              },
+              "overview_ms": 20.97,
+              "overview_status": 200,
+              "overview_bytes": 33740,
+              "etag": "W/\"1cfb15d0808714280a77e4581a8df7a2177c8c791b9ad4c3cb0f7257d0e9fd57\""
+            }
+          ],
+          "main": {
+            "start_ms": 42.2,
+            "login": {
+              "ok": true,
+              "status": 200,
+              "ms": 63.95,
+              "role": "admin",
+              "cookie_reused": true
+            },
+            "pause": {
+              "status": 404,
+              "ms": 0.63,
+              "image_status": 404,
+              "state": null,
+              "ready": null
+            },
+            "cpu_quiet": {
+              "supported": true,
+              "quiet": true,
+              "waited_ms": 751.1
+            },
+            "idle_memory": {
+              "rss_bytes": 70234112,
+              "peak_wset_bytes": null,
+              "hwm_bytes": 70234112,
+              "private_bytes": null
+            },
+            "idle_heap": {
+              "heap_alloc": 34222040,
+              "heap_inuse": 36675584,
+              "heap_idle": 483328,
+              "heap_released": 450560,
+              "heap_sys": 37158912,
+              "heap_objects": 229207,
+              "stack_inuse": 589824,
+              "next_gc": 42289160,
+              "total_alloc": 52260176,
+              "sys": 43078920,
+              "num_gc": 8,
+              "num_forced_gc": 0,
+              "pause_total_ns": 536677,
+              "gc_cpu_fraction": 0.029369061443526037,
+              "goroutines": 18,
+              "gogc": 100,
+              "memory_limit": 9223372036854775807,
+              "uptime_seconds": 1.001638203
+            },
+            "cold_overview": {
+              "ms": 21.78,
+              "status": 200,
+              "bytes": 33740,
+              "etag": "W/\"0fbb8f938bd06232a0170a109c7f3d9ec07aa9fb2254b5030f3e2e7b84530aa7\""
+            },
+            "probes": {
+              "overview_limit24": {
+                "route": "/api/tasks?view=overview&limit=24",
+                "requests": 200,
+                "samples": 200,
+                "errors": 0,
+                "statuses": {
+                  "200": 200
+                },
+                "p50_ms": 2.08,
+                "p95_ms": 3.09,
+                "mean_ms": 2.22,
+                "min_ms": 1.75,
+                "max_ms": 5.33,
+                "rps": 447.2,
+                "response_bytes": 33740,
+                "response_byte_variants": [
+                  33740
+                ],
+                "etag_variants": 1
+              },
+              "overview_limit1": {
+                "route": "/api/tasks?view=overview&limit=1",
+                "requests": 100,
+                "samples": 100,
+                "errors": 0,
+                "statuses": {
+                  "200": 100
+                },
+                "p50_ms": 2.11,
+                "p95_ms": 2.94,
+                "mean_ms": 2.27,
+                "min_ms": 1.8,
+                "max_ms": 7.13,
+                "rps": 438.4,
+                "response_bytes": 1727,
+                "response_byte_variants": [
+                  1727
+                ],
+                "etag_variants": 1
+              },
+              "overview_nolimit": {
+                "route": "/api/tasks?view=overview",
+                "requests": 100,
+                "samples": 100,
+                "errors": 0,
+                "statuses": {
+                  "200": 100
+                },
+                "p50_ms": 2.12,
+                "p95_ms": 3.3,
+                "mean_ms": 2.25,
+                "min_ms": 1.77,
+                "max_ms": 4.15,
+                "rps": 441.0,
+                "response_bytes": 33740,
+                "response_byte_variants": [
+                  33740
+                ],
+                "etag_variants": 1
+              }
+            },
+            "conditional": {
+              "requests": 20,
+              "not_modified": 20,
+              "hit_rate": 1.0,
+              "statuses": {
+                "304": 20
+              }
+            },
+            "concurrent": {
+              "route": "/api/tasks?view=overview&limit=24",
+              "clients": 5,
+              "per_client_requests": 40,
+              "requests": 200,
+              "samples": 200,
+              "errors": 0,
+              "statuses": {
+                "200": 200
+              },
+              "duration_ms": 133.2,
+              "rps": 1501.9,
+              "p50_ms": 3.15,
+              "p95_ms": 4.97,
+              "max_ms": 6.2
+            },
+            "concurrent_limit1": {
+              "route": "/api/tasks?view=overview&limit=1",
+              "clients": 5,
+              "per_client_requests": 20,
+              "requests": 100,
+              "samples": 100,
+              "errors": 0,
+              "statuses": {
+                "200": 100
+              },
+              "duration_ms": 66.8,
+              "rps": 1496.8,
+              "p50_ms": 3.08,
+              "p95_ms": 5.35,
+              "max_ms": 6.29
+            },
+            "expiry_probe": null,
+            "peak_memory": {
+              "rss_bytes": 70651904,
+              "peak_wset_bytes": null,
+              "hwm_bytes": 77012992,
+              "private_bytes": null
+            },
+            "peak_heap": {
+              "heap_alloc": 19970328,
+              "heap_inuse": 23199744,
+              "heap_idle": 21823488,
+              "heap_released": 10575872,
+              "heap_sys": 45023232,
+              "heap_objects": 231891,
+              "stack_inuse": 1114112,
+              "next_gc": 31703568,
+              "total_alloc": 373588848,
+              "sys": 52712712,
+              "num_gc": 31,
+              "num_forced_gc": 0,
+              "pause_total_ns": 2531132,
+              "gc_cpu_fraction": 0.014470183740474171,
+              "goroutines": 18,
+              "gogc": 100,
+              "memory_limit": 9223372036854775807,
+              "uptime_seconds": 2.211639711,
+              "heap_alloc_after_gc": 15152568
+            },
+            "log": "/home/runner/work/_temp/perf-work-overview/logs/current-go-ttl0-1000-main.log"
+          }
+        },
+        {
+          "label": "d5-go",
+          "kind": "go",
+          "sha": "d5dcb6d460de6315ff40007421932828854a8aac",
+          "repo": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/baselines/d5",
+          "binary": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/perf-bin/javsp-go-d5",
+          "env": {},
+          "cold_start": {
+            "runs_ms": [
+              42.35,
+              42.63,
+              42.37
+            ],
+            "median_ms": 42.37,
+            "min_ms": 42.35,
+            "max_ms": 42.63,
+            "p95_ms": 42.63
+          },
+          "cold_overview": {
+            "runs_ms": [
+              18.45,
+              18.78,
+              17.61
+            ],
+            "median_ms": 18.45,
+            "min_ms": 17.61,
+            "max_ms": 18.78,
+            "p95_ms": 18.78
+          },
+          "cold_runs": [
+            {
+              "start_ms": 42.35,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 64.86,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 404,
+                "ms": 0.49,
+                "image_status": 404,
+                "state": null,
+                "ready": null
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 751.2
+              },
+              "overview_ms": 18.45,
+              "overview_status": 200,
+              "overview_bytes": 32636,
+              "etag": "W/\"399d10258f25de96c58400a62e5ac98b4a0a0bceb048b3246925afeed3cf9580\""
+            },
+            {
+              "start_ms": 42.63,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 68.44,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 404,
+                "ms": 0.47,
+                "image_status": 404,
+                "state": null,
+                "ready": null
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 751.1
+              },
+              "overview_ms": 18.78,
+              "overview_status": 200,
+              "overview_bytes": 32636,
+              "etag": "W/\"ad5adb0d9ee8bff9eb8b538ab9f59ae5ffef53e31e9ee15fce2628fc44eb90b3\""
+            },
+            {
+              "start_ms": 42.37,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 64.64,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 404,
+                "ms": 0.47,
+                "image_status": 404,
+                "state": null,
+                "ready": null
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 751.2
+              },
+              "overview_ms": 17.61,
+              "overview_status": 200,
+              "overview_bytes": 32636,
+              "etag": "W/\"76a3d39e68f4f104fb8f7e67f456d6fbb71cd2f8e120cd7db7de2173440b589a\""
+            }
+          ],
+          "main": {
+            "start_ms": 42.12,
+            "login": {
+              "ok": true,
+              "status": 200,
+              "ms": 62.37,
+              "role": "admin",
+              "cookie_reused": true
+            },
+            "pause": {
+              "status": 404,
+              "ms": 0.45,
+              "image_status": 404,
+              "state": null,
+              "ready": null
+            },
+            "cpu_quiet": {
+              "supported": true,
+              "quiet": true,
+              "waited_ms": 751.0
+            },
+            "idle_memory": {
+              "rss_bytes": 70012928,
+              "peak_wset_bytes": null,
+              "hwm_bytes": 70012928,
+              "private_bytes": null
+            },
+            "idle_heap": {
+              "heap_alloc": 34182824,
+              "heap_inuse": 36732928,
+              "heap_idle": 425984,
+              "heap_released": 376832,
+              "heap_sys": 37158912,
+              "heap_objects": 227145,
+              "stack_inuse": 589824,
+              "next_gc": 42064200,
+              "total_alloc": 51224352,
+              "sys": 43341064,
+              "num_gc": 7,
+              "num_forced_gc": 0,
+              "pause_total_ns": 422618,
+              "gc_cpu_fraction": 0.03891067905741733,
+              "goroutines": 18,
+              "gogc": 100,
+              "memory_limit": 9223372036854775807,
+              "uptime_seconds": 0.999883178
+            },
+            "cold_overview": {
+              "ms": 17.97,
+              "status": 200,
+              "bytes": 32636,
+              "etag": "W/\"f7f06497367f6d62a4dd299881f0a961c23821e0b7efe5302877eaee3f247689\""
+            },
+            "probes": {
+              "overview_limit24": {
+                "route": "/api/tasks?view=overview&limit=24",
+                "requests": 200,
+                "samples": 200,
+                "errors": 0,
+                "statuses": {
+                  "200": 200
+                },
+                "p50_ms": 2.0,
+                "p95_ms": 3.16,
+                "mean_ms": 2.16,
+                "min_ms": 1.75,
+                "max_ms": 4.53,
+                "rps": 460.8,
+                "response_bytes": 32636,
+                "response_byte_variants": [
+                  32636
+                ],
+                "etag_variants": 1
+              },
+              "overview_limit1": {
+                "route": "/api/tasks?view=overview&limit=1",
+                "requests": 100,
+                "samples": 100,
+                "errors": 0,
+                "statuses": {
+                  "200": 100
+                },
+                "p50_ms": 2.0,
+                "p95_ms": 3.01,
+                "mean_ms": 2.15,
+                "min_ms": 1.72,
+                "max_ms": 5.15,
+                "rps": 462.1,
+                "response_bytes": 1681,
+                "response_byte_variants": [
+                  1681
+                ],
+                "etag_variants": 1
+              },
+              "overview_nolimit": {
+                "route": "/api/tasks?view=overview",
+                "requests": 100,
+                "samples": 100,
+                "errors": 0,
+                "statuses": {
+                  "200": 100
+                },
+                "p50_ms": 2.07,
+                "p95_ms": 3.47,
+                "mean_ms": 2.21,
+                "min_ms": 1.78,
+                "max_ms": 4.47,
+                "rps": 449.9,
+                "response_bytes": 32636,
+                "response_byte_variants": [
+                  32636
+                ],
+                "etag_variants": 1
+              }
+            },
+            "conditional": {
+              "requests": 20,
+              "not_modified": 20,
+              "hit_rate": 1.0,
+              "statuses": {
+                "304": 20
+              }
+            },
+            "concurrent": {
+              "route": "/api/tasks?view=overview&limit=24",
+              "clients": 5,
+              "per_client_requests": 40,
+              "requests": 200,
+              "samples": 200,
+              "errors": 0,
+              "statuses": {
+                "200": 200
+              },
+              "duration_ms": 135.1,
+              "rps": 1479.9,
+              "p50_ms": 3.01,
+              "p95_ms": 5.03,
+              "max_ms": 7.21
+            },
+            "concurrent_limit1": {
+              "route": "/api/tasks?view=overview&limit=1",
+              "clients": 5,
+              "per_client_requests": 20,
+              "requests": 100,
+              "samples": 100,
+              "errors": 0,
+              "statuses": {
+                "200": 100
+              },
+              "duration_ms": 64.3,
+              "rps": 1554.7,
+              "p50_ms": 2.94,
+              "p95_ms": 4.52,
+              "max_ms": 6.75
+            },
+            "expiry_probe": null,
+            "peak_memory": {
+              "rss_bytes": 70242304,
+              "peak_wset_bytes": null,
+              "hwm_bytes": 74719232,
+              "private_bytes": null
+            },
+            "peak_heap": {
+              "heap_alloc": 25487872,
+              "heap_inuse": 28418048,
+              "heap_idle": 16801792,
+              "heap_released": 10543104,
+              "heap_sys": 45219840,
+              "heap_objects": 267254,
+              "stack_inuse": 917504,
+              "next_gc": 32634304,
+              "total_alloc": 371425888,
+              "sys": 52516104,
+              "num_gc": 30,
+              "num_forced_gc": 0,
+              "pause_total_ns": 2091373,
+              "gc_cpu_fraction": 0.014310186314773644,
+              "goroutines": 18,
+              "gogc": 100,
+              "memory_limit": 9223372036854775807,
+              "uptime_seconds": 2.171883396,
+              "heap_alloc_after_gc": 15101928
+            },
+            "log": "/home/runner/work/_temp/perf-work-overview/logs/d5-go-1000-main.log"
+          }
+        },
+        {
+          "label": "3911-go",
+          "kind": "go",
+          "sha": "3911c8dc483a27d1342624ab1fb07f7cd0da03fc",
+          "repo": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/baselines/3911",
+          "binary": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/perf-bin/javsp-go-3911",
+          "env": {},
+          "cold_start": {
+            "runs_ms": [
+              42.74,
+              21.81,
+              22.06
+            ],
+            "median_ms": 22.06,
+            "min_ms": 21.81,
+            "max_ms": 42.74,
+            "p95_ms": 42.74
+          },
+          "cold_overview": {
+            "runs_ms": [
+              18.18,
+              17.69,
+              712.75
+            ],
+            "median_ms": 18.18,
+            "min_ms": 17.69,
+            "max_ms": 712.75,
+            "p95_ms": 712.75
+          },
+          "cold_runs": [
+            {
+              "start_ms": 42.74,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 63.88,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 200,
+                "ms": 0.47,
+                "image_status": 200,
+                "state": "paused",
+                "ready": false
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 751.2
+              },
+              "overview_ms": 18.18,
+              "overview_status": 200,
+              "overview_bytes": 32636,
+              "etag": "W/\"7dfe985a36a4f4aaddd737f02a5c0cf5c6ad160f589f03dac49f3ccccbf2028d\""
+            },
+            {
+              "start_ms": 21.81,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 67.71,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 200,
+                "ms": 0.41,
+                "image_status": 200,
+                "state": "paused",
+                "ready": false
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 751.2
+              },
+              "overview_ms": 17.69,
+              "overview_status": 200,
+              "overview_bytes": 32636,
+              "etag": "W/\"9d870e81f1ce3f70e9f14c1b172f761d8728fa2b35b58825e34651f4ecb2a588\""
+            },
+            {
+              "start_ms": 22.06,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 69.75,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 200,
+                "ms": 0.47,
+                "image_status": 200,
+                "state": "paused",
+                "ready": false
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 751.2
+              },
+              "overview_ms": 712.75,
+              "overview_status": 200,
+              "overview_bytes": 32636,
+              "etag": "W/\"afdba5d4c431b4b428743ac800a57bcfeea8759940a6cc156f674138ebf5f900\""
+            }
+          ],
+          "main": {
+            "start_ms": 22.25,
+            "login": {
+              "ok": true,
+              "status": 200,
+              "ms": 58.83,
+              "role": "admin",
+              "cookie_reused": true
+            },
+            "pause": {
+              "status": 200,
+              "ms": 0.43,
+              "image_status": 200,
+              "state": "paused",
+              "ready": false
+            },
+            "cpu_quiet": {
+              "supported": true,
+              "quiet": true,
+              "waited_ms": 751.2
+            },
+            "idle_memory": {
+              "rss_bytes": 70594560,
+              "peak_wset_bytes": null,
+              "hwm_bytes": 70594560,
+              "private_bytes": null
+            },
+            "idle_heap": {
+              "heap_alloc": 34125344,
+              "heap_inuse": 36986880,
+              "heap_idle": 106496,
+              "heap_released": 73728,
+              "heap_sys": 37093376,
+              "heap_objects": 226182,
+              "stack_inuse": 655360,
+              "next_gc": 41960312,
+              "total_alloc": 52090952,
+              "sys": 43341064,
+              "num_gc": 7,
+              "num_forced_gc": 0,
+              "pause_total_ns": 465025,
+              "gc_cpu_fraction": 0.045377511272210534,
+              "goroutines": 18,
+              "gogc": 100,
+              "memory_limit": 9223372036854775807,
+              "uptime_seconds": 0.976371541
+            },
+            "cold_overview": {
+              "ms": 18.64,
+              "status": 200,
+              "bytes": 32636,
+              "etag": "W/\"3e7ea7f7fbfbfa853c13a76fc83740c532d87da71909731a571a457e27a3f621\""
+            },
+            "probes": {
+              "overview_limit24": {
+                "route": "/api/tasks?view=overview&limit=24",
+                "requests": 200,
+                "samples": 200,
+                "errors": 0,
+                "statuses": {
+                  "200": 200
+                },
+                "p50_ms": 2.08,
+                "p95_ms": 3.27,
+                "mean_ms": 2.22,
+                "min_ms": 1.73,
+                "max_ms": 4.43,
+                "rps": 448.1,
+                "response_bytes": 32636,
+                "response_byte_variants": [
+                  32636
+                ],
+                "etag_variants": 1
+              },
+              "overview_limit1": {
+                "route": "/api/tasks?view=overview&limit=1",
+                "requests": 100,
+                "samples": 100,
+                "errors": 0,
+                "statuses": {
+                  "200": 100
+                },
+                "p50_ms": 2.03,
+                "p95_ms": 3.03,
+                "mean_ms": 2.17,
+                "min_ms": 1.68,
+                "max_ms": 5.48,
+                "rps": 458.1,
+                "response_bytes": 1681,
+                "response_byte_variants": [
+                  1681
+                ],
+                "etag_variants": 1
+              },
+              "overview_nolimit": {
+                "route": "/api/tasks?view=overview",
+                "requests": 100,
+                "samples": 100,
+                "errors": 0,
+                "statuses": {
+                  "200": 100
+                },
+                "p50_ms": 1.99,
+                "p95_ms": 2.9,
+                "mean_ms": 2.12,
+                "min_ms": 1.77,
+                "max_ms": 4.43,
+                "rps": 468.6,
+                "response_bytes": 32636,
+                "response_byte_variants": [
+                  32636
+                ],
+                "etag_variants": 1
+              }
+            },
+            "conditional": {
+              "requests": 20,
+              "not_modified": 20,
+              "hit_rate": 1.0,
+              "statuses": {
+                "304": 20
+              }
+            },
+            "concurrent": {
+              "route": "/api/tasks?view=overview&limit=24",
+              "clients": 5,
+              "per_client_requests": 40,
+              "requests": 200,
+              "samples": 200,
+              "errors": 0,
+              "statuses": {
+                "200": 200
+              },
+              "duration_ms": 128.4,
+              "rps": 1557.6,
+              "p50_ms": 3.0,
+              "p95_ms": 4.59,
+              "max_ms": 8.35
+            },
+            "concurrent_limit1": {
+              "route": "/api/tasks?view=overview&limit=1",
+              "clients": 5,
+              "per_client_requests": 20,
+              "requests": 100,
+              "samples": 100,
+              "errors": 0,
+              "statuses": {
+                "200": 100
+              },
+              "duration_ms": 61.2,
+              "rps": 1634.9,
+              "p50_ms": 2.76,
+              "p95_ms": 4.56,
+              "max_ms": 6.48
+            },
+            "expiry_probe": null,
+            "peak_memory": {
+              "rss_bytes": 70627328,
+              "peak_wset_bytes": null,
+              "hwm_bytes": 76083200,
+              "private_bytes": null
+            },
+            "peak_heap": {
+              "heap_alloc": 21363752,
+              "heap_inuse": 24682496,
+              "heap_idle": 20602880,
+              "heap_released": 10469376,
+              "heap_sys": 45285376,
+              "heap_objects": 238177,
+              "stack_inuse": 851968,
+              "next_gc": 32320992,
+              "total_alloc": 369903024,
+              "sys": 52712712,
+              "num_gc": 30,
+              "num_forced_gc": 0,
+              "pause_total_ns": 2495262,
+              "gc_cpu_fraction": 0.015389460168138622,
+              "goroutines": 18,
+              "gogc": 100,
+              "memory_limit": 9223372036854775807,
+              "uptime_seconds": 2.140977467,
+              "heap_alloc_after_gc": 15029544
+            },
+            "log": "/home/runner/work/_temp/perf-work-overview/logs/3911-go-1000-main.log"
+          }
+        },
+        {
+          "label": "py-final",
+          "kind": "python",
+          "sha": "f68dc76c9af53253aa907a08f66b0e68d73dbb57",
+          "repo": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/baselines/py",
+          "binary": null,
+          "env": {},
+          "cold_start": {
+            "runs_ms": [
+              837.95,
+              1083.68,
+              860.11
+            ],
+            "median_ms": 860.11,
+            "min_ms": 837.95,
+            "max_ms": 1083.68,
+            "p95_ms": 1083.68
+          },
+          "cold_overview": {
+            "runs_ms": [
+              117.07,
+              112.61,
+              114.19
+            ],
+            "median_ms": 114.19,
+            "min_ms": 112.61,
+            "max_ms": 117.07,
+            "p95_ms": 117.07
+          },
+          "cold_runs": [
+            {
+              "start_ms": 837.95,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 42.07,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 200,
+                "ms": 3.81,
+                "image_status": 200,
+                "state": "paused",
+                "ready": false
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 500.9
+              },
+              "overview_ms": 117.07,
+              "overview_status": 200,
+              "overview_bytes": 32636,
+              "etag": "W/\"37476e8593ee6fc6d997085079d98c9a1d9ddeaab7b13a9ecef1f485503fdcff\""
+            },
+            {
+              "start_ms": 1083.68,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 47.56,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 200,
+                "ms": 4.0,
+                "image_status": 200,
+                "state": "paused",
+                "ready": false
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 500.9
+              },
+              "overview_ms": 112.61,
+              "overview_status": 200,
+              "overview_bytes": 32636,
+              "etag": "W/\"6091670bdf91f5a5bdfc5b1644c15e8da002af244bfff12cd24bc5513587a696\""
+            },
+            {
+              "start_ms": 860.11,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 47.57,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 200,
+                "ms": 4.34,
+                "image_status": 200,
+                "state": "paused",
+                "ready": false
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 500.8
+              },
+              "overview_ms": 114.19,
+              "overview_status": 200,
+              "overview_bytes": 32636,
+              "etag": "W/\"5f5a1a4e0b9206d6ff3849efcd1b9ebdbe420f86459bef692469b47b494356e8\""
+            }
+          ],
+          "main": {
+            "start_ms": 857.64,
+            "login": {
+              "ok": true,
+              "status": 200,
+              "ms": 43.06,
+              "role": "admin",
+              "cookie_reused": true
+            },
+            "pause": {
+              "status": 200,
+              "ms": 3.86,
+              "image_status": 200,
+              "state": "paused",
+              "ready": false
+            },
+            "cpu_quiet": {
+              "supported": true,
+              "quiet": true,
+              "waited_ms": 500.8
+            },
+            "idle_memory": {
+              "rss_bytes": 89640960,
+              "peak_wset_bytes": null,
+              "hwm_bytes": 94855168,
+              "private_bytes": null
+            },
+            "idle_heap": null,
+            "cold_overview": {
+              "ms": 117.27,
+              "status": 200,
+              "bytes": 32636,
+              "etag": "W/\"8ffa1c0b804ff55947d335c218e3df9f87cd3634c44bd451363728d87ef8500b\""
+            },
+            "probes": {
+              "overview_limit24": {
+                "route": "/api/tasks?view=overview&limit=24",
+                "requests": 200,
+                "samples": 200,
+                "errors": 0,
+                "statuses": {
+                  "200": 200
+                },
+                "p50_ms": 15.54,
+                "p95_ms": 16.09,
+                "mean_ms": 15.5,
+                "min_ms": 13.88,
+                "max_ms": 16.6,
+                "rps": 64.4,
+                "response_bytes": 32636,
+                "response_byte_variants": [
+                  32636
+                ],
+                "etag_variants": 1
+              },
+              "overview_limit1": {
+                "route": "/api/tasks?view=overview&limit=1",
+                "requests": 100,
+                "samples": 100,
+                "errors": 0,
+                "statuses": {
+                  "200": 100
+                },
+                "p50_ms": 15.41,
+                "p95_ms": 16.08,
+                "mean_ms": 15.39,
+                "min_ms": 14.27,
+                "max_ms": 16.97,
+                "rps": 64.9,
+                "response_bytes": 1681,
+                "response_byte_variants": [
+                  1681
+                ],
+                "etag_variants": 1
+              },
+              "overview_nolimit": {
+                "route": "/api/tasks?view=overview",
+                "requests": 100,
+                "samples": 100,
+                "errors": 0,
+                "statuses": {
+                  "200": 100
+                },
+                "p50_ms": 15.59,
+                "p95_ms": 16.01,
+                "mean_ms": 15.55,
+                "min_ms": 14.63,
+                "max_ms": 16.79,
+                "rps": 64.2,
+                "response_bytes": 32636,
+                "response_byte_variants": [
+                  32636
+                ],
+                "etag_variants": 1
+              }
+            },
+            "conditional": {
+              "requests": 20,
+              "not_modified": 20,
+              "hit_rate": 1.0,
+              "statuses": {
+                "304": 20
+              }
+            },
+            "concurrent": {
+              "route": "/api/tasks?view=overview&limit=24",
+              "clients": 5,
+              "per_client_requests": 40,
+              "requests": 200,
+              "samples": 200,
+              "errors": 0,
+              "statuses": {
+                "200": 200
+              },
+              "duration_ms": 1280.5,
+              "rps": 156.2,
+              "p50_ms": 31.84,
+              "p95_ms": 39.2,
+              "max_ms": 52.56
+            },
+            "concurrent_limit1": {
+              "route": "/api/tasks?view=overview&limit=1",
+              "clients": 5,
+              "per_client_requests": 20,
+              "requests": 100,
+              "samples": 100,
+              "errors": 0,
+              "statuses": {
+                "200": 100
+              },
+              "duration_ms": 654.8,
+              "rps": 152.7,
+              "p50_ms": 32.36,
+              "p95_ms": 41.75,
+              "max_ms": 56.23
+            },
+            "expiry_probe": null,
+            "peak_memory": {
+              "rss_bytes": 101535744,
+              "peak_wset_bytes": null,
+              "hwm_bytes": 101535744,
+              "private_bytes": null
+            },
+            "peak_heap": null,
+            "log": "/home/runner/work/_temp/perf-work-overview/logs/py-final-1000-main.log"
+          }
+        }
+      ]
+    },
+    "10000": {
+      "order": [
+        "py-final",
+        "3911-go",
+        "d5-go",
+        "current-go-ttl0",
+        "current-go"
+      ],
+      "fixture": {
+        "films": 10000,
+        "records": 10200,
+        "media_files": 40002,
+        "media_bytes": 47858901,
+        "media_tree_sha256": "295500c6adced7929bd53a2fda38d7cd4606996efbc514109e5aaf946966f623",
+        "data_files": 8,
+        "data_bytes": 47122738,
+        "data_tree_sha256": "b99f3c5243557bae99d34dd9cb254e2536d042aedc9f997639d73ffa8927a5dd",
+        "tasks_db_bytes": 47091712,
+        "tasks_db_sha256": "dee2fa052ff378f67c65a8081da1dffcae3898bd68d2d9b501c0f412a9d73053",
+        "media_dir": "media-10000",
+        "data_dir": "size-10000/data",
+        "grouped": {
+          "per_dir": 100,
+          "media_dir": "media-grouped-10000",
+          "data_dir": "size-grouped-10000/data",
+          "media_files": 20201,
+          "media_bytes": 1823896,
+          "media_tree_sha256": "767dfe96fa22efe1ebb898a988ab1cb384492eaca43cfda5d79cd479cd06ed32",
+          "data_files": 8,
+          "data_bytes": 47368506,
+          "data_tree_sha256": "fc4b4137cb1be608388b0ff19795d267b078b7cd20a9e2aacf6ef1f80e60de27",
+          "tasks_db_bytes": 47337472,
+          "tasks_db_sha256": "7d08816279d519ee0914f517ee4e1299113b0c220afeb6a481c3f2bd7c04154f"
+        },
+        "generation_seconds": 14.76,
+        "data_path": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/perf-fixtures/size-10000/data",
+        "media_path": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/perf-fixtures/media-10000"
+      },
+      "cases": [
+        {
+          "label": "py-final",
+          "kind": "python",
+          "sha": "f68dc76c9af53253aa907a08f66b0e68d73dbb57",
+          "repo": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/baselines/py",
+          "binary": null,
+          "env": {},
+          "cold_start": {
+            "runs_ms": [
+              900.43,
+              900.95,
+              878.03
+            ],
+            "median_ms": 900.43,
+            "min_ms": 878.03,
+            "max_ms": 900.95,
+            "p95_ms": 900.95
+          },
+          "cold_overview": {
+            "runs_ms": [
+              981.52,
+              988.85,
+              983.61
+            ],
+            "median_ms": 983.61,
+            "min_ms": 981.52,
+            "max_ms": 988.85,
+            "p95_ms": 988.85
+          },
+          "cold_runs": [
+            {
+              "start_ms": 900.43,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 44.55,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 200,
+                "ms": 3.85,
+                "image_status": 200,
+                "state": "paused",
+                "ready": false
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 500.8
+              },
+              "overview_ms": 981.52,
+              "overview_status": 200,
+              "overview_bytes": 32755,
+              "etag": "W/\"95902311ee9549e281481d789a7a2926ec64dfcb246a1c55469873a750d03dd7\""
+            },
+            {
+              "start_ms": 900.95,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 48.85,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 200,
+                "ms": 4.08,
+                "image_status": 200,
+                "state": "paused",
+                "ready": false
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 500.8
+              },
+              "overview_ms": 988.85,
+              "overview_status": 200,
+              "overview_bytes": 32755,
+              "etag": "W/\"9922223f58f915919d128cd69d99a80bacc559beda69bb204896fa83310bda39\""
+            },
+            {
+              "start_ms": 878.03,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 41.8,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 200,
+                "ms": 3.91,
+                "image_status": 200,
+                "state": "paused",
+                "ready": false
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 500.8
+              },
+              "overview_ms": 983.61,
+              "overview_status": 200,
+              "overview_bytes": 32755,
+              "etag": "W/\"839190b593027c745ec4d5f65a45d63a74f0f2dfbd487b254ac84ab5dc63239b\""
+            }
+          ],
+          "main": {
+            "start_ms": 902.0,
+            "login": {
+              "ok": true,
+              "status": 200,
+              "ms": 44.94,
+              "role": "admin",
+              "cookie_reused": true
+            },
+            "pause": {
+              "status": 200,
+              "ms": 4.38,
+              "image_status": 200,
+              "state": "paused",
+              "ready": false
+            },
+            "cpu_quiet": {
+              "supported": true,
+              "quiet": true,
+              "waited_ms": 500.9
+            },
+            "idle_memory": {
+              "rss_bytes": 89632768,
+              "peak_wset_bytes": null,
+              "hwm_bytes": 94896128,
+              "private_bytes": null
+            },
+            "idle_heap": null,
+            "cold_overview": {
+              "ms": 999.2,
+              "status": 200,
+              "bytes": 32755,
+              "etag": "W/\"cf2d2380965b6c8b87a422e7866b7b5926f6bf3b8d63a71a3c72e0363dca09f8\""
+            },
+            "probes": {
+              "overview_limit24": {
+                "route": "/api/tasks?view=overview&limit=24",
+                "requests": 200,
+                "samples": 200,
+                "errors": 0,
+                "statuses": {
+                  "200": 200
+                },
+                "p50_ms": 120.69,
+                "p95_ms": 125.48,
+                "mean_ms": 120.42,
+                "min_ms": 72.33,
+                "max_ms": 126.57,
+                "rps": 8.3,
+                "response_bytes": 32755,
+                "response_byte_variants": [
+                  32755
+                ],
+                "etag_variants": 1
+              },
+              "overview_limit1": {
+                "route": "/api/tasks?view=overview&limit=1",
+                "requests": 100,
+                "samples": 100,
+                "errors": 0,
+                "statuses": {
+                  "200": 100
+                },
+                "p50_ms": 120.2,
+                "p95_ms": 124.46,
+                "mean_ms": 120.63,
+                "min_ms": 117.21,
+                "max_ms": 125.82,
+                "rps": 8.3,
+                "response_bytes": 1687,
+                "response_byte_variants": [
+                  1687
+                ],
+                "etag_variants": 1
+              },
+              "overview_nolimit": {
+                "route": "/api/tasks?view=overview",
+                "requests": 100,
+                "samples": 100,
+                "errors": 0,
+                "statuses": {
+                  "200": 100
+                },
+                "p50_ms": 120.56,
+                "p95_ms": 125.06,
+                "mean_ms": 120.83,
+                "min_ms": 112.62,
+                "max_ms": 128.54,
+                "rps": 8.3,
+                "response_bytes": 32755,
+                "response_byte_variants": [
+                  32755
+                ],
+                "etag_variants": 1
+              }
+            },
+            "conditional": {
+              "requests": 20,
+              "not_modified": 20,
+              "hit_rate": 1.0,
+              "statuses": {
+                "304": 20
+              }
+            },
+            "concurrent": {
+              "route": "/api/tasks?view=overview&limit=24",
+              "clients": 5,
+              "per_client_requests": 40,
+              "requests": 200,
+              "samples": 200,
+              "errors": 0,
+              "statuses": {
+                "200": 200
+              },
+              "duration_ms": 5474.7,
+              "rps": 36.5,
+              "p50_ms": 136.79,
+              "p95_ms": 143.91,
+              "max_ms": 147.99
+            },
+            "concurrent_limit1": {
+              "route": "/api/tasks?view=overview&limit=1",
+              "clients": 5,
+              "per_client_requests": 20,
+              "requests": 100,
+              "samples": 100,
+              "errors": 0,
+              "statuses": {
+                "200": 100
+              },
+              "duration_ms": 2759.5,
+              "rps": 36.2,
+              "p50_ms": 137.94,
+              "p95_ms": 144.85,
+              "max_ms": 146.26
+            },
+            "expiry_probe": null,
+            "peak_memory": {
+              "rss_bytes": 183762944,
+              "peak_wset_bytes": null,
+              "hwm_bytes": 183762944,
+              "private_bytes": null
+            },
+            "peak_heap": null,
+            "log": "/home/runner/work/_temp/perf-work-overview/logs/py-final-10000-main.log"
+          }
+        },
+        {
+          "label": "3911-go",
+          "kind": "go",
+          "sha": "3911c8dc483a27d1342624ab1fb07f7cd0da03fc",
+          "repo": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/baselines/3911",
+          "binary": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/perf-bin/javsp-go-3911",
+          "env": {},
+          "cold_start": {
+            "runs_ms": [
+              83.14,
+              83.21,
+              82.84
+            ],
+            "median_ms": 83.14,
+            "min_ms": 82.84,
+            "max_ms": 83.21,
+            "p95_ms": 83.21
+          },
+          "cold_overview": {
+            "runs_ms": [
+              42.06,
+              44.46,
+              41.42
+            ],
+            "median_ms": 42.06,
+            "min_ms": 41.42,
+            "max_ms": 44.46,
+            "p95_ms": 44.46
+          },
+          "cold_runs": [
+            {
+              "start_ms": 83.14,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 55.97,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 200,
+                "ms": 0.46,
+                "image_status": 200,
+                "state": "paused",
+                "ready": false
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 1253.2
+              },
+              "overview_ms": 42.06,
+              "overview_status": 200,
+              "overview_bytes": 32755,
+              "etag": "W/\"d906aead42b2252dabf87b80d80ebd728e2f5b7e43083d77e91c99670435a623\""
+            },
+            {
+              "start_ms": 83.21,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 65.84,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 200,
+                "ms": 0.46,
+                "image_status": 200,
+                "state": "paused",
+                "ready": false
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 1251.8
+              },
+              "overview_ms": 44.46,
+              "overview_status": 200,
+              "overview_bytes": 32755,
+              "etag": "W/\"889052be5191423d2027d6af0b0b2ab76a4d66495182e95f3d5abbbb60e6adfe\""
+            },
+            {
+              "start_ms": 82.84,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 58.69,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 200,
+                "ms": 0.49,
+                "image_status": 200,
+                "state": "paused",
+                "ready": false
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 1252.4
+              },
+              "overview_ms": 41.42,
+              "overview_status": 200,
+              "overview_bytes": 32755,
+              "etag": "W/\"d922e360caea6575e1e4d06cb28146d03590fbf3be5d9c13f2640c87f16f8baa\""
+            }
+          ],
+          "main": {
+            "start_ms": 82.93,
+            "login": {
+              "ok": true,
+              "status": 200,
+              "ms": 68.73,
+              "role": "admin",
+              "cookie_reused": true
+            },
+            "pause": {
+              "status": 200,
+              "ms": 0.57,
+              "image_status": 200,
+              "state": "paused",
+              "ready": false
+            },
+            "cpu_quiet": {
+              "supported": true,
+              "quiet": true,
+              "waited_ms": 1252.7
+            },
+            "idle_memory": {
+              "rss_bytes": 140918784,
+              "peak_wset_bytes": null,
+              "hwm_bytes": 140918784,
+              "private_bytes": null
+            },
+            "idle_heap": {
+              "heap_alloc": 77017136,
+              "heap_inuse": 86679552,
+              "heap_idle": 21782528,
+              "heap_released": 4079616,
+              "heap_sys": 108462080,
+              "heap_objects": 1049357,
+              "stack_inuse": 589824,
+              "next_gc": 121998648,
+              "total_alloc": 180907224,
+              "sys": 116646168,
+              "num_gc": 12,
+              "num_forced_gc": 0,
+              "pause_total_ns": 831112,
+              "gc_cpu_fraction": 0.03850595757041267,
+              "goroutines": 18,
+              "gogc": 100,
+              "memory_limit": 9223372036854775807,
+              "uptime_seconds": 1.5482768409999998
+            },
+            "cold_overview": {
+              "ms": 38.69,
+              "status": 200,
+              "bytes": 32755,
+              "etag": "W/\"3f97b2b73a3dae512ed002d77018bd21ecbbdbb116a44bfd84af510d8a2a9797\""
+            },
+            "probes": {
+              "overview_limit24": {
+                "route": "/api/tasks?view=overview&limit=24",
+                "requests": 200,
+                "samples": 200,
+                "errors": 0,
+                "statuses": {
+                  "200": 200
+                },
+                "p50_ms": 16.49,
+                "p95_ms": 31.2,
+                "mean_ms": 18.3,
+                "min_ms": 14.09,
+                "max_ms": 34.03,
+                "rps": 54.6,
+                "response_bytes": 32755,
+                "response_byte_variants": [
+                  32755
+                ],
+                "etag_variants": 1
+              },
+              "overview_limit1": {
+                "route": "/api/tasks?view=overview&limit=1",
+                "requests": 100,
+                "samples": 100,
+                "errors": 0,
+                "statuses": {
+                  "200": 100
+                },
+                "p50_ms": 16.9,
+                "p95_ms": 31.31,
+                "mean_ms": 18.29,
+                "min_ms": 14.51,
+                "max_ms": 33.67,
+                "rps": 54.6,
+                "response_bytes": 1687,
+                "response_byte_variants": [
+                  1687
+                ],
+                "etag_variants": 1
+              },
+              "overview_nolimit": {
+                "route": "/api/tasks?view=overview",
+                "requests": 100,
+                "samples": 100,
+                "errors": 0,
+                "statuses": {
+                  "200": 100
+                },
+                "p50_ms": 17.27,
+                "p95_ms": 31.45,
+                "mean_ms": 19.33,
+                "min_ms": 14.43,
+                "max_ms": 37.27,
+                "rps": 51.7,
+                "response_bytes": 32755,
+                "response_byte_variants": [
+                  32755
+                ],
+                "etag_variants": 1
+              }
+            },
+            "conditional": {
+              "requests": 20,
+              "not_modified": 20,
+              "hit_rate": 1.0,
+              "statuses": {
+                "304": 20
+              }
+            },
+            "concurrent": {
+              "route": "/api/tasks?view=overview&limit=24",
+              "clients": 5,
+              "per_client_requests": 40,
+              "requests": 200,
+              "samples": 200,
+              "errors": 0,
+              "statuses": {
+                "200": 200
+              },
+              "duration_ms": 1199.9,
+              "rps": 166.7,
+              "p50_ms": 27.66,
+              "p95_ms": 47.26,
+              "max_ms": 87.08
+            },
+            "concurrent_limit1": {
+              "route": "/api/tasks?view=overview&limit=1",
+              "clients": 5,
+              "per_client_requests": 20,
+              "requests": 100,
+              "samples": 100,
+              "errors": 0,
+              "statuses": {
+                "200": 100
+              },
+              "duration_ms": 433.1,
+              "rps": 230.9,
+              "p50_ms": 18.05,
+              "p95_ms": 35.53,
+              "max_ms": 57.21
+            },
+            "expiry_probe": null,
+            "peak_memory": {
+              "rss_bytes": 153210880,
+              "peak_wset_bytes": null,
+              "hwm_bytes": 159268864,
+              "private_bytes": null
+            },
+            "peak_heap": {
+              "heap_alloc": 89519392,
+              "heap_inuse": 99450880,
+              "heap_idle": 21102592,
+              "heap_released": 6864896,
+              "heap_sys": 120553472,
+              "heap_objects": 922179,
+              "stack_inuse": 1081344,
+              "next_gc": 110994000,
+              "total_alloc": 2924443056,
+              "sys": 130261272,
+              "num_gc": 69,
+              "num_forced_gc": 0,
+              "pause_total_ns": 6921961,
+              "gc_cpu_fraction": 0.03143155107112272,
+              "goroutines": 18,
+              "gogc": 100,
+              "memory_limit": 9223372036854775807,
+              "uptime_seconds": 11.479319145,
+              "heap_alloc_after_gc": 52041200
+            },
+            "log": "/home/runner/work/_temp/perf-work-overview/logs/3911-go-10000-main.log"
+          }
+        },
+        {
+          "label": "d5-go",
+          "kind": "go",
+          "sha": "d5dcb6d460de6315ff40007421932828854a8aac",
+          "repo": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/baselines/d5",
+          "binary": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/perf-bin/javsp-go-d5",
+          "env": {},
+          "cold_start": {
+            "runs_ms": [
+              125.16,
+              123.69,
+              124.15
+            ],
+            "median_ms": 124.15,
+            "min_ms": 123.69,
+            "max_ms": 125.16,
+            "p95_ms": 125.16
+          },
+          "cold_overview": {
+            "runs_ms": [
+              40.83,
+              41.1,
+              40.13
+            ],
+            "median_ms": 40.83,
+            "min_ms": 40.13,
+            "max_ms": 41.1,
+            "p95_ms": 41.1
+          },
+          "cold_runs": [
+            {
+              "start_ms": 125.16,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 72.86,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 404,
+                "ms": 0.5,
+                "image_status": 404,
+                "state": null,
+                "ready": null
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 1251.8
+              },
+              "overview_ms": 40.83,
+              "overview_status": 200,
+              "overview_bytes": 32755,
+              "etag": "W/\"e7ab23f18cbe7fa5907efdfaff96ed8cc1865a93dff9ede25c6a86684634b415\""
+            },
+            {
+              "start_ms": 123.69,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 66.16,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 404,
+                "ms": 0.5,
+                "image_status": 404,
+                "state": null,
+                "ready": null
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 1251.7
+              },
+              "overview_ms": 41.1,
+              "overview_status": 200,
+              "overview_bytes": 32755,
+              "etag": "W/\"3508bd602f11dbd32408d0b57a04dff4cad3b5b7bea212f03dd403a40d303435\""
+            },
+            {
+              "start_ms": 124.15,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 65.87,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 404,
+                "ms": 1.64,
+                "image_status": 404,
+                "state": null,
+                "ready": null
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 1251.9
+              },
+              "overview_ms": 40.13,
+              "overview_status": 200,
+              "overview_bytes": 32755,
+              "etag": "W/\"ae202bb7419981dd9665780ed4383f28f526cf8708a4da3294f54edad5489950\""
+            }
+          ],
+          "main": {
+            "start_ms": 123.81,
+            "login": {
+              "ok": true,
+              "status": 200,
+              "ms": 57.58,
+              "role": "admin",
+              "cookie_reused": true
+            },
+            "pause": {
+              "status": 404,
+              "ms": 0.45,
+              "image_status": 404,
+              "state": null,
+              "ready": null
+            },
+            "cpu_quiet": {
+              "supported": true,
+              "quiet": true,
+              "waited_ms": 1253.2
+            },
+            "idle_memory": {
+              "rss_bytes": 137355264,
+              "peak_wset_bytes": null,
+              "hwm_bytes": 137355264,
+              "private_bytes": null
+            },
+            "idle_heap": {
+              "heap_alloc": 85336720,
+              "heap_inuse": 93896704,
+              "heap_idle": 10371072,
+              "heap_released": 2621440,
+              "heap_sys": 104267776,
+              "heap_objects": 1050405,
+              "stack_inuse": 589824,
+              "next_gc": 97288552,
+              "total_alloc": 179593152,
+              "sys": 112451864,
+              "num_gc": 11,
+              "num_forced_gc": 0,
+              "pause_total_ns": 714143,
+              "gc_cpu_fraction": 0.03245071887189085,
+              "goroutines": 18,
+              "gogc": 100,
+              "memory_limit": 9223372036854775807,
+              "uptime_seconds": 1.578077279
+            },
+            "cold_overview": {
+              "ms": 60.16,
+              "status": 200,
+              "bytes": 32755,
+              "etag": "W/\"c6e812ca99dc872687162089d23888a1d1228f7ecd0c2f78c1504f33d1dff408\""
+            },
+            "probes": {
+              "overview_limit24": {
+                "route": "/api/tasks?view=overview&limit=24",
+                "requests": 200,
+                "samples": 200,
+                "errors": 0,
+                "statuses": {
+                  "200": 200
+                },
+                "p50_ms": 17.45,
+                "p95_ms": 32.83,
+                "mean_ms": 20.03,
+                "min_ms": 14.24,
+                "max_ms": 43.53,
+                "rps": 49.9,
+                "response_bytes": 32755,
+                "response_byte_variants": [
+                  32755
+                ],
+                "etag_variants": 1
+              },
+              "overview_limit1": {
+                "route": "/api/tasks?view=overview&limit=1",
+                "requests": 100,
+                "samples": 100,
+                "errors": 0,
+                "statuses": {
+                  "200": 100
+                },
+                "p50_ms": 16.76,
+                "p95_ms": 31.74,
+                "mean_ms": 18.85,
+                "min_ms": 15.71,
+                "max_ms": 33.52,
+                "rps": 53.0,
+                "response_bytes": 1687,
+                "response_byte_variants": [
+                  1687
+                ],
+                "etag_variants": 1
+              },
+              "overview_nolimit": {
+                "route": "/api/tasks?view=overview",
+                "requests": 100,
+                "samples": 100,
+                "errors": 0,
+                "statuses": {
+                  "200": 100
+                },
+                "p50_ms": 16.6,
+                "p95_ms": 31.02,
+                "mean_ms": 18.48,
+                "min_ms": 14.52,
+                "max_ms": 32.37,
+                "rps": 54.0,
+                "response_bytes": 32755,
+                "response_byte_variants": [
+                  32755
+                ],
+                "etag_variants": 1
+              }
+            },
+            "conditional": {
+              "requests": 20,
+              "not_modified": 20,
+              "hit_rate": 1.0,
+              "statuses": {
+                "304": 20
+              }
+            },
+            "concurrent": {
+              "route": "/api/tasks?view=overview&limit=24",
+              "clients": 5,
+              "per_client_requests": 40,
+              "requests": 200,
+              "samples": 200,
+              "errors": 0,
+              "statuses": {
+                "200": 200
+              },
+              "duration_ms": 826.4,
+              "rps": 242.0,
+              "p50_ms": 17.75,
+              "p95_ms": 34.57,
+              "max_ms": 58.0
+            },
+            "concurrent_limit1": {
+              "route": "/api/tasks?view=overview&limit=1",
+              "clients": 5,
+              "per_client_requests": 20,
+              "requests": 100,
+              "samples": 100,
+              "errors": 0,
+              "statuses": {
+                "200": 100
+              },
+              "duration_ms": 423.9,
+              "rps": 235.9,
+              "p50_ms": 18.78,
+              "p95_ms": 32.57,
+              "max_ms": 46.8
+            },
+            "expiry_probe": null,
+            "peak_memory": {
+              "rss_bytes": 155140096,
+              "peak_wset_bytes": null,
+              "hwm_bytes": 155140096,
+              "private_bytes": null
+            },
+            "peak_heap": {
+              "heap_alloc": 84188824,
+              "heap_inuse": 92512256,
+              "heap_idle": 23650304,
+              "heap_released": 524288,
+              "heap_sys": 116162560,
+              "heap_objects": 893217,
+              "stack_inuse": 1277952,
+              "next_gc": 110675808,
+              "total_alloc": 2912169520,
+              "sys": 126279960,
+              "num_gc": 68,
+              "num_forced_gc": 0,
+              "pause_total_ns": 6266094,
+              "gc_cpu_fraction": 0.02999867898954989,
+              "goroutines": 18,
+              "gogc": 100,
+              "memory_limit": 9223372036854775807,
+              "uptime_seconds": 11.305920396,
+              "heap_alloc_after_gc": 52125848
+            },
+            "log": "/home/runner/work/_temp/perf-work-overview/logs/d5-go-10000-main.log"
+          }
+        },
+        {
+          "label": "current-go-ttl0",
+          "kind": "go",
+          "sha": "8ceda28d966d29ddc92a9e510e8a2d85c5521945",
+          "repo": "/home/runner/work/javsp-web-fnos/javsp-web-fnos",
+          "binary": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/perf-bin/javsp-go-current",
+          "env": {
+            "JAVSP_LIBRARY_AVAILABILITY_TTL": "0"
+          },
+          "cold_start": {
+            "runs_ms": [
+              164.62,
+              164.34,
+              166.03
+            ],
+            "median_ms": 164.62,
+            "min_ms": 164.34,
+            "max_ms": 166.03,
+            "p95_ms": 166.03
+          },
+          "cold_overview": {
+            "runs_ms": [
+              73.15,
+              86.94,
+              72.09
+            ],
+            "median_ms": 73.15,
+            "min_ms": 72.09,
+            "max_ms": 86.94,
+            "p95_ms": 86.94
+          },
+          "cold_runs": [
+            {
+              "start_ms": 164.62,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 49.18,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 404,
+                "ms": 0.51,
+                "image_status": 404,
+                "state": null,
+                "ready": null
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 1504.4
+              },
+              "overview_ms": 73.15,
+              "overview_status": 200,
+              "overview_bytes": 33859,
+              "etag": "W/\"63959d7af0e2b7c10bac643ece601a349116c36e772270edbc0bc6a4a37918c0\""
+            },
+            {
+              "start_ms": 164.34,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 49.67,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 404,
+                "ms": 0.41,
+                "image_status": 404,
+                "state": null,
+                "ready": null
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 1502.0
+              },
+              "overview_ms": 86.94,
+              "overview_status": 200,
+              "overview_bytes": 33859,
+              "etag": "W/\"8be02f9fb7f82b710801ed2d4b9312b380f8f1b805f10040b037921c191b5da5\""
+            },
+            {
+              "start_ms": 166.03,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 55.02,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 404,
+                "ms": 0.44,
+                "image_status": 404,
+                "state": null,
+                "ready": null
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 1502.0
+              },
+              "overview_ms": 72.09,
+              "overview_status": 200,
+              "overview_bytes": 33859,
+              "etag": "W/\"7d159e4c8ea687cab826bb4df5bdf270a528a4a953f0689fa11633fe59346d25\""
+            }
+          ],
+          "main": {
+            "start_ms": 165.33,
+            "login": {
+              "ok": true,
+              "status": 200,
+              "ms": 52.87,
+              "role": "admin",
+              "cookie_reused": true
+            },
+            "pause": {
+              "status": 404,
+              "ms": 0.5,
+              "image_status": 404,
+              "state": null,
+              "ready": null
+            },
+            "cpu_quiet": {
+              "supported": true,
+              "quiet": true,
+              "waited_ms": 1502.1
+            },
+            "idle_memory": {
+              "rss_bytes": 132927488,
+              "peak_wset_bytes": null,
+              "hwm_bytes": 132927488,
+              "private_bytes": null
+            },
+            "idle_heap": {
+              "heap_alloc": 64592040,
+              "heap_inuse": 73965568,
+              "heap_idle": 26107904,
+              "heap_released": 3842048,
+              "heap_sys": 100073472,
+              "heap_objects": 1032872,
+              "stack_inuse": 589824,
+              "next_gc": 110634488,
+              "total_alloc": 189514440,
+              "sys": 108519704,
+              "num_gc": 13,
+              "num_forced_gc": 0,
+              "pause_total_ns": 683073,
+              "gc_cpu_fraction": 0.025062759126262362,
+              "goroutines": 18,
+              "gogc": 100,
+              "memory_limit": 9223372036854775807,
+              "uptime_seconds": 1.864249184
+            },
+            "cold_overview": {
+              "ms": 71.41,
+              "status": 200,
+              "bytes": 33859,
+              "etag": "W/\"7dd438d42acec408d1ab4c2e215784f8a2dc402069a9ea7fc9576531cc2d5c9a\""
+            },
+            "probes": {
+              "overview_limit24": {
+                "route": "/api/tasks?view=overview&limit=24",
+                "requests": 200,
+                "samples": 200,
+                "errors": 0,
+                "statuses": {
+                  "200": 200
+                },
+                "p50_ms": 16.62,
+                "p95_ms": 32.61,
+                "mean_ms": 19.58,
+                "min_ms": 14.9,
+                "max_ms": 67.73,
+                "rps": 51.0,
+                "response_bytes": 33859,
+                "response_byte_variants": [
+                  33859
+                ],
+                "etag_variants": 1
+              },
+              "overview_limit1": {
+                "route": "/api/tasks?view=overview&limit=1",
+                "requests": 100,
+                "samples": 100,
+                "errors": 0,
+                "statuses": {
+                  "200": 100
+                },
+                "p50_ms": 16.24,
+                "p95_ms": 30.67,
+                "mean_ms": 18.93,
+                "min_ms": 14.26,
+                "max_ms": 54.47,
+                "rps": 52.8,
+                "response_bytes": 1733,
+                "response_byte_variants": [
+                  1733
+                ],
+                "etag_variants": 1
+              },
+              "overview_nolimit": {
+                "route": "/api/tasks?view=overview",
+                "requests": 100,
+                "samples": 100,
+                "errors": 0,
+                "statuses": {
+                  "200": 100
+                },
+                "p50_ms": 16.31,
+                "p95_ms": 33.52,
+                "mean_ms": 19.26,
+                "min_ms": 14.76,
+                "max_ms": 56.4,
+                "rps": 51.9,
+                "response_bytes": 33859,
+                "response_byte_variants": [
+                  33859
+                ],
+                "etag_variants": 1
+              }
+            },
+            "conditional": {
+              "requests": 20,
+              "not_modified": 20,
+              "hit_rate": 1.0,
+              "statuses": {
+                "304": 20
+              }
+            },
+            "concurrent": {
+              "route": "/api/tasks?view=overview&limit=24",
+              "clients": 5,
+              "per_client_requests": 40,
+              "requests": 200,
+              "samples": 200,
+              "errors": 0,
+              "statuses": {
+                "200": 200
+              },
+              "duration_ms": 1180.3,
+              "rps": 169.5,
+              "p50_ms": 18.35,
+              "p95_ms": 34.92,
+              "max_ms": 217.32
+            },
+            "concurrent_limit1": {
+              "route": "/api/tasks?view=overview&limit=1",
+              "clients": 5,
+              "per_client_requests": 20,
+              "requests": 100,
+              "samples": 100,
+              "errors": 0,
+              "statuses": {
+                "200": 100
+              },
+              "duration_ms": 796.9,
+              "rps": 125.5,
+              "p50_ms": 18.09,
+              "p95_ms": 201.6,
+              "max_ms": 249.75
+            },
+            "expiry_probe": null,
+            "peak_memory": {
+              "rss_bytes": 157229056,
+              "peak_wset_bytes": null,
+              "hwm_bytes": 157229056,
+              "private_bytes": null
+            },
+            "peak_heap": {
+              "heap_alloc": 63477536,
+              "heap_inuse": 74358784,
+              "heap_idle": 46063616,
+              "heap_released": 3145728,
+              "heap_sys": 120422400,
+              "heap_objects": 791469,
+              "stack_inuse": 1212416,
+              "next_gc": 112704368,
+              "total_alloc": 2947956832,
+              "sys": 130015512,
+              "num_gc": 69,
+              "num_forced_gc": 0,
+              "pause_total_ns": 5254178,
+              "gc_cpu_fraction": 0.02680282364851006,
+              "goroutines": 18,
+              "gogc": 100,
+              "memory_limit": 9223372036854775807,
+              "uptime_seconds": 12.40610167,
+              "heap_alloc_after_gc": 52623576
+            },
+            "log": "/home/runner/work/_temp/perf-work-overview/logs/current-go-ttl0-10000-main.log"
+          }
+        },
+        {
+          "label": "current-go",
+          "kind": "go",
+          "sha": "8ceda28d966d29ddc92a9e510e8a2d85c5521945",
+          "repo": "/home/runner/work/javsp-web-fnos/javsp-web-fnos",
+          "binary": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/perf-bin/javsp-go-current",
+          "env": {},
+          "cold_start": {
+            "runs_ms": [
+              164.41,
+              164.61,
+              166.11
+            ],
+            "median_ms": 164.61,
+            "min_ms": 164.41,
+            "max_ms": 166.11,
+            "p95_ms": 166.11
+          },
+          "cold_overview": {
+            "runs_ms": [
+              57.11,
+              60.17,
+              56.04
+            ],
+            "median_ms": 57.11,
+            "min_ms": 56.04,
+            "max_ms": 60.17,
+            "p95_ms": 60.17
+          },
+          "cold_runs": [
+            {
+              "start_ms": 164.41,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 54.03,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 404,
+                "ms": 0.47,
+                "image_status": 404,
+                "state": null,
+                "ready": null
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 1502.2
+              },
+              "overview_ms": 57.11,
+              "overview_status": 200,
+              "overview_bytes": 33859,
+              "etag": "W/\"bc740ae87a5d22edf1f4c6aa882a04157b9e62f6f8836e17f0976e0c116b01c1\""
+            },
+            {
+              "start_ms": 164.61,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 60.4,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 404,
+                "ms": 0.47,
+                "image_status": 404,
+                "state": null,
+                "ready": null
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 1502.1
+              },
+              "overview_ms": 60.17,
+              "overview_status": 200,
+              "overview_bytes": 33859,
+              "etag": "W/\"a56aeb519d9336f3d550197f050e6649c1c27bf41aeb215d90a87d504fbe4e9d\""
+            },
+            {
+              "start_ms": 166.11,
+              "login": {
+                "ok": true,
+                "status": 200,
+                "ms": 51.06,
+                "role": "admin",
+                "cookie_reused": true
+              },
+              "pause": {
+                "status": 404,
+                "ms": 0.52,
+                "image_status": 404,
+                "state": null,
+                "ready": null
+              },
+              "cpu_quiet": {
+                "supported": true,
+                "quiet": true,
+                "waited_ms": 1502.0
+              },
+              "overview_ms": 56.04,
+              "overview_status": 200,
+              "overview_bytes": 33859,
+              "etag": "W/\"46cd90e815a9d262a75040d6602ffb802c895859010a90c399fac80fa91b8573\""
+            }
+          ],
+          "main": {
+            "start_ms": 166.7,
+            "login": {
+              "ok": true,
+              "status": 200,
+              "ms": 51.13,
+              "role": "admin",
+              "cookie_reused": true
+            },
+            "pause": {
+              "status": 404,
+              "ms": 0.55,
+              "image_status": 404,
+              "state": null,
+              "ready": null
+            },
+            "cpu_quiet": {
+              "supported": true,
+              "quiet": true,
+              "waited_ms": 1502.2
+            },
+            "idle_memory": {
+              "rss_bytes": 140726272,
+              "peak_wset_bytes": null,
+              "hwm_bytes": 140726272,
+              "private_bytes": null
+            },
+            "idle_heap": {
+              "heap_alloc": 85829384,
+              "heap_inuse": 94314496,
+              "heap_idle": 14147584,
+              "heap_released": 3825664,
+              "heap_sys": 108462080,
+              "heap_objects": 1070485,
+              "stack_inuse": 589824,
+              "next_gc": 98272744,
+              "total_alloc": 189499544,
+              "sys": 116973848,
+              "num_gc": 11,
+              "num_forced_gc": 0,
+              "pause_total_ns": 563728,
+              "gc_cpu_fraction": 0.019106723342159463,
+              "goroutines": 18,
+              "gogc": 100,
+              "memory_limit": 9223372036854775807,
+              "uptime_seconds": 1.863595165
+            },
+            "cold_overview": {
+              "ms": 58.18,
+              "status": 200,
+              "bytes": 33859,
+              "etag": "W/\"04378509c5559e6d2b69996ed6a51478e9b3707544ac7784bd8e85ff86ecff56\""
+            },
+            "probes": {
+              "overview_limit24": {
+                "route": "/api/tasks?view=overview&limit=24",
+                "requests": 200,
+                "samples": 200,
+                "errors": 0,
+                "statuses": {
+                  "200": 200
+                },
+                "p50_ms": 0.64,
+                "p95_ms": 0.71,
+                "mean_ms": 0.71,
+                "min_ms": 0.54,
+                "max_ms": 5.69,
+                "rps": 1392.2,
+                "response_bytes": 33859,
+                "response_byte_variants": [
+                  33859
+                ],
+                "etag_variants": 1
+              },
+              "overview_limit1": {
+                "route": "/api/tasks?view=overview&limit=1",
+                "requests": 100,
+                "samples": 100,
+                "errors": 0,
+                "statuses": {
+                  "200": 100
+                },
+                "p50_ms": 0.59,
+                "p95_ms": 0.64,
+                "mean_ms": 0.59,
+                "min_ms": 0.51,
+                "max_ms": 0.68,
+                "rps": 1670.5,
+                "response_bytes": 1733,
+                "response_byte_variants": [
+                  1733
+                ],
+                "etag_variants": 1
+              },
+              "overview_nolimit": {
+                "route": "/api/tasks?view=overview",
+                "requests": 100,
+                "samples": 100,
+                "errors": 0,
+                "statuses": {
+                  "200": 100
+                },
+                "p50_ms": 0.64,
+                "p95_ms": 0.69,
+                "mean_ms": 0.64,
+                "min_ms": 0.56,
+                "max_ms": 0.72,
+                "rps": 1539.1,
+                "response_bytes": 33859,
+                "response_byte_variants": [
+                  33859
+                ],
+                "etag_variants": 1
+              }
+            },
+            "conditional": {
+              "requests": 20,
+              "not_modified": 20,
+              "hit_rate": 1.0,
+              "statuses": {
+                "304": 20
+              }
+            },
+            "concurrent": {
+              "route": "/api/tasks?view=overview&limit=24",
+              "clients": 5,
+              "per_client_requests": 40,
+              "requests": 200,
+              "samples": 200,
+              "errors": 0,
+              "statuses": {
+                "200": 200
+              },
+              "duration_ms": 66.7,
+              "rps": 2998.8,
+              "p50_ms": 1.49,
+              "p95_ms": 2.69,
+              "max_ms": 3.72
+            },
+            "concurrent_limit1": {
+              "route": "/api/tasks?view=overview&limit=1",
+              "clients": 5,
+              "per_client_requests": 20,
+              "requests": 100,
+              "samples": 100,
+              "errors": 0,
+              "statuses": {
+                "200": 100
+              },
+              "duration_ms": 30.5,
+              "rps": 3274.0,
+              "p50_ms": 1.27,
+              "p95_ms": 2.26,
+              "max_ms": 3.41
+            },
+            "expiry_probe": null,
+            "peak_memory": {
+              "rss_bytes": 142000128,
+              "peak_wset_bytes": null,
+              "hwm_bytes": 142000128,
+              "private_bytes": null
+            },
+            "peak_heap": {
+              "heap_alloc": 75361632,
+              "heap_inuse": 82378752,
+              "heap_idle": 25755648,
+              "heap_released": 3825664,
+              "heap_sys": 108134400,
+              "heap_objects": 1056781,
+              "stack_inuse": 917504,
+              "next_gc": 106085224,
+              "total_alloc": 214621920,
+              "sys": 117235992,
+              "num_gc": 12,
+              "num_forced_gc": 0,
+              "pause_total_ns": 684934,
+              "gc_cpu_fraction": 0.011709133331206033,
+              "goroutines": 18,
+              "gogc": 100,
+              "memory_limit": 9223372036854775807,
+              "uptime_seconds": 2.311081901,
+              "heap_alloc_after_gc": 52563584
+            },
+            "log": "/home/runner/work/_temp/perf-work-overview/logs/current-go-10000-main.log"
+          }
+        }
+      ]
+    }
+  },
+  "command": "scripts/bench_perf_264.py --fixtures perf-fixtures --baselines perf-out/baselines-overview.json --sizes 1000 10000 --cold-runs 3 --hot-requests 200 --probe-requests 100 --conditional-requests 20 --clients 5 --per-client-requests 40 --probe-per-client 20 --cores 4 --work-dir /home/runner/work/_temp/perf-work-overview --json perf-out/overview-264.json --report perf-out/overview-264.md"
+}
