@@ -1002,7 +1002,22 @@ func (a *App) taskDeleteHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.removeTaskConfig(record.String("config_path"))
+	a.cleanupTaskPreviewArtifacts(taskID)
 	httpsrv.WriteJSON(w, http.StatusOK, httpsrv.NewOrderedMap().Set("ok", true))
+}
+
+// cleanupTaskPreviewArtifacts deletes the deleted tasks' controlled preview
+// state/cache files (L-3), leaving other tasks' cache and media directories
+// untouched.
+func (a *App) cleanupTaskPreviewArtifacts(taskIDs ...string) {
+	if a == nil || a.Artwork == nil {
+		return
+	}
+	for _, id := range taskIDs {
+		if strings.TrimSpace(id) != "" {
+			a.Artwork.CleanupTaskPreview(id)
+		}
+	}
 }
 
 // removeTaskConfig mirrors tasks._unlink_task_config: only files inside
@@ -1041,6 +1056,13 @@ func (a *App) clearIdleTasks(w http.ResponseWriter, candidates []string, status 
 			deleted = append(deleted, id)
 			a.removeTaskConfig(configPath)
 		}
+	}
+	if len(removed) > 0 {
+		cleaned := make([]string, 0, len(removed))
+		for id := range removed {
+			cleaned = append(cleaned, id)
+		}
+		a.cleanupTaskPreviewArtifacts(cleaned...)
 	}
 	httpsrv.WriteJSON(w, http.StatusOK, httpsrv.NewOrderedMap().
 		Set("deleted", len(deleted)).
@@ -1106,6 +1128,7 @@ func (a *App) clearBatchHandler(w http.ResponseWriter, r *http.Request) {
 	for _, id := range outcome.DeletedIDs {
 		a.removeTaskConfig(outcome.ConfigPaths[id])
 	}
+	a.cleanupTaskPreviewArtifacts(outcome.DeletedIDs...)
 	deleted := make([]any, 0, len(outcome.DeletedIDs))
 	for _, id := range outcome.DeletedIDs {
 		deleted = append(deleted, id)

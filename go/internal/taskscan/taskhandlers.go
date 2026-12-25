@@ -78,10 +78,15 @@ const progressMarker = "JAVSP_PROGRESS "
 
 // finishHandlerTask mirrors the `finally:` block shared by the copy and
 // preview handlers: clean+tail the log, recompute progress, drop cancel
-// markers and persist.
-func (s *Service) finishHandlerTask(ctx context.Context, task tasks.Task, logs []string) error {
+// markers and persist. With a manager it uses PersistHandlerResult, which
+// serializes with Manager.Cancel and lets a store-side cancellation/deletion
+// win over a concurrently finishing succeeded handler (H-2).
+func (s *Service) finishHandlerTask(ctx context.Context, m *tasks.Manager, task tasks.Task, logs []string) error {
 	task["log_tail"] = tasks.TailLogs(tasks.CleanLogLines(logs), maxLogLines)
 	task["progress"] = tasks.TaskProgress(task, tasks.ToStrings(task["log_tail"]))
+	if m != nil {
+		return m.PersistHandlerResult(ctx, task)
+	}
 	return s.persistHandlerTask(ctx, task)
 }
 

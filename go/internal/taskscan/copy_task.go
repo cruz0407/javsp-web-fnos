@@ -150,7 +150,7 @@ func (s *Service) runCopyTask(ctx context.Context, m *tasks.Manager, task tasks.
 			_ = s.deps.ManualScopes.CloseScope(taskID)
 		}
 		logs = s.joinTaskPreviewStep(task, previewStep, logs)
-		if err := s.finishHandlerTask(ctx, task, logs); err != nil && retErr == nil {
+		if err := s.finishHandlerTask(ctx, m, task, logs); err != nil && retErr == nil {
 			retErr = err
 		}
 		if task.Status() == tasks.TaskSucceeded {

@@ -92,6 +92,12 @@ func (s *Service) GenerateTaskPreviewContext(ctx context.Context, taskID string,
 	if ctx.Err() != nil {
 		return PreviewResult{}, &PreviewError{Message: "预览图生成已停止"}
 	}
+	// H-1: auxiliary tasks (copy / actor_backfill / artwork_repair / preview)
+	// share the linked film's preview identity. Resolve once up front so the
+	// preview state file, cache target and task fingerprint are written under
+	// the same (film id, film record) the detail decoration and /preview routes
+	// read from; unresolved tasks keep their own id on both sides.
+	taskID, item = s.resolveAuxiliaryPreviewTarget(ctx, taskID, item)
 	video := s.previewResolveVideo(item)
 	release, ok := s.acquirePreviewFilmContext(ctx, taskID, video, previewFilmWait)
 	if !ok {
@@ -117,6 +123,31 @@ func (s *Service) GenerateTaskPreviewContext(ctx context.Context, taskID string,
 		return PreviewResult{}, &PreviewError{Message: "预览图生成已停止"}
 	}
 	return s.generatePreviewContext(ctx, taskID, item, force, previewFrameColumns, previewDefaultBudget, logf)
+}
+
+// ResumeTaskPreview schedules the missing preview for a task recovered after a
+// restart (M-1). It skips the queue when a current generated/manual preview is
+// already available, so startup recovery neither duplicates a preview job nor
+// overwrites an already-done preview state.
+func (s *Service) ResumeTaskPreview(taskID string, item map[string]any) bool {
+	if s == nil || item == nil {
+		return false
+	}
+	taskID, item = s.resolveAuxiliaryPreviewTarget(context.Background(), taskID, item)
+	if strings.TrimSpace(taskID) == "" {
+		return false
+	}
+	if s.previewPath(taskID, item) != "" {
+		return false
+	}
+	video := s.previewResolveVideo(item)
+	if video == "" {
+		return false
+	}
+	if !s.TaskPreviewGap(video).Missing {
+		return false
+	}
+	return s.queuePreview(taskID, item, false, 0, nil)
 }
 
 // QueueTaskPreview mirrors local_preview.queue.
