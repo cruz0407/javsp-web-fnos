@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { FolderInput, Search } from 'lucide-react';
+import { FolderInput, RefreshCw, Search } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
+import { errorMessage } from '../api';
 import { pickLibraryAnchor, readLibraryPosition, resolveLibraryScroll, writeLibraryPosition } from '../library-position';
 import type { LibraryPosition } from '../library-position';
 import { collectionFilters, groupLabels, groups, libraryRequest, parseLibrary, sorts } from '../library-url';
+import { useRefreshAvailability } from '../query';
 import { CollectionHeader } from '../features/library/CollectionHeader';
 import { Button, Header, State } from '../ui';
 import { LibraryCategories } from './LibraryCategories';
@@ -183,9 +185,12 @@ export default function Library({ location, active }: { location: LibraryLocatio
   }
 
   function clear() { update({ q: null, by: null, group: null, label: null, collection: null }); }
+  // One explicit refresh takes every visible availability-cached view through
+  // one `refresh=1` request; polling probes keep sharing the backend TTL cache.
+  const { refreshing, error: refreshError, refresh } = useRefreshAvailability();
   const categoryName = params.get('label') || filters.group || '未分类';
   const heading = collection
-    ? <CollectionHeader by={collection} group={filters.group ?? ''} />
+    ? <CollectionHeader by={collection} group={filters.group ?? ''} active={active} />
     : <Header title="影片库"><Link className="button primary organize-link" to="/organize"><FolderInput size={16} aria-hidden />整理影片</Link></Header>;
   let content: ReactNode;
   if (category === 'series' && !selected) {
@@ -193,7 +198,7 @@ export default function Library({ location, active }: { location: LibraryLocatio
       <Link className="button primary" to="/library">返回影片库</Link>
     </State>;
   } else if (directory && !selected) {
-    content = <LibraryCategories key={directory} by={directory} groupLink={(group, label) => `?${libraryParams(params, {
+    content = <LibraryCategories key={directory} by={directory} active={active} groupLink={(group, label) => `?${libraryParams(params, {
       group, label: group === label ? null : label,
     })}`} />;
   } else {
@@ -208,7 +213,11 @@ export default function Library({ location, active }: { location: LibraryLocatio
         <label className="sort-control"><span className="sr-only">排序</span><select value={filters.sort} onChange={event => update({ sort: event.target.value }, true)}>
           {Object.entries(sorts).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
         </select></label>
+        <Button onClick={() => void refresh()} disabled={refreshing} aria-label="刷新影片库">
+          <RefreshCw size={15} aria-hidden />{refreshing ? '刷新中…' : '刷新'}
+        </Button>
       </div>
+      {refreshError ? <p className="error-text" role="alert">刷新失败：{errorMessage(refreshError)}</p> : null}
       <LibraryResults key={`${location.key}:${resultKey}`} filters={filters} clear={clear} restore={position}
         locationKey={location.key} search={location.search} active={active}
         onLoaded={reportLoaded} onRestored={finishRestore} />

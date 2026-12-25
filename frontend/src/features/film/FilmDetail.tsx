@@ -12,6 +12,7 @@ import { Artwork, Button, Facts, SyncPanel, artwork, backdrop, filmRoute, list, 
 import { FilmStills } from './FilmStills';
 import { PosterRefresh } from '../fnos/PosterRefresh';
 import { isFc2Film } from './stills';
+import { linkedFilmAvailable } from './linked';
 import { FilmCopy } from './FilmCopy';
 import { FilmPreview } from './FilmPreview';
 import { nfoLabel } from './nfo';
@@ -152,6 +153,9 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
   const noLinks = playback.isSuccess && links?.length === 0;
   const collection = task.collection;
   const collectionLabels = { collection: '合集', not_collection: '非合集', unjudged: '未判定' } as const;
+  // Overview cards carry the film record id; an auxiliary task opened directly
+  // as /film/{auxId} resolves to that film through linked_film_id.
+  const linkedFilmId = linkedFilmAvailable(task) ? task.linked_film_id : undefined;
   async function judgeCollection(action: 'collection' | 'not_collection' | null | 'recompute') {
     setCollectionBusy(true);
     setCollectionMessage('');
@@ -161,7 +165,7 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
         : await put<{ collection?: NonNullable<Task['collection']> }>(`${taskUrl(task.id)}/collection`, { manual: action });
       // Patch the current detail and cached overview cards in place: a manual
       // judgement does not change playback, preview status or the loaded pages.
-      if (result?.collection) patchFilmCollection(task.id, result.collection);
+      if (result?.collection) patchFilmCollection(task.id, result.collection, linkedFilmId);
       else await client.invalidateQueries({ queryKey: [taskUrl(task.id)], exact: true });
       let message = '已恢复自动判定。';
       if (action === 'recompute') message = '已重新判定，人工标记保持不变。';
