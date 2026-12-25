@@ -100,12 +100,39 @@ def is_challenge(response):
                 and any(marker in sample for marker in ('cloudflare', 'cf-chl', '/cdn-cgi/challenge-platform/')))
 
 
-def _service_error(response, challenge_errors=False):
+def _safe_service_detail(data, limit=160):
+    """Keep a short control-plane detail without URLs or credential values."""
+    if not isinstance(data, dict):
+        return ''
+    value = data.get('detail')
+    if not isinstance(value, str):
+        return ''
+    value = re.sub(r'[\x00-\x1f\x7f]+', ' ', value)
+    value = re.sub(r'[a-zA-Z][a-zA-Z0-9+.-]*://\S+', '<url>', value)
+    value = re.sub(
+        r'(?i)\b([a-z0-9_-]*(?:token|secret|session|passwd|password|auth|cookie|key)[a-z0-9_-]*)=([^&\s;,]+)',
+        r'\1=<redacted>', value)
+    value = re.sub(r'\s+', ' ', value).strip()
+    return value[:limit]
+
+
+def _service_error(response, challenge_errors=False, service='flaresolverr'):
     """Map a service error without echoing cookies, target URLs or proxy credentials."""
     try:
         data = response.json()
     except (ValueError, TypeError):
         data = None
+    if service == 'manual':
+        detail = _safe_service_detail(data)
+        if detail:
+            return WebsiteError(f'人工验证服务：{detail}')
+        if response.status_code in (401, 403):
+            return WebsiteError('人工验证任务令牌无效或已过期，请重新开始任务')
+        if response.status_code == 404:
+            return WebsiteError('人工验证请求不存在、已过期或任务不匹配')
+        if response.status_code == 503:
+            return WebsiteError('人工验证浏览器不可用；请检查 Web 面板的人工验证组件')
+        return WebsiteError(f'人工验证服务 HTTP {response.status_code}，请检查 Web 面板人工验证状态')
     message = data.get('message') if isinstance(data, dict) else ''
     if challenge_errors and isinstance(message, str) and 'challenge' in message.casefold():
         if 'timeout' in message.casefold():
@@ -114,14 +141,18 @@ def _service_error(response, challenge_errors=False):
     return WebsiteError(f'FlareSolverr 服务 HTTP {response.status_code}，请检查地址和容器状态')
 
 
-def _service_call(method, endpoint, challenge_errors=False, **kwargs):
+def _service_call(method, endpoint, challenge_errors=False, service='flaresolverr', **kwargs):
     """Do not leak service body, cookies or proxy credentials in exceptions."""
+    failure_message = (
+        '人工验证服务连接失败、超时或响应无效；请检查 Web 面板的人工验证窗口或稍后重试'
+        if service == 'manual' else
+        'FlareSolverr 连接失败、超时或响应无效；请检查配套容器、地址与 Docker 网络')
     try:
         with requests.Session() as client:
             client.trust_env = False
             response = bounded_request(getattr(client, method), endpoint, allow_redirects=False, **kwargs)
         if response.status_code != 200:
-            raise _service_error(response, challenge_errors)
+            raise _service_error(response, challenge_errors, service)
         data = response.json()
         if not isinstance(data, dict):
             raise ValueError
@@ -129,7 +160,7 @@ def _service_call(method, endpoint, challenge_errors=False, **kwargs):
     except WebsiteError:
         raise
     except (requests.RequestException, ValueError, TypeError):
-        raise WebsiteError('FlareSolverr 连接失败、超时或响应无效；请检查配套容器、地址与 Docker 网络') from None
+        raise WebsiteError(failure_message) from None
 
 
 def _cf_cookie_passthrough_enabled():
@@ -243,14 +274,14 @@ def manual_solve(url, network, cookies):
     headers = {'X-Javsp-Browser-Token': token}
     logger.info('自动验证未取得页面，等待人工验证；请在 Web 面板打开验证窗口')
     with network_deadline(seconds + 5):
-        data = _service_call('post', endpoint, timeout=5, headers=headers, **local, json={
+        data = _service_call('post', endpoint, timeout=5, headers=headers, service='manual', **local, json={
             'url': url, 'timeout': seconds, 'cookies': cookies,
             'proxy': getattr(network, 'flaresolverr_proxy', '')})
         job_id = data.get('job_id')
         if not isinstance(job_id, str) or not re.fullmatch(r'[\w-]+', job_id):
             raise WebsiteError('人工验证服务未返回请求编号')
         while True:
-            data = _service_call('get', endpoint.removesuffix('/fetch') + '/result/' + job_id, timeout=5, headers=headers, **local)
+            data = _service_call('get', endpoint.removesuffix('/fetch') + '/result/' + job_id, timeout=5, headers=headers, service='manual', **local)
             if data.get('state') == 'error':
                 raise SiteBlocked(str(data.get('error') or '人工验证失败'))
             if data.get('state') == 'done':

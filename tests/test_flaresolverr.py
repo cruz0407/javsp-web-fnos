@@ -1,6 +1,7 @@
 """Offline browser-service integration: synthetic HTML, no real site credentials."""
 import io
 import json
+import os
 import sys
 import unittest
 import threading
@@ -28,9 +29,12 @@ def response(body='<html><title>Movie</title></html>', status=200, headers=None)
 
 
 def network(**values):
-    return NS(timeout=timedelta(seconds=10), proxy_server=None, flaresolverr_enabled=True,
-              flaresolverr_url='http://flaresolverr:8191/v1', flaresolverr_timeout=20,
-              flaresolverr_proxy='', **values)
+    settings = {'timeout': timedelta(seconds=10), 'proxy_server': None,
+                'flaresolverr_enabled': True,
+                'flaresolverr_url': 'http://flaresolverr:8191/v1',
+                'flaresolverr_timeout': 20, 'flaresolverr_proxy': ''}
+    settings.update(values)
+    return NS(**settings)
 
 
 class SolverTests(unittest.TestCase):
@@ -183,7 +187,10 @@ class SolverTests(unittest.TestCase):
         from javsp.config import Network
         values={'proxy_server':None,'timeout':'PT10S','proxy_free':{}}
         parsed=Network.model_validate(values)
-        self.assertFalse(parsed.flaresolverr_enabled)
+        self.assertIs(parsed.flaresolverr_enabled, False)
+        self.assertIs(parsed.manual_browser_enabled, False)
+        self.assertIs(Network.model_validate(values|{'flaresolverr_enabled': 'false'}).flaresolverr_enabled, False)
+        self.assertIs(self.solver.fallback(self.challenge, self.challenge.url, parsed, {}), self.challenge)
         self.assertEqual(Network.model_validate(values|{'flaresolverr_timeout':60}).flaresolverr_timeout,60)
         with self.assertRaises(ValueError): Network.model_validate(values|{'flaresolverr_timeout':61})
         with self.assertRaises(ValueError): Network.model_validate(values|{'flaresolverr_proxy':'http://u:secret@proxy:8080'})
@@ -204,6 +211,21 @@ class SolverTests(unittest.TestCase):
                 with self.assertRaises(error):
                     self.solver.solve(self.challenge.url,'http://flaresolverr:8191/v1',20,'',{})
 
+    def test_disabled_solver_get_entries_never_call_flaresolverr(self):
+        config = NS(network=network(flaresolverr_enabled=False, manual_browser_enabled=True,
+                                    manual_browser_timeout=180, flaresolverr_url='ftp://invalid'))
+        solved = response('<html><title>manual movie</title></html>')
+        with patch.object(base, 'Cfg', return_value=config), \
+                patch.object(base, 'bounded_request', return_value=self.challenge), \
+                patch.object(self.solver, 'solve', side_effect=AssertionError('solver called')) as solve, \
+                patch.object(self.solver, 'service_url', side_effect=AssertionError('url read')) as service_url, \
+                patch.object(self.solver, 'manual_solve', return_value=solved) as manual:
+            self.assertIs(base.Request().get(self.challenge.url), solved)
+            self.assertIs(base.request_get(self.challenge.url), solved)
+        solve.assert_not_called()
+        service_url.assert_not_called()
+        self.assertEqual(manual.call_count, 2)
+
     def test_manual_fallback_runs_after_automatic_failure_or_without_solver(self):
         settings=network();settings.manual_browser_enabled=True;settings.manual_browser_timeout=180
         solved=response('<html>manually verified</html>')
@@ -212,6 +234,77 @@ class SolverTests(unittest.TestCase):
             self.assertEqual(manual.call_count,1)
             settings.flaresolverr_enabled=False
             self.assertIs(self.solver.fallback(self.challenge,self.challenge.url,settings,{}),solved)
+
+    def test_disabled_solver_never_reads_url_or_calls_service_for_truthy_non_bools(self):
+        from javsp.web.exceptions import WebsiteError
+        settings=network(flaresolverr_enabled=False,manual_browser_enabled=False,
+                         flaresolverr_url='ftp://invalid')
+        with patch.object(self.solver,'solve',side_effect=AssertionError('solver called')) as solve, \
+                patch.object(self.solver,'service_url',side_effect=AssertionError('url read')) as service_url, \
+                patch.object(self.solver,'health',side_effect=AssertionError('health called')) as health:
+            self.assertIs(self.solver.fallback(self.challenge,self.challenge.url,settings,{}),self.challenge)
+            for value in ['true', 1, {'enabled': True}]:
+                settings.flaresolverr_enabled=value
+                self.assertIs(self.solver.fallback(self.challenge,self.challenge.url,settings,{}),self.challenge)
+                settings.manual_browser_enabled=value
+                self.assertIs(self.solver.fallback(self.challenge,self.challenge.url,settings,{}),self.challenge)
+        solve.assert_not_called()
+        service_url.assert_not_called()
+        health.assert_not_called()
+        # A real failure stays the site's own challenge error, never FlareSolverr.
+        with patch.object(self.solver, 'solve', side_effect=AssertionError('solver called')), \
+                self.assertRaises(WebsiteError) as caught:
+            self.solver.manual_solve(self.challenge.url, network(flaresolverr_enabled=False), {})
+        self.assertIn('人工验证', str(caught.exception))
+        self.assertNotIn('FlareSolverr', str(caught.exception))
+
+    def test_manual_without_solver_never_calls_solver_after_env_capability(self):
+        settings=network(flaresolverr_enabled=False,manual_browser_enabled=True,
+                         manual_browser_timeout=180,flaresolverr_url='ftp://invalid')
+        solved=response('<html>manually verified</html>')
+        with patch.dict(os.environ,{'JAVSP_MANUAL_BROWSER_URL':'http://127.0.0.1:8090/api/manual-browser/internal/fetch','JAVSP_MANUAL_BROWSER_TOKEN':'fake'}), \
+                patch.object(self.solver,'solve',side_effect=AssertionError('solver called')) as solve, \
+                patch.object(self.solver,'service_url',side_effect=AssertionError('url read')) as service_url, \
+                patch.object(self.solver,'manual_solve',return_value=solved) as manual:
+            self.assertIs(self.solver.fallback(self.challenge,self.challenge.url,settings,{}),solved)
+        solve.assert_not_called()
+        service_url.assert_not_called()
+        manual.assert_called_once_with(self.challenge.url,settings,{})
+
+    def test_manual_service_failures_have_distinct_redacted_errors(self):
+        from javsp.web.exceptions import WebsiteError
+        env={'JAVSP_MANUAL_BROWSER_URL':'http://127.0.0.1:8090/api/manual-browser/internal/fetch','JAVSP_MANUAL_BROWSER_TOKEN':'fake'}
+        settings=network(flaresolverr_enabled=False,manual_browser_enabled=True,manual_browser_timeout=180)
+        with patch.dict(os.environ, env):
+            with patch.object(self.solver, 'bounded_request', side_effect=requests.Timeout('secret-cookie')), \
+                    self.assertRaises(WebsiteError) as caught:
+                self.solver.manual_solve(self.challenge.url, settings, {})
+            self.assertIn('人工验证', str(caught.exception))
+            self.assertNotIn('FlareSolverr', str(caught.exception))
+            self.assertNotIn('secret-cookie', str(caught.exception))
+            with patch.object(self.solver, 'bounded_request', return_value=response('not-json', 200)), \
+                    self.assertRaises(WebsiteError) as caught:
+                self.solver.manual_solve(self.challenge.url, settings, {})
+            self.assertIn('人工验证', str(caught.exception))
+            self.assertNotIn('FlareSolverr', str(caught.exception))
+            for status, payload, expected in [
+                (503, {'detail': '人工验证浏览器不可用'}, '人工验证浏览器不可用'),
+                (403, {'detail': '人工验证任务令牌已失效'}, '人工验证任务令牌已失效'),
+                (400, {'detail': 'cookie=secret http://user:pw@host/x'}, '<url>'),
+            ]:
+                with patch.object(self.solver, 'bounded_request', return_value=response(json.dumps(payload), status)), \
+                        self.assertRaises(WebsiteError) as caught:
+                    self.solver.manual_solve(self.challenge.url, settings, {})
+                text = str(caught.exception)
+                self.assertIn('人工验证', text)
+                self.assertNotIn('FlareSolverr', text)
+                self.assertIn(expected, text)
+                self.assertNotIn('secret', text)
+            # FlareSolverr's own failures keep their original text.
+            with patch.object(self.solver, 'bounded_request', side_effect=requests.Timeout('secret')), \
+                    self.assertRaises(WebsiteError) as caught:
+                self.solver.solve(self.challenge.url, 'http://flaresolverr:8191/v1', 20, '', {})
+            self.assertIn('FlareSolverr', str(caught.exception))
 
     def test_manual_request_polls_job_without_exporting_browser_cookies(self):
         import os
