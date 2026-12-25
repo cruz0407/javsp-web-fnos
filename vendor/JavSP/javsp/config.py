@@ -105,6 +105,7 @@ class CrawlerID(str, Enum):
     javlib = 'javlib'
     javmenu = 'javmenu'
     mgstage = 'mgstage'
+    missav = 'missav'
     njav = 'njav'
     prestige = 'prestige'
     arzon = 'arzon'
@@ -127,7 +128,8 @@ class Network(BaseConfig):
     def supply_legacy_mirror_keys(cls, value):
         # The imported JavBus and JavDB scripts index these keys directly.
         if isinstance(value, dict):
-            return {'javbus': 'https://www.javbus.com', 'javdb': 'https://javdb.com', **value}
+            return {'javbus': 'https://www.javbus.com', 'javdb': 'https://javdb.com',
+                    'missav': 'https://missav.live', **value}
         return value
 
     @field_validator('flaresolverr_url', 'flaresolverr_proxy')

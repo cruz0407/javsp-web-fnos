@@ -234,7 +234,7 @@ var crawlerIDs = map[string]bool{
 	"airav": true, "avsox": true, "avwiki": true, "dl_getchu": true, "fanza": true,
 	"fc2": true, "fc2fan": true, "fc2ppvdb": true, "gyutto": true, "jav321": true,
 	"javbus": true, "javdb": true, "javlib": true, "javmenu": true, "mgstage": true,
-	"njav": true, "prestige": true, "arzon": true, "arzon_iv": true,
+	"missav": true, "njav": true, "prestige": true, "arzon": true, "arzon_iv": true,
 }
 
 var translateEngineNames = map[string]bool{

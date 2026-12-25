@@ -71,6 +71,7 @@ network:
     javbus: 'https://www.javbus.com'
     javdb: 'https://javdb.com'
     javlib: 'https://www.y78k.com'
+    missav: 'https://missav.live'
   # 网络问题导致抓取数据失败时的重试次数，通常3次就差不多了
   retry: 3
   # https://en.wikipedia.org/wiki/ISO_8601#Durations
@@ -91,7 +92,7 @@ crawler:
   ai_enabled: false
   ai_fallback_only: true
   # 要使用的爬虫列表（汇总数据时从前到后进行）
-  # airavfix、javlibfix 可单独选用；其余可用来源见 Web 的爬虫目录。
+  # airavfix、javlibfix、missavfix 可单独选用；其余可用来源见 Web 的爬虫目录。
   # avsox 的搜索页 2026-12 实测只剩跳转壳页，保留脚本供旧预设和自定义源使用，不再进入新默认。
   selection:
     normal: [jabusfix, javdbfix, javlib, jav321fix, mgstage, prestige]

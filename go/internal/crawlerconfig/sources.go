@@ -32,7 +32,7 @@ var RetiredCrawlers = map[string]string{
 }
 
 // OptionalFixCrawlers mirrors crawler_sources.OPTIONAL_FIX_CRAWLERS.
-var OptionalFixCrawlers = map[string]bool{"airavfix": true, "javlibfix": true}
+var OptionalFixCrawlers = map[string]bool{"airavfix": true, "javlibfix": true, "missavfix": true}
 
 // supportModules mirrors crawler_sources._SUPPORT_MODULES: shared helpers that
 // are never listed as crawler sources.

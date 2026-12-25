@@ -15,7 +15,8 @@ a = Analysis(["launcher.py"], pathex=[str(root), str(root / "vendor" / "JavSP")]
     "javsp.web.gyutto", "javsp.web.jav321", "javsp.web.javbus", "javsp.web.javdb", "javsp.web.javlib",
     "javsp.web.javmenu", "javsp.web.mgstage", "javsp.web.njav", "javsp.web.prestige", "javsp.web.proxyfree",
     "javsp.web.translate", "javsp.cropper.slimeface_crop",
-    "javsp.web.jabusfix", "javsp.web.javlibfix", "javsp.web.javdbfix", "javsp.web.airavfix", "javsp.web.jav321fix"
+    "javsp.web.jabusfix", "javsp.web.javlibfix", "javsp.web.javdbfix", "javsp.web.airavfix", "javsp.web.jav321fix",
+    "javsp.web.missavfix"
 ])
 pyz = PYZ(a.pure)
 exe = EXE(

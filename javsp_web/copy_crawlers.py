@@ -22,11 +22,14 @@ CRAWLER_LABELS = {
     "jav321": "Jav321", "jav321fix": "Jav321（修复版）", "javbus": "JavBus",
     "javdb": "JavDB", "javdbfix": "JavDB（修复版）", "javlib": "JavLibrary",
     "javlibfix": "JavLibrary（修复版）", "javmenu": "JavMenu", "mgstage": "MGStage",
+    "missavfix": "MissAV（修复版）",
     "njav": "NJav", "prestige": "Prestige", "arzon": "Arzon", "arzon_iv": "Arzon IV",
 }
+# Saved presets may spell the copy source as ``missav``; it resolves to the built-in fix.
+COPY_SOURCE_ALIASES = {"missav": "missavfix"}
 _COPY_CAPABLE_BUILT_INS = frozenset({
     "airav", "airavfix", "arzon", "arzon_iv", "dl_getchu", "fanza", "gyutto",
-    "jav321", "jav321fix", "mgstage", "njav", "prestige",
+    "jav321", "jav321fix", "mgstage", "missavfix", "njav", "prestige",
 })
 
 
@@ -76,6 +79,7 @@ def resolve_copy_crawlers(value: object) -> list[str]:
         if not isinstance(item, str):
             continue
         name = item.strip()
+        name = COPY_SOURCE_ALIASES.get(name, name)
         if not name or name in seen:
             continue
         seen.add(name)

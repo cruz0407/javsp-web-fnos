@@ -1,6 +1,7 @@
 """网页抓取相关的异常"""
 __all__ = ['CrawlerError', 'MovieNotFoundError', 'MovieDuplicateError', 'SiteBlocked', 'BrowserChallengeError',
-           'ManualVerificationDeferred', 'SitePermissionError', 'CredentialError', 'WebsiteError', 'OtherError']
+           'ManualVerificationDeferred', 'SitePermissionError', 'CredentialError', 'WebsiteError', 'OtherError',
+           'WrongCodeError']
 
 
 class CrawlerError(Exception):
@@ -16,6 +17,10 @@ class MovieNotFoundError(CrawlerError):
 
     def __str__(self):
         return self.args[0]
+
+
+class WrongCodeError(CrawlerError):
+    """站点返回了另一部影片（页面番号与目标不一致）"""
 
 
 class MovieDuplicateError(CrawlerError):

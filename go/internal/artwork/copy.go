@@ -15,7 +15,7 @@ var copyCrawlerLabels = map[string]string{
 	"jav321": "Jav321", "jav321fix": "Jav321（修复版）", "javbus": "JavBus",
 	"javdb": "JavDB", "javdbfix": "JavDB（修复版）", "javlib": "JavLibrary",
 	"javlibfix": "JavLibrary（修复版）", "javmenu": "JavMenu", "mgstage": "MGStage",
-	"njav": "NJav", "prestige": "Prestige", "arzon": "Arzon", "arzon_iv": "Arzon IV",
+	"missavfix": "MissAV（修复版）", "njav": "NJav", "prestige": "Prestige", "arzon": "Arzon", "arzon_iv": "Arzon IV",
 	"dmm": "DMM/FANZA", "jav321_legacy": "Jav321（内置简介）",
 }
 

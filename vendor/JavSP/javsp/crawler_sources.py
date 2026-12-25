@@ -14,7 +14,7 @@ RETIRED_CRAWLERS = {
     'airav': 'airavfix',
     'jav321': 'jav321fix',
 }
-OPTIONAL_FIX_CRAWLERS = frozenset({'airavfix', 'javlibfix'})
+OPTIONAL_FIX_CRAWLERS = frozenset({'airavfix', 'javlibfix', 'missavfix'})
 _SUPPORT_MODULES = {'base', 'exceptions', 'health', 'mirrors', 'parsing', 'proxyfree', 'translate'}
 _BUILT_IN_DIR = Path(__file__).resolve().parent / 'web'
 

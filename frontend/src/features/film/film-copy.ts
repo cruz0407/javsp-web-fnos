@@ -25,6 +25,7 @@ const COPY_SOURCE_LABELS: Record<string, string> = {
   dmm: 'DMM/FANZA', jav321: 'Jav321 备用来源', airavfix: 'AirAV（修复版）',
   jav321fix: 'Jav321（修复版）', fanza: 'FANZA', arzon: 'Arzon', arzon_iv: 'Arzon IV',
   dl_getchu: 'DL Getchu', gyutto: 'Gyutto', mgstage: 'MGStage', njav: 'NJav', prestige: 'Prestige',
+  missavfix: 'MissAV（修复版）',
 };
 
 /** Name the source that actually answered, never the primary source blindly. */

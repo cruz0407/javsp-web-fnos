@@ -122,10 +122,12 @@ def _exception_status(exc: BaseException) -> str:
     name = type(exc).__name__
     if name in {"TimeoutError", "ReadTimeout", "ConnectTimeout"}:
         return "timeout"
-    if name in {"SiteBlocked", "SitePermissionError", "CredentialError"}:
+    if name in {"SiteBlocked", "SitePermissionError", "CredentialError", "BrowserChallengeError"}:
         return "blocked" if name != "CredentialError" else "manual_verification"
     if name == "MovieNotFoundError":
         return "not_found"
+    if name == "WrongCodeError":
+        return "wrong_code"
     if name == "WebsiteError":
         return "parse_error"
     return "failed"

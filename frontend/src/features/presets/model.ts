@@ -55,7 +55,7 @@ export const CRAWLER_NAMES = [
   'jav321', 'javbus', 'javdb', 'javlib', 'javmenu', 'mgstage', 'njav', 'prestige', 'arzon', 'arzon_iv',
 ];
 
-export const PROXY_SITES = ['avsox', 'javbus', 'javdb', 'javlib'];
+export const PROXY_SITES = ['avsox', 'javbus', 'javdb', 'javlib', 'missav'];
 
 export const NAMING_VARIABLES = ['num', 'title', 'rawtitle', 'actress', 'score', 'censor', 'serial', 'director', 'producer', 'publisher', 'date', 'year', 'label', 'genre'];
 

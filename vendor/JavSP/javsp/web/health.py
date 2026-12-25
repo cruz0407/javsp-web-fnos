@@ -23,6 +23,7 @@ from javsp.web.exceptions import (
     SiteBlocked,
     SitePermissionError,
     WebsiteError,
+    WrongCodeError,
 )
 
 # Status vocabulary shared by the worker and the Web health page.
@@ -246,6 +247,8 @@ def classify_exception(exc) -> str:
         return 'challenge_required'
     if isinstance(exc, (SiteBlocked, SitePermissionError)):
         return 'blocked'
+    if isinstance(exc, WrongCodeError):
+        return 'invalid_response'
     if isinstance(exc, WebsiteError):
         return 'http_error'
     if isinstance(exc, requests.exceptions.HTTPError):

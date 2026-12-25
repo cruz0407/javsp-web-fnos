@@ -29,8 +29,11 @@ var CrawlerLabels = map[string]string{
 	"jav321": "Jav321", "jav321fix": "Jav321（修复版）", "javbus": "JavBus",
 	"javdb": "JavDB", "javdbfix": "JavDB（修复版）", "javlib": "JavLibrary",
 	"javlibfix": "JavLibrary（修复版）", "javmenu": "JavMenu", "mgstage": "MGStage",
-	"njav": "NJav", "prestige": "Prestige", "arzon": "Arzon", "arzon_iv": "Arzon IV",
+	"missavfix": "MissAV（修复版）", "njav": "NJav", "prestige": "Prestige", "arzon": "Arzon", "arzon_iv": "Arzon IV",
 }
+
+// CopySourceAliases mirrors copy_crawlers.COPY_SOURCE_ALIASES.
+var CopySourceAliases = map[string]string{"missav": "missavfix"}
 
 // SourceLabel mirrors copy_crawlers.source_label.
 func SourceLabel(name string) string {
@@ -96,6 +99,9 @@ func ResolveCopyCrawlers(value any) []string {
 	seen := map[string]bool{}
 	for _, item := range items {
 		name := strings.TrimSpace(item)
+		if alias, ok := CopySourceAliases[name]; ok {
+			name = alias
+		}
 		if name == "" || seen[name] {
 			continue
 		}

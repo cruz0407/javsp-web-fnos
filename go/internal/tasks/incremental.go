@@ -1611,7 +1611,8 @@ var copySourceLabels = map[string]string{
 	"fc2ppvdb": "FC2PPVDB", "gyutto": "Gyutto", "jabusfix": "JavBus（修复版）",
 	"jav321fix": "Jav321（修复版）", "javbus": "JavBus", "javdb": "JavDB",
 	"javdbfix": "JavDB（修复版）", "javlib": "JavLibrary", "javlibfix": "JavLibrary（修复版）",
-	"javmenu": "JavMenu", "mgstage": "MGStage", "njav": "NJav", "prestige": "Prestige",
+	"javmenu": "JavMenu", "mgstage": "MGStage", "missavfix": "MissAV（修复版）",
+	"njav": "NJav", "prestige": "Prestige",
 	"arzon": "Arzon", "arzon_iv": "Arzon IV",
 }
 
