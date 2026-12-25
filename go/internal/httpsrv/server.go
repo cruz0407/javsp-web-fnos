@@ -44,7 +44,7 @@ type Deps struct {
 	// DetailDecorator appends the presentation fields Python's task() adds
 	// after _film_detail's collection enrichment (local_preview.decorate).
 	DetailDecorator func(item *OrderedMap)
-	MediaRoots       func() []string
+	MediaRoots      func() []string
 	// Stat reports whether a media path exists (the per-path availability
 	// probe).
 	Stat func(string) error
@@ -462,6 +462,10 @@ func (s *Server) LibraryCacheStats() map[string]int { return s.lib.LibraryCacheS
 
 // ClearLibraryCaches drops the overview caches and bumps the generation.
 func (s *Server) ClearLibraryCaches() { s.lib.ClearLibraryCaches() }
+
+// ClearAvailabilityCache drops only the shared availability verdict cache so
+// the next overview/overview-groups request re-checks the media tree (M-4).
+func (s *Server) ClearAvailabilityCache() { s.lib.ClearAvailabilityCache() }
 
 // HealthHandler implements GET /health.
 func (s *Server) HealthHandler(w http.ResponseWriter, r *http.Request) *HTTPError {

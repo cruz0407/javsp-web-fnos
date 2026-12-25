@@ -686,7 +686,7 @@ func workflowPreviewNode(ev *workflowEvidence) workflowNode {
 		node.Detail = "等待抽帧"
 	case ev.status == TaskFailed:
 		node.State = WorkflowSkipped
-		node.Detail = "任务失败，未执行预览"
+		node.Detail = "未执行预览"
 	case ev.status == TaskCancelled:
 		node.State = WorkflowSkipped
 		node.Detail = "任务已取消，未执行预览"
@@ -957,15 +957,20 @@ func legacyScrapeWorkflowSpec(ev *workflowEvidence) *workflowSpec {
 	return &workflowSpec{Kind: "legacy", Nodes: []workflowNode{identify, process, complete}}
 }
 
-func workflowCopyNode(ev *workflowEvidence) workflowNode {
+func workflowCopyNode(ev *workflowEvidence, taskType string) workflowNode {
 	node := workflowNode{ID: WorkflowNodeCopy, Label: "补抓简介"}
 	copyStatus := workflowMapString(ev.copy, "status")
 	copyError := workflowMapString(ev.copy, "error")
 	node.Detail = ""
 	switch copyStatus {
 	case "running":
-		node.State = WorkflowRunning
-		node.Detail = "正在抓取影片简介"
+		if ev.status == TaskCancelled {
+			node.State = WorkflowCancelled
+			node.Detail = "任务已取消，补抓简介已停止"
+		} else {
+			node.State = WorkflowRunning
+			node.Detail = "正在抓取影片简介"
+		}
 	case "success":
 		node.State = WorkflowDone
 		node.Detail = "已获取简介"
@@ -993,29 +998,55 @@ func workflowCopyNode(ev *workflowEvidence) workflowNode {
 		}
 		node.Retryable = ev.status == TaskFailed || ev.status == TaskCancelled
 	default:
-		switch ev.status {
-		case TaskQueued:
-			node.State = WorkflowPending
-			node.Detail = "等待补抓简介"
-		case TaskRunning:
-			node.State = WorkflowRunning
-			node.Detail = "正在抓取影片简介"
-		case TaskSucceeded:
-			node.State = WorkflowDone
-			node.Detail = "简介已写入"
-		case TaskFailed:
-			node.State = WorkflowFailed
-			node.Detail = "补抓简介失败"
-			node.Error = ev.error
-			if node.Error == "" {
-				node.Error = "补抓简介失败"
+		if taskType == "artwork_repair" {
+			// artwork_repair + copy_gap runs the copy flow only after the repair
+			// stage succeeds. While progress.copy is empty/disabled the copy
+			// branch has not executed, so a repair failure/cancel must never
+			// mark it failed or copy the repair error into it.
+			switch ev.status {
+			case TaskQueued:
+				node.State = WorkflowPending
+				node.Detail = "等待补抓简介"
+			case TaskRunning:
+				node.State = WorkflowPending
+				node.Detail = "等待补齐图片完成后补抓简介"
+			case TaskSucceeded:
+				node.State = WorkflowDone
+				node.Detail = "简介已写入"
+			case TaskFailed:
+				node.State = WorkflowSkipped
+				node.Detail = "任务在补齐图片阶段失败，未执行补抓简介"
+			case TaskCancelled:
+				node.State = WorkflowSkipped
+				node.Detail = "任务已取消，未执行补抓简介"
+			default:
+				node.State = WorkflowPending
 			}
-			node.Retryable = true
-		case TaskCancelled:
-			node.State = WorkflowCancelled
-			node.Detail = "任务已取消"
-		default:
-			node.State = WorkflowPending
+		} else {
+			switch ev.status {
+			case TaskQueued:
+				node.State = WorkflowPending
+				node.Detail = "等待补抓简介"
+			case TaskRunning:
+				node.State = WorkflowRunning
+				node.Detail = "正在抓取影片简介"
+			case TaskSucceeded:
+				node.State = WorkflowDone
+				node.Detail = "简介已写入"
+			case TaskFailed:
+				node.State = WorkflowFailed
+				node.Detail = "补抓简介失败"
+				node.Error = ev.error
+				if node.Error == "" {
+					node.Error = "补抓简介失败"
+				}
+				node.Retryable = true
+			case TaskCancelled:
+				node.State = WorkflowCancelled
+				node.Detail = "任务已取消"
+			default:
+				node.State = WorkflowPending
+			}
 		}
 	}
 	if summary := MapValue(ev.copy["attempt_summary"]); summary != nil {
@@ -1140,14 +1171,14 @@ func auxiliaryWorkflowSpec(ev *workflowEvidence, taskType string) *workflowSpec 
 	var branches []workflowNode
 	switch taskType {
 	case "copy":
-		branches = append(branches, workflowCopyNode(ev))
+		branches = append(branches, workflowCopyNode(ev, taskType))
 	case "artwork_repair":
 		artwork := workflowArtworkNode(ev)
 		copyPhase := ev.itemCopyGap || (workflowMapString(ev.copy, "status") != "" && workflowMapString(ev.copy, "status") != "disabled")
 		if copyPhase {
 			// artwork_repair with copy_gap: image repair finishes, then the copy
 			// flow runs bounded parallel with the preview step (same task id).
-			branches = append(branches, artwork, workflowCopyNode(ev))
+			branches = append(branches, artwork, workflowCopyNode(ev, taskType))
 		} else {
 			branches = append(branches, artwork)
 		}

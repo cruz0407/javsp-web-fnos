@@ -226,6 +226,15 @@ func (s *Server) TasksHandler(w http.ResponseWriter, r *http.Request) *HTTPError
 		return qErr
 	}
 	if query.View == "overview" {
+		refresh, rErr := parseBoolQuery(r.URL.Query(), "refresh", false)
+		if rErr != nil {
+			return rErr
+		}
+		if refresh {
+			// Explicit user refresh (261 M-4): bypass the availability TTL for
+			// this request; polling requests without refresh keep sharing it.
+			s.lib.ClearAvailabilityCache()
+		}
 		limit := 24
 		if query.Limit != nil {
 			limit = *query.Limit
@@ -283,6 +292,15 @@ func (s *Server) TasksOverviewGroupsHandler(w http.ResponseWriter, r *http.Reque
 		return authErr
 	}
 	q := r.URL.Query()
+	refresh, err := parseBoolQuery(q, "refresh", false)
+	if err != nil {
+		return err
+	}
+	if refresh {
+		// Explicit user refresh (261 M-4): bypass the availability TTL so an
+		// external deletion is visible immediately on overview-groups too.
+		s.lib.ClearAvailabilityCache()
+	}
 	by, err := queryLiteral(q, "by", "all", map[string]bool{
 		"all": true, "library": true, "actress": true, "producer": true, "year": true, "series": true,
 	})

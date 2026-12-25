@@ -103,7 +103,11 @@ func (s *statSources) CatalogRevision() string {
 	defer s.mu.Unlock()
 	return fmt.Sprintf("stat:%d", s.revision)
 }
-func (s *statSources) CatalogMetrics() *OrderedMap             { return NewOrderedMap().Set("total", 3) }
+func (s *statSources) CatalogMetrics() *OrderedMap {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return NewOrderedMap().Set("total", len(s.items))
+}
 func (s *statSources) MediaCatalog() ([]*OrderedMap, []string) { return nil, nil }
 func (s *statSources) MediaRevision() string                   { return "0" }
 func (s *statSources) ListPathMappings() []PathMapping         { return nil }

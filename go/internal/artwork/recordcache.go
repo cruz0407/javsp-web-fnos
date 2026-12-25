@@ -20,7 +20,8 @@ import (
 //     that calls bumpGeneration) so task completion/update/edit/delete takes
 //     effect immediately inside the process;
 //   - explicit invalidation after artwork's direct-SQL catalog writes that do
-//     not go through TaskStore;
+//     not go through TaskStore; a cache generation rejects a stale load that
+//     started before the invalidation from writing its old value back;
 //   - a short TTL (5s) which bounds staleness for external writers (another
 //     process or a test repository without a revision counter).
 //
@@ -36,6 +37,10 @@ type taskStoreRevisioner interface {
 	StoreRevision() uint64
 }
 
+type taskStoreRevisionBumper interface {
+	BumpStoreRevision()
+}
+
 type recordMemoEntry struct {
 	value   map[string]any // canonical copy; nil encodes "not found"
 	rev     uint64
@@ -48,10 +53,11 @@ type recordMemoItem struct {
 }
 
 type recordMemoCache struct {
-	mu       sync.Mutex
-	capacity int
-	order    *list.List
-	items    map[string]*list.Element
+	mu         sync.Mutex
+	capacity   int
+	order      *list.List
+	items      map[string]*list.Element
+	generation uint64
 }
 
 func newRecordMemoCache(capacity int) *recordMemoCache {
@@ -68,14 +74,26 @@ func (c *recordMemoCache) get(key string) (recordMemoEntry, bool) {
 	return recordMemoEntry{}, false
 }
 
-func (c *recordMemoCache) put(key string, entry recordMemoEntry) {
+func (c *recordMemoCache) generationValue() uint64 {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.generation
+}
+
+// putIfGeneration stores entry only when no invalidation happened since the
+// caller started its load. The check and the write share the cache lock with
+// removeID, so an invalidate/put race can never resurrect a stale record.
+func (c *recordMemoCache) putIfGeneration(key string, entry recordMemoEntry, generation uint64) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.generation != generation {
+		return false
+	}
 	if element, ok := c.items[key]; ok {
 		item := element.Value.(*recordMemoItem)
 		item.entry = entry
 		c.order.MoveToFront(element)
-		return
+		return true
 	}
 	element := c.order.PushFront(&recordMemoItem{key: key, entry: entry})
 	c.items[key] = element
@@ -85,6 +103,7 @@ func (c *recordMemoCache) put(key string, entry recordMemoEntry) {
 			delete(c.items, oldest.Value.(*recordMemoItem).key)
 		}
 	}
+	return true
 }
 
 func (c *recordMemoCache) removeID(id string) {
@@ -94,6 +113,7 @@ func (c *recordMemoCache) removeID(id string) {
 	suffix := "\x00" + id
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.generation++
 	for key, element := range c.items {
 		if strings.HasSuffix(key, suffix) {
 			c.order.Remove(element)
@@ -105,6 +125,7 @@ func (c *recordMemoCache) removeID(id string) {
 func (c *recordMemoCache) clear() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.generation++
 	c.order.Init()
 	c.items = map[string]*list.Element{}
 }
@@ -144,6 +165,18 @@ func (s *Service) storeRevision() uint64 {
 	return 0
 }
 
+// bumpStoreRevision advances the TaskStore process-local write revision after a
+// direct-SQL library_films write that bypassed TaskStore's write paths (261
+// L-4), so cached memo entries carrying the previous revision are not reused.
+func (s *Service) bumpStoreRevision() {
+	if s == nil || s.deps.Tasks == nil {
+		return
+	}
+	if bumper, ok := s.deps.Tasks.(taskStoreRevisionBumper); ok {
+		bumper.BumpStoreRevision()
+	}
+}
+
 // memoizeRecord answers one record lookup from the short-TTL memo, loading it
 // through load() on a miss. Errors are never cached. The returned map is a
 // copy the caller may mutate; the cached canonical value stays untouched.
@@ -161,6 +194,9 @@ func (s *Service) memoizeRecord(kind, id string, load func() (map[string]any, er
 		}
 		return deepCopyMap(cached.value), nil
 	}
+	// Capture the invalidation generation right before load: an invalidate
+	// that completes after this point rejects the stale write-back below.
+	generation := cache.generationValue()
 	value, err := load()
 	if err != nil {
 		return nil, err
@@ -169,7 +205,7 @@ func (s *Service) memoizeRecord(kind, id string, load func() (map[string]any, er
 	if value != nil {
 		stored.value = deepCopyMap(value)
 	}
-	cache.put(key, stored)
+	cache.putIfGeneration(key, stored, generation)
 	if value == nil {
 		return nil, nil
 	}

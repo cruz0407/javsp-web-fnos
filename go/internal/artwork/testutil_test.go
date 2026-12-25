@@ -65,6 +65,9 @@ type fakeRepo struct {
 // StoreRevision mirrors tasks.TaskStore.StoreRevision for the read-only memo.
 func (r *fakeRepo) StoreRevision() uint64 { return r.revision.Load() }
 
+// BumpStoreRevision mirrors tasks.TaskStore.BumpStoreRevision.
+func (r *fakeRepo) BumpStoreRevision() { r.revision.Add(1) }
+
 func (r *fakeRepo) resetCallCounts() {
 	r.recordCalls.Store(0)
 	r.catalogCalls.Store(0)

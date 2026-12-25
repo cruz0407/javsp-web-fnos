@@ -313,7 +313,12 @@ func (s *Service) updateCatalogCopySQL(ctx context.Context, filmID string, value
 		return nil, err
 	}
 	// This path writes library_films directly and bumps library_revision_v1
-	// without going through TaskStore, so drop the record memo explicitly.
+	// without going through TaskStore's write paths, so bump the in-process
+	// write revision and drop/invalidate the record memo (261 L-4). The
+	// revision bump makes cached entries keyed on the previous revision stale
+	// immediately; the invalidation generation rejects any load that started
+	// before the commit from writing its old value back afterwards.
+	s.bumpStoreRevision()
 	s.invalidateRecordMemo(filmID)
 	return map[string]any{"id": filmID, "summary": summary, "payload": payload}, nil
 }

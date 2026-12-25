@@ -483,9 +483,6 @@ func (s *Service) CreateJob(ctx context.Context, req CreateRequest) (PublicJob, 
 	if name == "" {
 		name = "磁链任务"
 	}
-	if len(name) > 200 {
-		name = name[:200]
-	}
 	// A same-name folder only makes sense when exactly one item lands in it:
 	// a single-file/no-subfile resource (empty selection) or exactly one
 	// checked file. Multi-file selections are rejected with a clear message.
@@ -495,8 +492,22 @@ func (s *Service) CreateJob(ctx context.Context, req CreateRequest) (PublicJob, 
 	}
 	wrapFolderName := ""
 	if req.WrapFolder {
-		wrapFolderName = name
+		// 261 L-6: the display name may contain any title text, but the same
+		// name is sent as wrap_folder_name (a filesystem folder on the remote
+		// side), so validate it separately before any remote request.
+		folderCandidate := req.Name
+		if strings.TrimSpace(folderCandidate) == "" {
+			folderCandidate = name
+		}
+		validated, folderErr := validateWrapFolderName(folderCandidate)
+		if folderErr != nil {
+			s.mu.Unlock()
+			return PublicJob{}, false, httpsrv.ErrHTTP(http.StatusBadRequest, folderErr.Error())
+		}
+		wrapFolderName = validated
 	}
+	// Display name: keep the historical trim/fallback/200-char bound (rune-safe).
+	name = truncateNameRunes(name)
 	key := idempotencyKey(btih, selection, targetDir, wrapFolderName)
 	for _, existing := range s.jobs {
 		if existing.IdempotencyKey == key {

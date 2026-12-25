@@ -1,6 +1,8 @@
 package httpsrv
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -177,6 +179,19 @@ func TestAvailabilityTTLDelaysExternalDeletion(t *testing.T) {
 	if total := overviewTotal(t, payloadAfter); total != 2 {
 		t.Fatalf("total after TTL expiry = %d, want 2", total)
 	}
+	// The same deletion response must carry a freshly read metrics snapshot
+	// (not the pre-delete snapshot) so the next request's ETag stays stable.
+	metrics := mustGet(mustParse(t, payloadAfter), "metrics").(*OrderedMap)
+	if metricsTotal, _ := toFloat(mustGet(metrics, "total")); int(metricsTotal) != 2 {
+		t.Fatalf("metrics.total in deletion response = %v, want 2", metricsTotal)
+	}
+	etagAgain, payloadAgain := srv.lib.OverviewPageJSON(24, 0, libs, OverviewOptions{})
+	if etagAgain != etagAfter {
+		t.Fatal("deletion response etag changed on the very next request")
+	}
+	if againMetrics := mustGet(mustParse(t, payloadAgain), "metrics").(*OrderedMap); againMetrics.String("total") != "2" {
+		t.Fatalf("next-request metrics.total = %v, want 2", againMetrics.String("total"))
+	}
 	if calls := atomic.LoadInt64(&src.statCalls); calls == 0 {
 		t.Fatalf("TTL expiry did not re-probe the moved directory (stats=%v)", srv.lib.LibraryCacheStats())
 	}
@@ -248,6 +263,100 @@ func TestAvailabilityTTLInvalidationOnRevisionAndManualClear(t *testing.T) {
 	_, payload2 := srv2.lib.OverviewPageJSON(24, 0, libs2, OverviewOptions{})
 	if total := overviewTotal(t, payload2); total != 2 {
 		t.Fatalf("manual cache clear did not re-check availability: total = %d, want 2", total)
+	}
+}
+
+func TestAvailabilityRefreshQueryBypassesTTL(t *testing.T) {
+	srv, src, root, _ := newAvailabilityTTLServer(t, 30*time.Second)
+	store := srv.Users.(*MemoryUserStore)
+	if _, err := store.UpsertUser("alice", "pw", "operator"); err != nil {
+		t.Fatal(err)
+	}
+	user, _ := store.FindUser("alice")
+	token := srv.Sessions.Create(*user)
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	client := &http.Client{}
+	auth := map[string]string{"Cookie": HTTP_SESSION_COOKIE + "=" + token}
+	get := func(target string) (*http.Response, []byte) {
+		return doJSON(t, client, "GET", ts.URL+target, nil, auth)
+	}
+	pageTotal := func(body []byte) int {
+		parsed := mustParse(t, body)
+		total, _ := toFloat(mustGet(parsed, "total"))
+		metrics := mustGet(parsed, "metrics").(*OrderedMap)
+		metricsTotal, _ := toFloat(mustGet(metrics, "total"))
+		if int(metricsTotal) != int(total) {
+			t.Fatalf("metrics.total = %v, page total = %v", metricsTotal, total)
+		}
+		return int(total)
+	}
+	groupAllCount := func(body []byte) int {
+		all := mustGet(mustParse(t, body), "all").(*OrderedMap)
+		count, _ := toFloat(mustGet(all, "count"))
+		return int(count)
+	}
+
+	if resp, body := get("/api/tasks?view=overview"); resp.StatusCode != 200 || pageTotal(body) != 3 {
+		t.Fatalf("warm overview = %d total=%d body=%s", resp.StatusCode, pageTotal(body), body)
+	}
+	if resp, body := get("/api/tasks?view=overview"); resp.StatusCode != 200 || pageTotal(body) != 3 {
+		t.Fatalf("second overview = %d total=%d", resp.StatusCode, pageTotal(body))
+	}
+
+	if err := os.Remove(filepath.Join(root, "A-0002.mp4")); err != nil {
+		t.Fatal(err)
+	}
+	src.resetProbes()
+	if resp, body := get("/api/tasks?view=overview"); resp.StatusCode != 200 || pageTotal(body) != 3 {
+		t.Fatalf("normal poll inside TTL changed: %d total=%d", resp.StatusCode, pageTotal(body))
+	}
+	if resp, body := get("/api/tasks?view=overview&refresh=0"); resp.StatusCode != 200 || pageTotal(body) != 3 {
+		t.Fatalf("refresh=0 inside TTL changed: %d total=%d", resp.StatusCode, pageTotal(body))
+	}
+	if calls, dirs := atomic.LoadInt64(&src.statCalls), atomic.LoadInt64(&src.infoCalls); calls != 0 || dirs != 0 {
+		t.Fatalf("ordinary polling inside TTL probed stat: %d/%d", calls, dirs)
+	}
+
+	resp, body := get("/api/tasks?view=overview&refresh=1")
+	if resp.StatusCode != 200 || pageTotal(body) != 2 {
+		t.Fatalf("refresh=1 did not discover deletion: %d total=%d body=%s", resp.StatusCode, pageTotal(body), body)
+	}
+	etag := resp.Header.Get("ETag")
+	if calls := atomic.LoadInt64(&src.statCalls); calls == 0 {
+		t.Fatalf("refresh=1 did not run an availability pass (stats=%v)", srv.lib.LibraryCacheStats())
+	}
+	// The next ordinary request reuses the same response/ETag.
+	respNext, bodyNext := get("/api/tasks?view=overview")
+	if respNext.StatusCode != 200 || respNext.Header.Get("ETag") != etag || pageTotal(bodyNext) != 2 {
+		t.Fatalf("post-refresh request changed etag/total: %d etag=%q body=%s", respNext.StatusCode, respNext.Header.Get("ETag"), bodyNext)
+	}
+	// 304 semantics preserved for the refreshed payload.
+	resp304, body304 := doJSON(t, client, "GET", ts.URL+"/api/tasks?view=overview", nil,
+		map[string]string{"Cookie": HTTP_SESSION_COOKIE + "=" + token, "If-None-Match": etag})
+	if resp304.StatusCode != 304 || len(body304) != 0 {
+		t.Fatalf("conditional refresh response = %d body=%q", resp304.StatusCode, body304)
+	}
+
+	// overview-groups refresh uses the same explicit bypass.
+	if resp, body := get("/api/tasks/overview-groups?by=all"); resp.StatusCode != 200 || groupAllCount(body) != 2 {
+		t.Fatalf("warm groups = %d count=%d", resp.StatusCode, groupAllCount(body))
+	}
+	if err := os.Remove(filepath.Join(root, "A-0001.mp4")); err != nil {
+		t.Fatal(err)
+	}
+	if resp, body := get("/api/tasks/overview-groups?by=all"); resp.StatusCode != 200 || groupAllCount(body) != 2 {
+		t.Fatalf("normal groups inside TTL changed: %d count=%d", resp.StatusCode, groupAllCount(body))
+	}
+	if resp, body := get("/api/tasks/overview-groups?by=all&refresh=1"); resp.StatusCode != 200 || groupAllCount(body) != 1 {
+		t.Fatalf("groups refresh=1 did not discover deletion: %d count=%d", resp.StatusCode, groupAllCount(body))
+	}
+	// Invalid refresh values keep the standard 422 query validation.
+	if resp, _ := get("/api/tasks?view=overview&refresh=bogus"); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid refresh status = %d, want 422", resp.StatusCode)
+	}
+	if resp, _ := get("/api/tasks/overview-groups?by=all&refresh=bogus"); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid groups refresh status = %d, want 422", resp.StatusCode)
 	}
 }
 
