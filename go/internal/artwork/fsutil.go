@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"javsp-go/internal/contracts/pyjson"
@@ -181,6 +182,10 @@ func isDir(path string) bool {
 	return err == nil && info.IsDir()
 }
 
+// folderWriteProbes counts os.CreateTemp write probes; the preview status read
+// path must never increment it (M-3).
+var folderWriteProbes atomic.Int64
+
 func folderWritable(folder string) (bool, string) {
 	info, err := os.Stat(folder)
 	if err != nil {
@@ -194,6 +199,7 @@ func folderWritable(folder string) (bool, string) {
 	}
 	// Mirror os.access(dir, W_OK): try creating a probe file (works on Windows
 	// where permission bits are not authoritative).
+	folderWriteProbes.Add(1)
 	probe, err := os.CreateTemp(folder, ".javsp-write-probe-*")
 	if err != nil {
 		return false, "封面目录不可写。请检查媒体目录挂载权限，或改用有写权限的本地刮削记录。"

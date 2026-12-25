@@ -29,7 +29,7 @@ func (s *Service) runPreviewTask(ctx context.Context, m *tasks.Manager, task tas
 
 	// Python's finally: block always writes the cleaned log tail, the progress
 	// snapshot and the final status, even for the skip/failure branches.
-	finish := func() error { return s.finishHandlerTask(ctx, task, logs) }
+	finish := func() error { return s.finishHandlerTask(ctx, m, task, logs) }
 
 	video := s.artwork.ResolveTaskVideo(map[string]any(task))
 	if video == "" {
@@ -47,9 +47,19 @@ func (s *Service) runPreviewTask(ctx context.Context, m *tasks.Manager, task tas
 		task["finished_at"] = tasks.NowISO()
 		return finish()
 	}
-	result, err := s.artwork.GenerateTaskPreview(taskID, map[string]any(task), false, func(line string) {
+	watcher := tasks.WatchTaskGone(context.Background(), s.store, taskID, 0)
+	result, err := s.artwork.GenerateTaskPreviewContext(watcher.Context(), taskID, map[string]any(task), false, func(line string) {
 		appendLog(line)
 	})
+	gone := watcher.Gone()
+	watcher.Stop()
+	if gone || s.handlerCancelled(ctx, taskID) {
+		task["status"] = tasks.TaskCancelled
+		task["error"] = nil
+		task["finished_at"] = tasks.NowISO()
+		appendLog("预览图生成已停止；已生成的文件保留")
+		return finish()
+	}
 	if err != nil {
 		var previewErr *artwork.PreviewError
 		if errors.As(err, &previewErr) {

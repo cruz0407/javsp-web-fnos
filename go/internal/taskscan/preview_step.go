@@ -14,8 +14,9 @@ import (
 // artwork work, and the handler joins it before persisting a terminal status.
 // It never creates a separate task or card.
 type taskPreviewStep struct {
-	cancel context.CancelFunc
-	done   chan struct{}
+	cancel  context.CancelFunc
+	done    chan struct{}
+	watcher *tasks.TaskGoneWatcher
 
 	mu      sync.Mutex
 	lines   []string
@@ -59,12 +60,20 @@ func (s *Service) startTaskPreviewStep(task tasks.Task) *taskPreviewStep {
 		close(step.done)
 		return step
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	// H-2: the preview runs with a context that is cancelled as soon as the
+	// task row turns cancelled or disappears from the store (not merely when a
+	// handler checks its in-memory status). This stops ffprobe/ffmpeg promptly
+	// even while the handler is still busy or the join is waiting.
+	watcher := tasks.WatchTaskGone(context.Background(), s.store, task.ID(), 0)
+	step.watcher = watcher
+	ctx, cancel := context.WithCancel(watcher.Context())
 	step.cancel = cancel
 	step.started = true
 	taskID := task.ID()
 	go func() {
 		defer close(step.done)
+		defer watcher.Stop()
+		defer cancel()
 		logf := func(line string) {
 			step.mu.Lock()
 			step.lines = append(step.lines, line)
@@ -81,7 +90,8 @@ func (s *Service) startTaskPreviewStep(task tasks.Task) *taskPreviewStep {
 
 // waitResult waits for the preview step and returns its log lines plus the
 // terminal outcome. It never blocks longer than the bounded probe retry,
-// extraction budget and ffmpeg slot wait used by GenerateTaskPreview.
+// extraction budget and ffmpeg slot wait used by GenerateTaskPreview, and the
+// watcher cancellation unblocks a cancelled/deleted task's blocked preview.
 func (p *taskPreviewStep) waitResult() ([]string, artwork.PreviewResult, error) {
 	if p == nil {
 		return nil, artwork.PreviewResult{}, nil
@@ -113,17 +123,43 @@ func stopTaskPreviewStep(step *taskPreviewStep) {
 		step.cancel()
 	}
 	_, _, _ = step.waitResult()
+	if step.watcher != nil {
+		step.watcher.Stop()
+	}
 }
 
 // joinTaskPreviewStep folds the preview step outcome into the primary task's
 // logs. A succeeded primary waits for the preview; a failed/cancelled primary
-// cancels it and waits for its ffmpeg process/release before persisting.
+// cancels it and waits for its ffmpeg process/release before persisting. While
+// waiting it detects a store-side cancellation/deletion (via the step watcher,
+// plus a final store check for the pre-skipped branch) and converts the task to
+// cancelled instead of letting a later persist report succeeded.
 func (s *Service) joinTaskPreviewStep(task tasks.Task, step *taskPreviewStep, logs []string) []string {
 	if step == nil {
 		return logs
 	}
 	if task.Status() == tasks.TaskSucceeded {
 		lines, result, err := step.waitResult()
+		gone, deleted := false, false
+		if step.watcher != nil {
+			deleted = step.watcher.Deleted()
+			gone = deleted || step.watcher.Cancelled()
+		}
+		if !gone && s != nil {
+			deletedNow, cancelledNow := s.taskGone(context.Background(), task.ID())
+			if deletedNow || cancelledNow {
+				gone = true
+				deleted = deletedNow
+			}
+		}
+		if gone {
+			if !deleted {
+				task["status"] = tasks.TaskCancelled
+				task["error"] = nil
+				task["finished_at"] = tasks.NowISO()
+			}
+			return append(logs, "本地预览图生成已停止；已生成的文件保留")
+		}
 		if err == nil && result.Status == "done" && s != nil && s.store != nil {
 			_, _ = s.store.ReconcilePairedPreviewChildren(context.Background(), task.ID(), "主任务已生成预览图")
 		}
@@ -136,5 +172,8 @@ func (s *Service) joinTaskPreviewStep(task tasks.Task, step *taskPreviewStep, lo
 		step.cancel()
 	}
 	_, _, _ = step.waitResult()
+	if step.watcher != nil {
+		step.watcher.Stop()
+	}
 	return append(logs, "本地预览图生成已停止；已生成的文件保留")
 }

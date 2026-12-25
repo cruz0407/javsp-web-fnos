@@ -580,6 +580,7 @@ func New(opts Options) (*App, error) {
 	// (Python local_preview.start_recovery).
 	app.ImageSearch.Start()
 	app.Artwork.StartPreviewRecovery()
+	app.resumeRecoveredScrapePreviews()
 
 	app.buildScheduler()
 	if !opts.DisableScheduler {
@@ -601,6 +602,26 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 	return app, nil
+}
+
+// resumeRecoveredScrapePreviews schedules the preview for scrape tasks whose
+// result was checkpointed before a crash/restart (M-1). It runs after
+// RecoverInterruptedTasks finalized those tasks to succeeded and after
+// StartPreviewRecovery scanned existing preview state files; ResumeTaskPreview
+// skips tasks with a current preview, so no duplicate generation is queued.
+func (a *App) resumeRecoveredScrapePreviews() {
+	if a == nil || a.Tasks == nil || a.Artwork == nil {
+		return
+	}
+	ctx := context.Background()
+	pending, err := a.Tasks.PendingPreviewRecovery(ctx)
+	if err != nil || len(pending) == 0 {
+		return
+	}
+	for _, task := range pending {
+		a.Artwork.ResumeTaskPreview(task.ID(), map[string]any(task))
+		_ = a.Tasks.ClearPreviewRecoveryPending(ctx, task.ID())
+	}
 }
 
 // Close stops background work and releases the stores.
@@ -819,7 +840,12 @@ func (a *App) onTaskFinish(task tasks.Task) {
 	if task.String("status") != string(contracts.TaskSucceeded) {
 		return
 	}
-	a.queueLocalPreview(task)
+	if a.queueLocalPreview(task) {
+		// The task was cancelled/deleted while the internal preview ran: the
+		// manager's final persist will record cancelled (H-2), and post-success
+		// hooks (fnOS sync etc.) must not run for a stopped task.
+		return
+	}
 	if a.FnosScheduler != nil {
 		paths := outputPaths(task)
 		if len(paths) > 0 {
@@ -834,12 +860,20 @@ func (a *App) onTaskFinish(task tasks.Task) {
 // and the task is never marked succeeded while a separate preview task/cards
 // is left behind. Failures (or an already present preview) are log-only: the
 // scrape status/result are untouched and the preview state records the error.
-func (a *App) queueLocalPreview(task tasks.Task) {
+// queueLocalPreview generates the film's missing preview.jpg as an internal
+// step of the succeeded scrape task (257): OnFinish runs before the manager
+// persists the terminal status, so the preview finishes inside the same task
+// and the task is never marked succeeded while a separate preview task/cards
+// is left behind. Failures (or an already present preview) are log-only: the
+// scrape status/result are untouched and the preview state records the error.
+// H-2: it returns true when the task was cancelled/deleted while the preview
+// ran so the manager records cancelled instead of succeeded.
+func (a *App) queueLocalPreview(task tasks.Task) (stopped bool) {
 	if taskType := task.String("task_type"); taskType != "" && taskType != "scrape" {
-		return
+		return false
 	}
 	if a.Artwork == nil {
-		return
+		return false
 	}
 	appendLog := func(lines ...string) {
 		logs := tasks.ToStrings(task["log_tail"])
@@ -857,37 +891,43 @@ func (a *App) queueLocalPreview(task tasks.Task) {
 	if copied, ok := tasks.DeepCopyValue(map[string]any(task)).(map[string]any); ok {
 		snapshot = copied
 	} else {
-		return
+		return false
 	}
 	video := a.Artwork.ResolveTaskVideo(snapshot)
 	if video == "" {
 		appendLog("预览图未生成：未找到本地视频文件")
-		return
+		return false
 	}
 	if !a.Artwork.TaskPreviewGap(video).Missing {
 		appendLog("预览图已存在，跳过生成")
 		if a.Tasks != nil {
 			_, _ = a.Tasks.ReconcilePairedPreviewChildren(context.Background(), task.ID(), "主任务完成时预览图已存在")
 		}
-		return
+		return false
 	}
+	watcher := tasks.WatchTaskGone(context.Background(), a.Tasks, task.ID(), 0)
+	defer watcher.Stop()
 	var lines []string
-	result, err := a.Artwork.GenerateTaskPreview(task.ID(), snapshot, false, func(line string) {
+	result, err := a.Artwork.GenerateTaskPreviewContext(watcher.Context(), task.ID(), snapshot, false, func(line string) {
 		lines = append(lines, line)
 	})
+	if watcher.Gone() {
+		appendLog("本地预览图生成已停止；已生成的文件保留")
+		return true
+	}
 	appendLog(lines...)
 	if err != nil {
 		if len(lines) == 0 || !strings.Contains(lines[len(lines)-1], "失败") {
 			appendLog("本地预览图生成失败：" + err.Error())
 		}
-		return
+		return false
 	}
 	if result.Reused {
 		appendLog("预览图已存在，跳过生成")
 		if a.Tasks != nil {
 			_, _ = a.Tasks.ReconcilePairedPreviewChildren(context.Background(), task.ID(), "主任务完成时预览图已存在")
 		}
-		return
+		return false
 	}
 	appendLog(fmt.Sprintf("本地预览图已生成：%d/%d 帧", result.FramesDone, result.FramesTotal))
 	// Resolve any historical paired preview child once the film's preview.jpg
@@ -896,6 +936,7 @@ func (a *App) queueLocalPreview(task tasks.Task) {
 	if a.Tasks != nil {
 		_, _ = a.Tasks.ReconcilePairedPreviewChildren(context.Background(), task.ID(), "主任务已生成预览图")
 	}
+	return false
 }
 
 // outputPaths mirrors the save_dir/organized_files extraction used by the fnos

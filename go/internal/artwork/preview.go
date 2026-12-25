@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"javsp-go/internal/httpsrv"
@@ -59,6 +60,59 @@ const (
 var previewProbeRetryDelay = 2 * time.Second
 
 var previewSafeIDRe = regexp.MustCompile(`[^A-Za-z0-9_.-]+`)
+
+// previewReadTTLDefault bounds how long the read-only preview status caches
+// (path-mappings.json signature, candidate video existence, folder shared-ness)
+// may serve a slightly stale answer. Directory signatures still invalidate
+// folder shared-ness immediately when the folder changes (M-3).
+const previewReadTTLDefault = 5 * time.Second
+
+// previewReadStats counts physical reads performed by the preview status read
+// path. Tests assert polling stays bounded (path-mappings read once, shared
+// folder ReadDir once per signature/TTL, zero folder write probes).
+var previewReadStats struct {
+	pathMappingsLoads atomic.Int64
+	videoChecks       atomic.Int64
+	sharedDirReads    atomic.Int64
+}
+
+type previewFileSig struct {
+	exists  bool
+	size    int64
+	mtimeNs int64
+	ctimeNs int64
+}
+
+type previewVideoMemoEntry struct {
+	resolved string
+	expires  time.Time
+}
+
+type previewFolderMemoEntry struct {
+	shared  bool
+	sig     dirScanSignature
+	expires time.Time
+}
+
+func previewFileSignature(path string) previewFileSig {
+	info, err := os.Stat(path)
+	if err != nil {
+		return previewFileSig{}
+	}
+	return previewFileSig{
+		exists:  true,
+		size:    info.Size(),
+		mtimeNs: info.ModTime().UnixNano(),
+		ctimeNs: tasks.FileCtimeNs(info),
+	}
+}
+
+func (s *Service) previewReadCacheTTL() time.Duration {
+	if s != nil && s.previewReadTTL > 0 {
+		return s.previewReadTTL
+	}
+	return previewReadTTLDefault
+}
 
 // PreviewError is a user-facing preview failure.
 type PreviewError struct{ Message string }
@@ -179,36 +233,53 @@ func previewTaskFingerprint(item map[string]any) string {
 }
 
 // pathMappings reads data/path-mappings.json (the read-only view media.py uses
-// when resolving local roots).
+// when resolving local roots). M-3: the file is memoized per Service and
+// validated by its (size, mtime, ctime) signature, so repeated detail/status
+// polls do not re-read and re-parse it.
 func (s *Service) pathMappings() []map[string]any {
-	raw := readJSONMap(filepath.Join(s.dataDir, "path-mappings.json"))
-	if raw == nil {
-		return nil
+	path := filepath.Join(s.dataDir, "path-mappings.json")
+	sig := previewFileSignature(path)
+	s.previewReadMu.Lock()
+	if s.previewPathMappingsValid && s.previewPathMappingsSig == sig {
+		out := s.previewPathMappingsList
+		s.previewReadMu.Unlock()
+		return out
 	}
-	var source []any
-	if mappings, ok := raw["mappings"]; ok {
-		source = asList(mappings)
-	} else {
-		// The file may itself be a list; readJSONMap only handles objects, so
-		// fall back to parsing the file directly.
-		data, err := os.ReadFile(filepath.Join(s.dataDir, "path-mappings.json"))
-		if err == nil {
-			var list []any
-			if json.Unmarshal(data, &list) == nil {
-				source = list
+	s.previewReadMu.Unlock()
+
+	previewReadStats.pathMappingsLoads.Add(1)
+	var out []map[string]any
+	raw := readJSONMap(path)
+	if raw != nil {
+		var source []any
+		if mappings, ok := raw["mappings"]; ok {
+			source = asList(mappings)
+		} else {
+			// The file may itself be a list; readJSONMap only handles objects, so
+			// fall back to parsing the file directly.
+			data, err := os.ReadFile(path)
+			if err == nil {
+				var list []any
+				if json.Unmarshal(data, &list) == nil {
+					source = list
+				}
+			}
+		}
+		for _, item := range source {
+			m := asMap(item)
+			if m == nil {
+				continue
+			}
+			if trimmed(m["source_path"]) != "" && trimmed(m["target_path"]) != "" {
+				out = append(out, m)
 			}
 		}
 	}
-	var out []map[string]any
-	for _, item := range source {
-		m := asMap(item)
-		if m == nil {
-			continue
-		}
-		if trimmed(m["source_path"]) != "" && trimmed(m["target_path"]) != "" {
-			out = append(out, m)
-		}
-	}
+	s.previewReadMu.Lock()
+	s.previewPathMappingsList = out
+	s.previewPathMappingsSig = sig
+	s.previewPathMappingsValid = true
+	s.previewReadMu.Unlock()
 	return out
 }
 
@@ -285,12 +356,30 @@ func (s *Service) previewResolveVideo(item map[string]any) string {
 	for _, value := range asList(item["_video_paths"]) {
 		addValue(value)
 	}
+	key := strings.Join(values, "\x00")
+	now := s.cacheNow()
+	s.previewReadMu.Lock()
+	if entry, ok := s.previewVideoMemo[key]; ok && now.Before(entry.expires) {
+		resolved := entry.resolved
+		s.previewReadMu.Unlock()
+		return resolved
+	}
+	s.previewReadMu.Unlock()
+	resolved := ""
 	for _, value := range values {
+		previewReadStats.videoChecks.Add(1)
 		if fileExists(value) && videoExtensions[suffixOf(value)] {
-			return value
+			resolved = value
+			break
 		}
 	}
-	return ""
+	s.previewReadMu.Lock()
+	if s.previewVideoMemo == nil || len(s.previewVideoMemo) >= 256 {
+		s.previewVideoMemo = map[string]previewVideoMemoEntry{}
+	}
+	s.previewVideoMemo[key] = previewVideoMemoEntry{resolved: resolved, expires: now.Add(s.previewReadCacheTTL())}
+	s.previewReadMu.Unlock()
+	return resolved
 }
 
 func previewWritable(folder string) bool {
@@ -299,6 +388,7 @@ func previewWritable(folder string) bool {
 }
 
 func previewSharedFolder(folder string) bool {
+	previewReadStats.sharedDirReads.Add(1)
 	entries, err := os.ReadDir(folder)
 	if err != nil {
 		return true
@@ -313,33 +403,73 @@ func previewSharedFolder(folder string) bool {
 	return len(keys) > 1
 }
 
-func (s *Service) previewOutputDirectory(item map[string]any, video string) string {
+// previewCandidateFolders lists the output folders the preview target may use
+// (progress.output.save_dir, save_dir, the video's own folder), de-duplicated
+// in order. media-* films never get a local output folder.
+func previewCandidateFolders(item map[string]any, video string) []string {
 	if item == nil {
-		return ""
+		return nil
 	}
 	if strings.HasPrefix(stringOf(item["id"]), "media-") || stringOf(item["task_type"]) == "media" {
-		return ""
+		return nil
 	}
 	var folders []string
-	if progress := mapValue(item, "progress"); progress != nil {
-		if output := mapValue(progress, "output"); output != nil {
-			if value := trimmed(output["save_dir"]); value != "" {
-				folders = append(folders, value)
+	add := func(value string) {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			return
+		}
+		for _, existing := range folders {
+			if existing == value {
+				return
 			}
 		}
-	}
-	if value := trimmed(item["save_dir"]); value != "" {
 		folders = append(folders, value)
 	}
-	if video != "" {
-		folders = append(folders, filepath.Dir(video))
+	if progress := mapValue(item, "progress"); progress != nil {
+		if output := mapValue(progress, "output"); output != nil {
+			add(trimmed(output["save_dir"]))
+		}
 	}
-	for _, folder := range folders {
-		if isDir(folder) && previewWritable(folder) && !previewSharedFolder(folder) {
+	add(trimmed(item["save_dir"]))
+	if video != "" {
+		add(filepath.Dir(video))
+	}
+	return folders
+}
+
+func (s *Service) previewOutputDirectory(item map[string]any, video string) string {
+	for _, folder := range previewCandidateFolders(item, video) {
+		if isDir(folder) && previewWritable(folder) && !s.previewSharedFolderCached(folder) {
 			return folder
 		}
 	}
 	return ""
+}
+
+// previewSharedFolderCached answers previewSharedFolder with a directory-
+// signature + short-TTL memo, so read-only status polling does not os.ReadDir
+// the media directory on every request. A membership change moves the
+// directory signature and invalidates immediately (M-3).
+func (s *Service) previewSharedFolderCached(folder string) bool {
+	key := filepath.Clean(folder)
+	sig := dirScanSignatureOf(folder)
+	now := s.cacheNow()
+	s.previewReadMu.Lock()
+	if entry, ok := s.previewFolderMemo[key]; ok && entry.sig == sig && now.Before(entry.expires) {
+		shared := entry.shared
+		s.previewReadMu.Unlock()
+		return shared
+	}
+	s.previewReadMu.Unlock()
+	shared := previewSharedFolder(folder)
+	s.previewReadMu.Lock()
+	if s.previewFolderMemo == nil || len(s.previewFolderMemo) >= 256 {
+		s.previewFolderMemo = map[string]previewFolderMemoEntry{}
+	}
+	s.previewFolderMemo[key] = previewFolderMemoEntry{shared: shared, sig: sig, expires: now.Add(s.previewReadCacheTTL())}
+	s.previewReadMu.Unlock()
+	return shared
 }
 
 func (s *Service) previewCacheFile(taskID string, source map[string]any) string {
@@ -402,13 +532,19 @@ func (s *Service) previewStateCurrent(state map[string]any, item map[string]any,
 }
 
 func (s *Service) previewManualPreview(item map[string]any, video string, state map[string]any) string {
-	folder := s.previewOutputDirectory(item, video)
-	if folder == "" {
-		return ""
-	}
-	target := filepath.Join(folder, previewName)
-	if fileExists(target) && !previewOwned(state, target) {
-		return target
+	// Read-only manual preview lookup: serve an existing preview.jpg directly
+	// (single stat) in the first non-shared candidate folder without probing
+	// writability. The old path called previewOutputDirectory -> previewWritable,
+	// which created and deleted a temp write-probe file on every status poll
+	// even though a read-only query never writes anything (M-3).
+	for _, folder := range previewCandidateFolders(item, video) {
+		if !isDir(folder) || s.previewSharedFolderCached(folder) {
+			continue
+		}
+		target := filepath.Join(folder, previewName)
+		if fileExists(target) && !previewOwned(state, target) {
+			return target
+		}
 	}
 	return ""
 }
@@ -428,15 +564,17 @@ func (s *Service) previewPublicStatus(taskID string, item map[string]any) *https
 	if columns < 1 || columns > previewMaxFrames {
 		columns = previewFrameColumns
 	}
+	activeJob := len(state) > 0 && (status == "pending" || status == "running")
+	// Active jobs report their progress directly; no file-system probe or
+	// manual preview lookup is needed while generation is running (M-3).
+	if activeJob {
+		return httpsrv.NewOrderedMap().
+			Set("status", status).Set("frames_done", framesDone).Set("frames_total", framesTotal).
+			Set("columns", columns).Set("error", errText).Set("stage", stage)
+	}
 	video := ""
 	if item != nil {
 		video = s.previewResolveVideo(item)
-	}
-	activeJob := len(state) > 0 && (status == "pending" || status == "running")
-	if !activeJob && item != nil && s.previewManualPreview(item, video, state) != "" {
-		return httpsrv.NewOrderedMap().
-			Set("status", "done").Set("frames_done", 0).Set("frames_total", 0).
-			Set("columns", columns).Set("error", "").Set("stage", "done")
 	}
 	if status == "done" && item != nil && s.previewStateCurrent(state, item, video) {
 		if stage == "" {
@@ -445,6 +583,11 @@ func (s *Service) previewPublicStatus(taskID string, item map[string]any) *https
 		return httpsrv.NewOrderedMap().
 			Set("status", "done").Set("frames_done", framesDone).Set("frames_total", framesTotal).
 			Set("columns", columns).Set("error", errText).Set("stage", stage)
+	}
+	if item != nil && s.previewManualPreview(item, video, state) != "" {
+		return httpsrv.NewOrderedMap().
+			Set("status", "done").Set("frames_done", 0).Set("frames_total", 0).
+			Set("columns", columns).Set("error", "").Set("stage", "done")
 	}
 	if status == "done" || (len(state) > 0 && status != "pending" && status != "running" && status != "failed") {
 		return httpsrv.NewOrderedMap().
@@ -1023,6 +1166,12 @@ func (s *Service) generatePreviewContext(ctx context.Context, taskID string, ite
 		s.previewRecordFailure(taskID, message, source, fingerprint, target)
 		return PreviewResult{}, &PreviewError{Message: message}
 	}
+	if ctx.Err() != nil {
+		message := "预览图生成已停止"
+		s.previewRecordFailure(taskID, message, source, fingerprint, target)
+		return PreviewResult{}, &PreviewError{Message: message}
+	}
+	targetExisted := fileExists(target)
 	s.writePreviewState(taskID, map[string]any{
 		"status": "running", "stage": "compose", "error": "",
 		"frames_done": len(accepted), "frames_total": total,
@@ -1041,6 +1190,17 @@ func (s *Service) generatePreviewContext(ctx context.Context, taskID string, ite
 	}
 	if err := imaging.Compose(collageFrames, header, target, columns); err != nil {
 		message := "影片预览图生成失败：" + err.Error()
+		s.previewRecordFailure(taskID, message, source, fingerprint, target)
+		logf(message)
+		return PreviewResult{}, &PreviewError{Message: message}
+	}
+	if ctx.Err() != nil {
+		// Cancellation raced with the collage encode: never publish a success
+		// state or leave a newly-created target behind for a stopped task.
+		if !targetExisted {
+			_ = os.Remove(target)
+		}
+		message := "预览图生成已停止"
 		s.previewRecordFailure(taskID, message, source, fingerprint, target)
 		logf(message)
 		return PreviewResult{}, &PreviewError{Message: message}
@@ -1164,6 +1324,7 @@ func (s *Service) queuePreview(taskID string, item map[string]any, force bool, c
 	// input_files fields) after this call returns; keep an immutable snapshot so
 	// the caller can mutate or persist its own task map without racing us.
 	item = deepCopyMap(item)
+	taskID, item = s.resolveAuxiliaryPreviewTarget(context.Background(), taskID, item)
 	releaseFilm, ok := s.acquirePreviewFilm(taskID, s.previewResolveVideo(item), 0)
 	if !ok {
 		return false
@@ -1233,6 +1394,41 @@ func (s *Service) StartPreviewRecovery() {
 	}()
 }
 
+// CleanupTaskPreview deletes exactly the controlled preview artifacts owned by
+// taskID: data/preview-cache/state/<safe>.json and the task-named cache JPEGs
+// data/preview-cache/<safe>-<revision>.jpg. Files outside preview-cache (e.g. a
+// preview.jpg in the media directory) and other tasks' cache entries are never
+// touched (L-3).
+func (s *Service) CleanupTaskPreview(taskID string) int {
+	taskID = strings.TrimSpace(taskID)
+	if taskID == "" {
+		return 0
+	}
+	removed := 0
+	if err := os.Remove(s.previewStatePath(taskID)); err == nil {
+		removed++
+	}
+	root := s.previewCacheRoot()
+	prefix := previewSafeID(taskID) + "-"
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return removed
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(strings.ToLower(name), ".jpg") {
+			continue
+		}
+		if err := os.Remove(filepath.Join(root, name)); err == nil {
+			removed++
+		}
+	}
+	return removed
+}
+
 func (s *Service) recoverPreviewState(path string) {
 	state := readJSONMap(path)
 	if state == nil || intOf(state["version"], 0) != previewStateVersion {
@@ -1248,8 +1444,16 @@ func (s *Service) recoverPreviewState(path string) {
 	}
 	item := s.getFilmDetail(context.Background(), taskID)
 	if item == nil {
-		s.previewRecordFailure(taskID, "服务重启后无法找到该影片，请重新生成预览图", nil, "", "")
+		// The task/film row no longer exists (deleted while the job was
+		// interrupted): clean up its stale state/cache instead of leaving a
+		// permanent orphan/failed file for every restart (L-3).
+		s.CleanupTaskPreview(taskID)
 		return
+	}
+	originalID := taskID
+	taskID, item = s.resolveAuxiliaryPreviewTarget(context.Background(), taskID, item)
+	if taskID != originalID {
+		_ = os.Remove(s.previewStatePath(originalID))
 	}
 	video := s.previewResolveVideo(item)
 	if video != "" && s.previewStateCurrent(state, item, video) {

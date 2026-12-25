@@ -752,6 +752,36 @@ func recordAddedAt(ctx context.Context, conn *sql.Conn, item Task, keys []string
 	return addedAt, nil
 }
 
+// existingArtworkVersionTx reads the explicit artwork revision already stored
+// on the tasks and library_films rows for id (summary + payload).
+func existingArtworkVersionTx(ctx context.Context, conn *sql.Conn, id string) string {
+	values := make([]string, 0, 4)
+	collect := func(query string) {
+		rows, err := conn.QueryContext(ctx, query, id)
+		if err != nil {
+			return
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var summaryAV, payloadAV sql.NullString
+			if err := rows.Scan(&summaryAV, &payloadAV); err != nil {
+				return
+			}
+			if summaryAV.String != "" {
+				values = append(values, summaryAV.String)
+			}
+			if payloadAV.String != "" {
+				values = append(values, payloadAV.String)
+			}
+		}
+	}
+	collect(`SELECT coalesce(json_extract(summary,'$.artwork_version'),''),
+		coalesce(json_extract(payload,'$.artwork_version'),'') FROM tasks WHERE id=?`)
+	collect(`SELECT coalesce(json_extract(summary,'$.artwork_version'),''),
+		coalesce(json_extract(payload,'$.artwork_version'),'') FROM library_films WHERE id=?`)
+	return latestTimestamp(values)
+}
+
 func (s *TaskStore) writeTaskTx(ctx context.Context, conn *sql.Conn, item Task) error {
 	taskID := item.ID()
 	if taskID == "" {
@@ -764,6 +794,35 @@ func (s *TaskStore) writeTaskTx(ctx context.Context, conn *sql.Conn, item Task) 
 			continue
 		}
 		payload[k] = v
+	}
+	// L-5: a preview generated inside the task touches artwork_version on the
+	// tasks/library_films rows after this in-memory task map was snapshotted.
+	// Preserve that explicit revision when the final task write omits it so the
+	// preview URL/version does not fall back to empty or jump twice. When the
+	// preserved revision was written after the task's own finished_at (the
+	// post-completion preview step), keep updated_at at the revision stamp so
+	// the canonical picker (max of artwork_version and terminal updated_at)
+	// stays stable instead of moving again on final persistence.
+	existingAV := existingArtworkVersionTx(ctx, conn, taskID)
+	incomingAV := rawString(payload, "artwork_version")
+	if incomingAV == "" {
+		incomingAV = rawString(summary, "artwork_version")
+	}
+	if mergedAV := latestTimestamp([]string{incomingAV, existingAV}); mergedAV != "" {
+		payload["artwork_version"] = mergedAV
+		summary["artwork_version"] = mergedAV
+		if mergedAV != incomingAV {
+			finished := rawString(payload, "finished_at")
+			if finished == "" {
+				finished = rawString(summary, "finished_at")
+			}
+			if mergedTS, okM := ParseTimestamp(mergedAV); okM {
+				if finishedTS, okF := ParseTimestamp(finished); !okF || mergedTS > finishedTS {
+					payload["updated_at"] = mergedAV
+					summary["updated_at"] = mergedAV
+				}
+			}
+		}
 	}
 	output := ""
 	if progress := MapValue(summary["progress"]); progress != nil {
@@ -1051,6 +1110,66 @@ func (s *TaskStore) Delete(ctx context.Context, id string) (bool, error) {
 		s.bumpGeneration()
 	}
 	return changed > 0, nil
+}
+
+// PendingPreviewRecovery lists tasks whose scrape result was recovered after a
+// restart and whose post-scrape preview still needs to be scheduled. The app
+// startup hook consumes and clears these rows (M-1).
+func (s *TaskStore) PendingPreviewRecovery(ctx context.Context) ([]Task, error) {
+	var out []Task
+	err := s.withRead(ctx, func(conn *sql.Conn) error {
+		rows, err := conn.QueryContext(ctx, `SELECT t.payload,l.lines FROM tasks t LEFT JOIN task_logs l ON l.id=t.id
+			WHERE json_extract(t.payload,'$.preview_recovery_pending')=1 ORDER BY t.created_at,t.id`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var payloadText string
+			var linesText sql.NullString
+			if err := rows.Scan(&payloadText, &linesText); err != nil {
+				return err
+			}
+			taskMap, err := jsonUnmarshalNumber([]byte(payloadText))
+			if err != nil {
+				return err
+			}
+			task := Task(taskMap)
+			task["log_tail"] = decodeLogLines(linesText.String)
+			out = append(out, task)
+		}
+		return rows.Err()
+	})
+	if out == nil {
+		out = []Task{}
+	}
+	return out, err
+}
+
+// ClearPreviewRecoveryPending removes the startup preview-recovery marker.
+func (s *TaskStore) ClearPreviewRecoveryPending(ctx context.Context, taskID string) error {
+	taskID = strings.TrimSpace(taskID)
+	if s == nil || taskID == "" {
+		return nil
+	}
+	changed := false
+	err := s.withImmediate(ctx, func(conn *sql.Conn) error {
+		res, err := conn.ExecContext(ctx, `UPDATE tasks SET
+			payload=json_remove(payload,'$.preview_recovery_pending'),
+			summary=json_remove(summary,'$.preview_recovery_pending')
+			WHERE id=?`, taskID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			changed = true
+		}
+		return nil
+	})
+	if err == nil && changed {
+		s.bumpGeneration()
+	}
+	return err
 }
 
 // Recoverable mirrors task_store.recoverable.
@@ -1431,6 +1550,7 @@ func (s *TaskStore) Children(ctx context.Context, batchID string) ([]map[string]
 	err := s.withRead(ctx, func(conn *sql.Conn) error {
 		rows, err := conn.QueryContext(ctx, `SELECT summary FROM tasks
 			WHERE json_extract(summary,'$.batch_id')=? AND id<>?
+				AND coalesce(json_extract(payload,'$.parallel_preview_of'),'')=''
 			ORDER BY created_at,id`, batchID, batchID)
 		if err != nil {
 			return err

@@ -7,9 +7,10 @@ import (
 
 // TestHistoricalPairedPreviewChildHiddenFromTopLevelAndReconciled covers 257
 // compatibility for pre-existing (207-era) paired preview rows: they are no
-// longer top-level workbench rows/selection items/metrics, stay visible through
-// the gap plan child listing for audit, and a failed child can be marked
-// reconciled by its primary task without changing its original status/error.
+// longer top-level workbench rows/selection items/metrics nor gap plan
+// children (L-1), stay available via Record/Reconcile for audit, and a failed
+// child can be marked reconciled by its primary task without changing its
+// original status/error.
 func TestHistoricalPairedPreviewChildHiddenFromTopLevelAndReconciled(t *testing.T) {
 	store, temp := openTestStore(t)
 	ctx := context.Background()
@@ -68,8 +69,14 @@ func TestHistoricalPairedPreviewChildHiddenFromTopLevelAndReconciled(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(children) != 3 {
-		t.Fatalf("gap child listing must keep all historical children for audit: %v", children)
+	if len(children) != 1 || children[0]["id"] != "primary-1" {
+		t.Fatalf("gap child listing must hide historical paired preview children (L-1): %v", children)
+	}
+	// The paired rows themselves stay in the store for audit/reconciliation.
+	for _, id := range []string{"preview-old-fail", "preview-old-ok"} {
+		if rec, err := store.Record(ctx, id, false); err != nil || rec == nil {
+			t.Fatalf("historical paired row %s must remain auditable: rec=%v err=%v", id, rec, err)
+		}
 	}
 
 	changed, err := store.ReconcilePairedPreviewChildren(ctx, "primary-1", "主任务已生成预览图")

@@ -60,6 +60,18 @@ type Service struct {
 	recordMemoTTL time.Duration
 	// Short-TTL fanart gallery directory-scan cache (259 M-3).
 	scanTTL time.Duration
+
+	// M-3 preview status read-path caches: path-mappings.json validated by file
+	// signature, candidate video existence and folder shared-ness validated by
+	// short TTL / directory signature. Read-only status queries never create
+	// write probes in media directories.
+	previewReadMu            sync.Mutex
+	previewPathMappingsValid bool
+	previewPathMappingsSig   previewFileSig
+	previewPathMappingsList  []map[string]any
+	previewVideoMemo         map[string]previewVideoMemoEntry
+	previewFolderMemo        map[string]previewFolderMemoEntry
+	previewReadTTL           time.Duration
 }
 
 // New builds a Service from Deps, filling defaults for optional fields.

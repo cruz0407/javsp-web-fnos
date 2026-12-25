@@ -374,6 +374,49 @@ func (m *Manager) persistTask(ctx context.Context, task Task) error {
 	return m.cfg.Store.Upsert(ctx, task)
 }
 
+// PersistHandlerResult writes a handler-owned task's terminal state with
+// cancellation/deletion precedence over success. Manager.Cancel holds the same
+// manager lock while it marks and persists the cancelled row, so a cancel that
+// returned true can never be overwritten by a concurrently finishing handler:
+// either this call observes the cancelled marker/row and persists cancelled,
+// or it persists the terminal result first and the later Cancel sees a
+// terminal row and returns false. A deleted row is never re-inserted.
+func (m *Manager) PersistHandlerResult(ctx context.Context, task Task) error {
+	if m == nil || m.cfg.Store == nil {
+		return errors.New("任务存储未初始化")
+	}
+	taskID := task.ID()
+	m.cond.L.Lock()
+	defer m.cond.L.Unlock()
+	cancelled := m.cancelled[taskID]
+	deleted := m.deleted[taskID]
+	if !cancelled && !deleted {
+		if record, err := m.cfg.Store.Record(ctx, taskID, false); err == nil {
+			if record == nil {
+				deleted = true
+			} else if record.Status() == TaskCancelled {
+				cancelled = true
+			}
+		}
+	}
+	delete(m.cancelled, taskID)
+	if deleted {
+		return nil
+	}
+	if cancelled {
+		task["status"] = TaskCancelled
+		task["error"] = nil
+		task["finished_at"] = m.nowISO()
+		logs := task.Strings("log_tail")
+		if len(logs) == 0 || logs[len(logs)-1] != "任务已停止" {
+			logs = append(logs, "任务已停止")
+		}
+		task["log_tail"] = TailLogs(CleanLogLines(logs), MaxLogLines)
+		task["progress"] = TaskProgress(task, task.Strings("log_tail"))
+	}
+	return m.persistTask(ctx, task)
+}
+
 // Wait blocks until the pending queue and all batch reservations are empty.
 func (m *Manager) Wait() {
 	m.cond.L.Lock()
@@ -831,10 +874,63 @@ func (m *Manager) RunTask(ctx context.Context, task Task) error {
 	delete(task, "live_artwork")
 	task["progress"] = TaskProgress(task, task.Strings("log_tail"))
 
+	// M-1: persist the completed scrape result (status kept running so Cancel
+	// still works while the post-scrape preview runs) with an explicit marker.
+	// A crash during OnFinish's preview therefore leaves a recoverable
+	// "scrape done, preview pending" row instead of a plain running scrape that
+	// startup recovery would rerun from the first crawler.
+	checkpointed := false
+	if task.Status() == TaskSucceeded && m.cfg.OnFinish != nil {
+		task["status"] = TaskRunning
+		task["scrape_result_ready"] = true
+		if err := m.persistTask(ctx, task); err == nil {
+			checkpointed = true
+		}
+		task["status"] = TaskSucceeded
+	}
+
 	if m.cfg.OnFinish != nil {
 		m.cfg.OnFinish(task)
 	}
+
+	// H-2: re-confirm cancellation/deletion after OnFinish and persist under
+	// the manager lock so a Cancel that returned true can never be overwritten
+	// by the succeeded state. Persisting inside the lock keeps Cancel's
+	// read-status/persist and this final write serialized: if Cancel wins it
+	// sees the running row and we see its cancelled marker; if this write wins
+	// Cancel observes the terminal row and returns false.
+	m.cond.L.Lock()
+	cancelledNow := cancelled || task.Status() == TaskCancelled || m.cancelled[taskID]
+	delete(m.cancelled, taskID)
+	deleted := false
+	if record, recErr := m.cfg.Store.Record(ctx, taskID, false); recErr == nil {
+		if record == nil {
+			deleted = true
+		} else if record.Status() == TaskCancelled {
+			cancelledNow = true
+		}
+	}
+	if deleted {
+		m.cond.L.Unlock()
+		m.mu.Lock()
+		delete(m.logs, taskID)
+		m.mu.Unlock()
+		return nil
+	}
+	delete(task, "scrape_result_ready")
+	if cancelledNow {
+		task["status"] = TaskCancelled
+		task["error"] = nil
+		task["finished_at"] = m.nowISO()
+		logLines := task.Strings("log_tail")
+		if len(logLines) == 0 || logLines[len(logLines)-1] != "任务已停止" {
+			logLines = append(logLines, "任务已停止")
+			task["log_tail"] = TailLogs(CleanLogLines(logLines), MaxLogLines)
+		}
+	}
+	_ = checkpointed
 	persistErr := m.persistTask(ctx, task)
+	m.cond.L.Unlock()
 	m.mu.Lock()
 	delete(m.logs, taskID)
 	m.mu.Unlock()
@@ -1185,6 +1281,38 @@ func (m *Manager) RecoverInterruptedTasks(ctx context.Context) (int, error) {
 			recoveryCount := 0
 			if value, ok := task.Int("recovery_count"); ok && value > 0 {
 				recoveryCount = value
+			}
+			if status == TaskRunning && task.Bool("scrape_result_ready") {
+				// M-1: the scrape itself already completed and was checkpointed;
+				// only the post-scrape preview was interrupted. Finalize the
+				// scrape result without requeuing the scraper/crawlers; the
+				// preview state file (started before/while OnFinish ran) is
+				// resumed by StartPreviewRecovery without a duplicate scrape.
+				task["status"] = TaskSucceeded
+				task["error"] = nil
+				delete(task, "scrape_result_ready")
+				// The app startup hook resumes the preview for this task even if
+				// the crash happened before its preview state file was written.
+				task["preview_recovery_pending"] = true
+				if strings.TrimSpace(task.String("finished_at")) == "" {
+					task["finished_at"] = m.nowISO()
+				}
+				task["recovery_count"] = recoveryCount + 1
+				task["recovered_at"] = m.nowISO()
+				if taskID != "" {
+					recoveredOnce.Store(recoveryKey, struct{}{})
+				}
+				logs = append(logs, "服务重启，刮削结果已保留，仅恢复预览图")
+				if googleRunning {
+					task["google_cover_search_running"] = false
+					task["google_cover_search_status"] = "failed"
+					task["google_cover_search_error"] = "服务重启后搜索已中止，请重试"
+					logs = append(logs, "爬虫封面搜索已因服务重启中止，请重试")
+				}
+				task["log_tail"] = TailLogs(CleanLogLines(logs), MaxLogLines)
+				m.logs[taskID] = append([]string(nil), logs...)
+				changed++
+				continue
 			}
 			task["status"] = TaskQueued
 			task["started_at"] = nil
