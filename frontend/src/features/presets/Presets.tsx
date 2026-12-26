@@ -10,8 +10,8 @@ import {
 } from './fields';
 import type { SourceOption } from './fields';
 import {
-  TABS, asRecord, cloneValues, collectUnknownPaths, formForApi, getPath, labelForPath, mediaTypes,
-  selectionValues, setPath, sameValues, validatePreset,
+  TABS, asRecord, canSyncPresetDraft, cloneValues, collectUnknownPaths, formForApi, getPath, labelForPath, mediaTypes,
+  saveDraftOutcome, selectionValues, setPath, sameValues, validatePreset,
 } from './model';
 import type { FormValues, Issue } from './model';
 import './preset-editor.css';
@@ -45,9 +45,13 @@ export function Presets({ canManage }: { canManage: boolean }) {
   const [notice, setNotice] = useState<Notice[]>([]);
   const [issues, setIssues] = useState<Issue[]>([]);
   const [busy, setBusy] = useState(false);
+  const [dirty, setDirty] = useState(false);
   const [remove, setRemove] = useState<Preset>();
   const yamlSource = useRef<{ yaml: string; values: FormValues } | null>(null);
   const loaded = useRef<string | undefined>(undefined);
+  const draftVersion = useRef(0);
+  const contextVersion = useRef(0);
+  const dirtyRef = useRef(false);
 
   const preset = creating ? undefined : presets.find(item => item.id === selected);
   const editing = Boolean(preset) && !creating;
@@ -75,6 +79,7 @@ export function Presets({ canManage }: { canManage: boolean }) {
 
   useEffect(() => {
     if (creating || !preset) return;
+    if (!canSyncPresetDraft(loaded.current, preset.id, dirtyRef.current)) return;
     const nextValues = cloneValues(preset.form_values ?? preset.form ?? {});
     const nextMode: PresetMode = preset.mode === 'yaml' ? 'yaml' : 'form';
     setName(preset.name);
@@ -83,6 +88,8 @@ export function Presets({ canManage }: { canManage: boolean }) {
     setYaml(preset.content ?? '');
     setValues(nextValues);
     setIssues([]);
+    dirtyRef.current = false;
+    setDirty(false);
     yamlSource.current = preset.content && (nextMode === 'yaml' || preset.id === 'default')
       ? { yaml: preset.content, values: cloneValues(nextValues) } : null;
     if (loaded.current !== preset.id) { setTab('scanner'); loaded.current = preset.id; }
@@ -90,12 +97,22 @@ export function Presets({ canManage }: { canManage: boolean }) {
     if (warnings.length) setNotice(current => current.length ? current : warnings.map(text => ({ kind: 'warn' as const, text })));
   }, [creating, preset?.id, preset?.updated_at]);
 
+  function markDirty() {
+    draftVersion.current += 1;
+    if (!dirtyRef.current) { dirtyRef.current = true; setDirty(true); }
+  }
+
   function clearFeedback() {
     setIssues([]);
     setNotice(current => current.filter(item => item.kind === 'warn'));
   }
 
   function choose(id: string) {
+    if (busy) return;
+    contextVersion.current += 1;
+    draftVersion.current += 1;
+    dirtyRef.current = false;
+    setDirty(false);
     setCreating(false);
     setSelected(id);
     setNotice([]);
@@ -103,6 +120,7 @@ export function Presets({ canManage }: { canManage: boolean }) {
   }
 
   function startNew() {
+    if (busy) return;
     const base = presets.find(item => item.id === 'default') ?? presets[0];
     const baseValues = cloneValues(base?.form_values ?? base?.form ?? {});
     const engines = getPath(baseValues, 'translator.translation_engines');
@@ -112,6 +130,10 @@ export function Presets({ canManage }: { canManage: boolean }) {
     if (!Array.isArray(getPath(baseValues, 'copywriting.copy_crawlers'))) {
       setPath(baseValues, 'copywriting.copy_crawlers', [...copyDefaults]);
     }
+    contextVersion.current += 1;
+    draftVersion.current += 1;
+    dirtyRef.current = false;
+    setDirty(false);
     setCreating(true);
     setSelected('');
     setValues(baseValues);
@@ -132,6 +154,7 @@ export function Presets({ canManage }: { canManage: boolean }) {
       setPath(next, path, value);
       return next;
     });
+    markDirty();
     setIssues(current => current.filter(issue => issue.path !== path && !issue.path.startsWith(`${path}.`)));
     setNotice(current => current.filter(item => item.kind === 'warn'));
   }
@@ -139,6 +162,7 @@ export function Presets({ canManage }: { canManage: boolean }) {
   function touchYaml(value: string) {
     setYaml(value);
     yamlSource.current = null;
+    markDirty();
     clearFeedback();
   }
 
@@ -163,6 +187,7 @@ export function Presets({ canManage }: { canManage: boolean }) {
       }
       return next;
     });
+    markDirty();
     clearFeedback();
   }
 
@@ -174,6 +199,7 @@ export function Presets({ canManage }: { canManage: boolean }) {
       setPath(next, 'scanner.media_types', types);
       return next;
     });
+    markDirty();
     clearFeedback();
   }
 
@@ -192,6 +218,7 @@ export function Presets({ canManage }: { canManage: boolean }) {
       }
       return next;
     });
+    markDirty();
     clearFeedback();
   }
 
@@ -228,6 +255,7 @@ export function Presets({ canManage }: { canManage: boolean }) {
         }
       }
       setMode(nextMode);
+      markDirty();
     } catch (error) {
       setNotice([{ kind: 'error', text: errorMessage(error) }]);
     } finally {
@@ -236,7 +264,7 @@ export function Presets({ canManage }: { canManage: boolean }) {
   }
 
   async function save() {
-    if (!editable) return;
+    if (!editable || busy) return;
     const found = validatePreset(values, { name, taskConcurrency: concurrency });
     setIssues(found);
     if (found.length) {
@@ -247,6 +275,8 @@ export function Presets({ canManage }: { canManage: boolean }) {
       setNotice([{ kind: 'error', text: 'YAML 内容不能为空' }]);
       return;
     }
+    const savedContext = contextVersion.current;
+    const savedVersion = draftVersion.current;
     setBusy(true);
     setNotice([]);
     try {
@@ -261,6 +291,29 @@ export function Presets({ canManage }: { canManage: boolean }) {
         method: editing ? 'PUT' : 'POST', data: body,
       });
       await query.refetch();
+      const outcome = saveDraftOutcome({
+        savedContext, currentContext: contextVersion.current, savedVersion, currentVersion: draftVersion.current,
+      });
+      if (outcome === 'keep-context') {
+        // The editor moved on to another preset/new preset while the request
+        // was running: keep that context instead of stealing selection.
+        setNotice([{ kind: 'warn', text: '之前的预设已在后台保存；当前编辑未被覆盖。' }]);
+        return;
+      }
+      if (outcome === 'keep-draft') {
+        // Keep the newer draft and flag it unsaved instead of replaying the
+        // stale response (or a refetch of the saved preset) over it.
+        if (!editing) { loaded.current = saved.id; setCreating(false); setSelected(saved.id); }
+        else loaded.current = saved.id;
+        dirtyRef.current = true;
+        setDirty(true);
+        setNotice([
+          ...(saved.crawler_warnings ?? []).map(text => ({ kind: 'warn' as const, text })),
+          { kind: 'warn', text: '预设已保存，但保存期间继续编辑了草稿；当前草稿尚未保存，请再次保存。' },
+        ]);
+        return;
+      }
+      loaded.current = saved.id;
       setCreating(false);
       setSelected(saved.id);
       setIssues([]);
@@ -271,6 +324,8 @@ export function Presets({ canManage }: { canManage: boolean }) {
       const savedValues = cloneValues(saved.form_values ?? saved.form ?? values);
       setValues(savedValues);
       yamlSource.current = saved.mode === 'yaml' ? { yaml: saved.content ?? '', values: cloneValues(savedValues) } : null;
+      dirtyRef.current = false;
+      setDirty(false);
       setNotice([
         ...(saved.crawler_warnings ?? []).map(text => ({ kind: 'warn' as const, text })),
         { kind: 'ok', text: '预设已保存。' },
@@ -303,11 +358,11 @@ export function Presets({ canManage }: { canManage: boolean }) {
 
   return <section className="panel preset-manager" aria-label="刮削预设">
     <div className="section-heading"><div><h2>刮削预设</h2><p>逐项编辑扫描、网络、爬虫、整理和翻译设置；完整 YAML 保留在 config.yml 模式。</p></div>
-      {canManage && <Button onClick={startNew}><Plus size={16} aria-hidden />新建预设</Button>}</div>
+      {canManage && <Button onClick={startNew} disabled={busy}><Plus size={16} aria-hidden />新建预设</Button>}</div>
     <div className="preset-layout">
       <ul className="preset-list" aria-label="预设列表">{presets.map(item => <li key={item.id}>
         <Button className={item.id === selected && !creating ? 'preset-current' : undefined} aria-pressed={item.id === selected && !creating}
-          onClick={() => choose(item.id)}>{item.name}<small>{item.id === 'default' ? '默认预设' : item.id} · {item.mode === 'form' ? '可视化表单' : 'config.yml'}{item.redacted ? ' · 敏感字段已隐藏' : ''}</small></Button>
+          disabled={busy} onClick={() => choose(item.id)}>{item.name}<small>{item.id === 'default' ? '默认预设' : item.id} · {item.mode === 'form' ? '可视化表单' : 'config.yml'}{item.redacted ? ' · 敏感字段已隐藏' : ''}</small></Button>
       </li>)}</ul>
       {!presets.length && !creating && <State title="暂无预设" detail="新建预设后可开始刮削。"><FileCog size={22} aria-hidden /></State>}
       {(presets.length > 0 || creating) && <div className="preset-editor">
@@ -315,8 +370,8 @@ export function Presets({ canManage }: { canManage: boolean }) {
           {editing && canManage && preset!.id !== 'default' && <Button onClick={() => setRemove(preset)} disabled={busy}><Trash2 size={15} aria-hidden />删除</Button>}</div>
         {preset?.redacted && <p className="notice">当前账号只能查看脱敏配置；管理员可编辑并保存。</p>}
         <div className="preset-meta">
-          <label>预设名称<input value={name} readOnly={!editable} maxLength={80} onChange={event => { setName(event.target.value); setIssues(current => current.filter(issue => issue.path !== 'name')); setNotice(current => current.filter(item => item.kind === 'warn')); }} /></label>
-          <label>任务并发<input type="number" min={1} max={32} value={concurrency} disabled={!editable} onChange={event => { setConcurrency(event.target.value === '' ? '' : Number(event.target.value)); setIssues(current => current.filter(issue => issue.path !== 'task_concurrency')); setNotice(current => current.filter(item => item.kind === 'warn')); }} /></label>
+          <label>预设名称<input value={name} readOnly={!editable} maxLength={80} onChange={event => { setName(event.target.value); markDirty(); setIssues(current => current.filter(issue => issue.path !== 'name')); setNotice(current => current.filter(item => item.kind === 'warn')); }} /></label>
+          <label>任务并发<input type="number" min={1} max={32} value={concurrency} disabled={!editable} onChange={event => { setConcurrency(event.target.value === '' ? '' : Number(event.target.value)); markDirty(); setIssues(current => current.filter(issue => issue.path !== 'task_concurrency')); setNotice(current => current.filter(item => item.kind === 'warn')); }} /></label>
           <label>配置来源<select value={mode} disabled={!editable || busy} onChange={event => void changeMode(event.target.value as PresetMode)}>
             <option value="form">可视化表单</option><option value="yaml">config.yml</option>
           </select></label>
@@ -325,6 +380,7 @@ export function Presets({ canManage }: { canManage: boolean }) {
         {errors.task_concurrency && <p className="preset-field-error" role="alert">{errors.task_concurrency}</p>}
         {preset?.mode === 'yaml' && mode === 'form' && <p className="notice">此预设原本以 config.yml 保存；以可视化表单存盘会重新生成 YAML，原有注释无法保留。未知配置项仍会保留。</p>}
         {busy && <p role="status">正在转换或保存，请稍候…</p>}
+        {dirty && <p className="notice" role="status">有未保存的更改。</p>}
         {mode === 'form' ? <>
           <nav className="preset-tabs" aria-label="配置分类">{TABS.map(item => <button type="button" key={item.id} className="button preset-tab"
             aria-current={tab === item.id ? 'page' : undefined} onClick={() => setTab(item.id)}>{item.label}</button>)}</nav>

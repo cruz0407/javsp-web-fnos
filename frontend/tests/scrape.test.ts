@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chunkIds, clearableTask, retryableTask, scrapeTaskPage, selectionFlags, singleRetryMessage, targetPreview, taskDisplayName, withoutSelection, workbenchSnapshot } from '../src/features/scrape/model.ts';
+import { batchRetryMessage, chunkIds, clearableTask, retryableTask, scrapeTaskPage, selectionFlags, singleRetryMessage, targetPreview, taskDisplayName, withoutSelection, workbenchSnapshot } from '../src/features/scrape/model.ts';
 
 
 void test('copy task cards show the film title before the file name and keep other tasks unchanged', () => {
@@ -94,8 +94,23 @@ void test('workbench snapshot restores valid filters and ignores invalid scroll 
 void test('single retry reports success only when the batch response queued a task', () => {
   const queued = { tasks: [{ id: 'scan-1', status: 'queued' }], count: 1, skipped: [] };
   assert.match(singleRetryMessage(queued, 'failed-1'), /已提交重试/);
+  const repair = { tasks: [{ id: 'preview-1', status: 'queued', task_type: 'preview' }], count: 1, skipped: [] };
+  assert.equal(singleRetryMessage(repair, 'failed-preview'), '已提交重试，新任务会出现在列表中。');
   const skipped = { tasks: [], count: 0, skipped: [{ id: 'failed-1', reason: '已提交重试，请等待扫描完成' }] };
   assert.equal(singleRetryMessage(skipped, 'failed-1'), '重试未提交：已提交重试，请等待扫描完成');
   const empty = { tasks: [], count: 0, skipped: [{ id: 'other', reason: '任务不再处于失败或停止状态' }] };
   assert.equal(singleRetryMessage(empty, 'failed-1'), '重试未提交：任务不再处于失败或停止状态');
+  const noResult = { tasks: [], count: 0, skipped: [] };
+  assert.equal(singleRetryMessage(noResult, 'failed-1'), '没有任务符合重试条件，未提交重试。');
+});
+
+void test('batch retry never reports an all-skipped response as success', () => {
+  const allSkipped = { tasks: [], count: 0, skipped: [
+    { id: 'a', reason: '历史记录缺少输入路径' }, { id: 'b', reason: '历史记录缺少输入路径' },
+  ] };
+  assert.equal(batchRetryMessage(allSkipped), '重试未提交：历史记录缺少输入路径');
+  const partial = { tasks: [{ id: 'new-1', status: 'queued' }], count: 1, skipped: [{ id: 'b', reason: '任务不再处于失败或停止状态' }] };
+  assert.equal(batchRetryMessage(partial), '已提交 1 个任务重试；1 个未提交：任务不再处于失败或停止状态');
+  assert.equal(batchRetryMessage({ tasks: [{ id: 'new-1', status: 'queued' }], count: 1, skipped: [] }), '已提交 1 个任务重试。');
+  assert.equal(batchRetryMessage({ tasks: [], count: 0, skipped: [] }), '没有任务符合重试条件，未提交重试。');
 });

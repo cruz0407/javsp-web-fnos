@@ -59,9 +59,27 @@ export function withoutSelection(selected: Set<string>, ids: string[]) {
 export function singleRetryMessage(result: BatchRetryResult, id: string) {
   const skipped = result.skipped?.find(item => item.id === id);
   if (skipped) return `重试未提交：${skipped.reason}`;
-  if (result.tasks?.length) return '已提交重试，新的扫描任务会出现在列表中。';
+  const tasks = result.tasks ?? [];
+  if (tasks.length || (result.count ?? 0) > 0) {
+    // Repair children (preview/copy/artwork/actor) retry as their own task type,
+    // not as a fresh mount scan, so do not promise a scan task.
+    const repair = tasks.some(task => task.task_type && task.task_type !== 'scan');
+    return repair ? '已提交重试，新任务会出现在列表中。' : '已提交重试，新的扫描任务会出现在列表中。';
+  }
   const reason = result.skipped?.[0]?.reason;
   return reason ? `重试未提交：${reason}` : '没有任务符合重试条件，未提交重试。';
+}
+
+/** Batch response summary that never reports zero enqueued items as success. */
+export function batchRetryMessage(result: BatchRetryResult) {
+  const accepted = result.tasks?.length || (result.count ?? 0);
+  const skipped = result.skipped ?? [];
+  const reasons = [...new Set(skipped.map(item => item.reason).filter(Boolean))];
+  const detail = reasons.length ? `：${reasons.join('；')}` : '';
+  if (!accepted && skipped.length) return `重试未提交${detail || '：没有任务符合重试条件'}`;
+  if (accepted && skipped.length) return `已提交 ${accepted} 个任务重试；${skipped.length} 个未提交${detail}`;
+  if (accepted) return `已提交 ${accepted} 个任务重试。`;
+  return '没有任务符合重试条件，未提交重试。';
 }
 
 const imageLabels: Record<string, string> = {
