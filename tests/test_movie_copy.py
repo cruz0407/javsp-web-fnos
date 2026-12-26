@@ -136,6 +136,27 @@ class DmmFetchTests(unittest.TestCase):
         self.post.assert_not_called()
 
 
+class PresetNetworkParityTests(unittest.TestCase):
+    def test_manual_preset_fetch_and_explicit_network_send_same_request_options(self):
+        network = {'timeout': 'PT9S', 'proxy_server': 'http://proxy.example.test:8080'}
+        config = {'copywriting': {'copy_crawlers': ['dmm']}, 'network': network}
+        reply = dmm_response(detail())
+        with patch.object(movie_copy, '_copy_config', return_value=config), \
+             patch.object(movie_copy.requests, 'post', return_value=reply) as manual_post:
+            movie_copy.fetch_copy('TEST-001', preset_id='manual')
+            manual_kwargs = dict(manual_post.call_args.kwargs)
+        with patch.object(movie_copy.requests, 'post', return_value=reply) as auto_post:
+            movie_copy.fetch_copy('TEST-001', preset_id='manual', network=dict(network),
+                                  crawlers=['dmm'], config={})
+            auto_kwargs = dict(auto_post.call_args.kwargs)
+        self.assertEqual(manual_kwargs['timeout'], 9.0)
+        self.assertEqual(manual_kwargs['timeout'], auto_kwargs['timeout'])
+        self.assertEqual(manual_kwargs['proxies'],
+                         {'http': 'http://proxy.example.test:8080',
+                          'https': 'http://proxy.example.test:8080'})
+        self.assertEqual(manual_kwargs['proxies'], auto_kwargs['proxies'])
+
+
 class Jav321FallbackTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.object(movie_copy, "_network", return_value={}))
@@ -297,6 +318,24 @@ class Jav321DiscoveryTests(unittest.TestCase):
                 self.assertEqual(attempt["reason"], movie_copy.JAV321_NOT_FOUND)
                 self.assertEqual(attempt_bucket(attempt["result"]), "empty")
                 self.assertEqual(str(caught.exception), movie_copy.NOT_FOUND)
+
+    def test_explicit_no_result_page_keeps_candidate_detail_timeout(self):
+        page = self.fixture("jav321-SAMPLE-004-noresult.html")
+        self.routes("https://www.jav321.com/search", page,
+                    {"/video/sample00001": requests.Timeout("sk-private-timeout")})
+        with self.assertRaises(movie_copy.CopyError) as caught:
+            movie_copy.fetch_copy("SAMPLE-001", network={}, crawlers=["jav321"], config={})
+        attempt = caught.exception.attempts[0]
+        self.assertEqual(attempt["result"], "timeout")
+        self.assertEqual(attempt["reason"], movie_copy.JAV321_TIMEOUT)
+        self.assertEqual(str(caught.exception), movie_copy.JAV321_TIMEOUT)
+        self.assertNotIn("sk-private", str(caught.exception))
+        # Control: same empty result page with every candidate detail 404.
+        self.routes("https://www.jav321.com/search", page)
+        with self.assertRaises(movie_copy.CopyError) as caught:
+            movie_copy.fetch_copy("SAMPLE-001", network={}, crawlers=["jav321"], config={})
+        self.assertEqual(caught.exception.attempts[0]["result"], "not_found")
+        self.assertEqual(str(caught.exception), movie_copy.NOT_FOUND)
 
     def test_unrecognized_page_is_parse_error_and_never_echoes_the_body(self):
         page = self.fixture("jav321-SAMPLE-006-unexpected.html")

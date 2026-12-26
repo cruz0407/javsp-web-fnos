@@ -13,7 +13,7 @@ from PIL import Image
 from .artwork_validation import validate_image
 
 from . import media_index
-from .scrape_status import VIDEO_EXTENSIONS, movie_file_key
+from .scrape_status import VIDEO_EXTENSIONS, movie_file_key, nfo_for_video
 
 LABELS={'new':'新影片','copy':'补简介','complete':'已完成','repair':'待补全','preview':'补预览','review':'待检查','deferred':'暂缓处理'}
 GAP_LABELS={'poster':'海报','fanart':'横图','stills':'剧照'}
@@ -155,13 +155,10 @@ class Inspector:
 
     def nfo_for(self,video):
         entries=self.entries(video.parent)
-        nfos=[p for p in entries if p.suffix.casefold()=='.nfo']
-        exact=next((p for p in nfos if p.stem.casefold()==video.stem.casefold()),None)
-        if exact:return exact
-        videos=[p for p in entries if p.suffix.casefold() in VIDEO_EXTENSIONS]
-        same={movie_file_key(p) for p in videos}=={movie_file_key(video)}
-        if not same:return None
-        return next((p for p in nfos if p.name.casefold()=='movie.nfo'),nfos[0] if len(nfos)==1 else None)
+        try:
+            return nfo_for_video(video, entries)
+        except OSError:
+            return None
 
     def metadata(self,path):
         with self.lock:

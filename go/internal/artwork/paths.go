@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"javsp-go/internal/tasks"
 )
 
 // getTaskRecord mirrors tasks.get_task_record (task_store.record), memoized for
@@ -934,28 +936,189 @@ func metadataFolder(task map[string]any) string {
 	return filepath.Dir(target)
 }
 
-// metadataNFOPath mirrors tasks._metadata_nfo_path.
-func metadataNFOPath(task map[string]any) string {
+func taskVideoPaths(task map[string]any) []string {
+	var values []string
+	if organizer := mapValue(task, "file_organizer"); organizer != nil {
+		values = stringList(organizer["organized_files"])
+	}
+	if len(values) == 0 {
+		values = stringList(task["input_files"])
+	}
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			out = append(out, value)
+		}
+	}
+	if len(out) == 0 {
+		if raw := trimmed(task["input_directory"]); raw != "" && videoExtensions[suffixOf(raw)] {
+			out = append(out, raw)
+		}
+	}
+	return out
+}
+
+func explicitTaskNFO(task map[string]any) (string, bool) {
+	if raw := trimmed(task["nfo_file"]); raw != "" && strings.ToLower(filepath.Ext(raw)) == ".nfo" {
+		return raw, true
+	}
 	if organizer := mapValue(task, "file_organizer"); organizer != nil {
 		for _, value := range stringList(organizer["generated_files"]) {
 			if strings.ToLower(filepath.Ext(value)) == ".nfo" {
-				return value
+				return value, true
 			}
 		}
 	}
+	return "", false
+}
+
+// selectTaskNFOPath mirrors tasks._resolve_task_nfo: explicit task bindings
+// win, then a same-stem NFO, then a single-film movie.nfo/single NFO. The
+// second result is false when the folder is ambiguous.
+func selectTaskNFOPath(task map[string]any) (string, bool) {
+	if explicit, ok := explicitTaskNFO(task); ok {
+		return explicit, true
+	}
 	folder := metadataFolder(task)
 	entries, err := os.ReadDir(folder)
+	var names []string
 	if err == nil {
-		var names []string
 		for _, entry := range entries {
 			if !entry.IsDir() && strings.ToLower(filepath.Ext(entry.Name())) == ".nfo" {
 				names = append(names, entry.Name())
 			}
 		}
-		sort.SliceStable(names, func(i, j int) bool { return strings.ToLower(names[i]) < strings.ToLower(names[j]) })
-		if len(names) > 0 {
-			return filepath.Join(folder, names[0])
+	}
+	sort.SliceStable(names, func(i, j int) bool {
+		left, right := strings.ToLower(names[i]), strings.ToLower(names[j])
+		if left == right {
+			return names[i] < names[j]
+		}
+		return left < right
+	})
+	videos := taskVideoPaths(task)
+	if len(names) == 0 {
+		return filepath.Join(folder, "movie.nfo"), true
+	}
+	if len(videos) > 0 {
+		stems := map[string]bool{}
+		for _, video := range videos {
+			stems[strings.ToLower(stemOnly(filepath.Base(video)))] = true
+		}
+		var exact []string
+		for _, name := range names {
+			if stems[strings.ToLower(stemOnly(name))] {
+				exact = append(exact, name)
+			}
+		}
+		if len(exact) == 1 {
+			return filepath.Join(folder, exact[0]), true
+		}
+		if len(exact) > 1 {
+			return "", false
+		}
+		keys := map[string]bool{}
+		for _, video := range videos {
+			keys[movieFileKey(video)] = true
+		}
+		if len(keys) == 1 {
+			for _, name := range names {
+				if strings.ToLower(name) == "movie.nfo" {
+					return filepath.Join(folder, name), true
+				}
+			}
+			if len(names) == 1 {
+				return filepath.Join(folder, names[0]), true
+			}
+		}
+		return "", false
+	}
+	if len(names) == 1 {
+		return filepath.Join(folder, names[0]), true
+	}
+	for _, name := range names {
+		if strings.ToLower(name) == "movie.nfo" {
+			return filepath.Join(folder, name), true
 		}
 	}
-	return filepath.Join(folder, "movie.nfo")
+	return "", false
+}
+
+func metadataNFOPath(task map[string]any) string {
+	path, _ := selectTaskNFOPath(task)
+	return path
+}
+
+// validateTaskNFOTarget mirrors tasks._validate_task_nfo_target.
+func validateTaskNFOTarget(task map[string]any, path, dvdid string) string {
+	folder := metadataFolder(task)
+	videos := taskVideoPaths(task)
+	videoStems := map[string]bool{}
+	for _, video := range videos {
+		videoStems[strings.ToLower(stemOnly(filepath.Base(video)))] = true
+	}
+	entries, err := os.ReadDir(folder)
+	var folderFiles []string
+	if err == nil {
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				folderFiles = append(folderFiles, entry.Name())
+			}
+		}
+	}
+	base := filepath.Base(path)
+	stem := strings.ToLower(stemOnly(base))
+	if len(videos) > 0 && !videoStems[stem] && strings.ToLower(base) != "movie.nfo" {
+		for _, name := range folderFiles {
+			if strings.ToLower(stemOnly(name)) == stem && !videoStems[strings.ToLower(stemOnly(name))] && videoExtensions[suffixOf(name)] {
+				return "NFO 与任务影片不匹配，未写入"
+			}
+		}
+	}
+	explicit, hasExplicit := explicitTaskNFO(task)
+	explicitlyBound := hasExplicit && filepath.Clean(explicit) == filepath.Clean(path)
+	if strings.ToLower(base) == "movie.nfo" && !explicitlyBound {
+		keys := map[string]bool{}
+		for _, name := range folderFiles {
+			if videoExtensions[suffixOf(name)] {
+				keys[movieFileKey(name)] = true
+			}
+		}
+		if len(keys) > 1 {
+			return "目录包含多部影片，无法安全写入 movie.nfo"
+		}
+	}
+	code := strings.TrimSpace(dvdid)
+	if code != "" {
+		if info, statErr := os.Stat(path); statErr == nil && !info.IsDir() && info.Size() <= 2*1024*1024 {
+			if root, valid := parseNFOTree(path); valid {
+				var ids []string
+				for _, node := range root.childTags("uniqueid") {
+					typ := ""
+					for _, attr := range node.Attr {
+						if attr.Name.Local == "type" {
+							typ = strings.ToLower(attr.Value)
+						}
+					}
+					if (typ == "num" || typ == "cid") && strings.TrimSpace(node.Text) != "" {
+						ids = append(ids, strings.TrimSpace(node.Text))
+					}
+				}
+				if len(ids) > 0 {
+					expected := tasks.Identity(code)
+					matched := false
+					for _, id := range ids {
+						if tasks.Identity(id) == expected {
+							matched = true
+							break
+						}
+					}
+					if expected != "" && !matched {
+						return "NFO 影片标识与任务不一致，未写入"
+					}
+				}
+			}
+		}
+	}
+	return ""
 }

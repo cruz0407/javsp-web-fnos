@@ -475,8 +475,13 @@ def catalog_discovery_many(items):
     return len(items)
 
 
-def update_catalog_copy(film_id, values):
-    """Update title/plot on a durable library record that has no live task row."""
+def update_catalog_copy(film_id, values, *, manual=True):
+    """Update title/plot on a durable library record that has no live task row.
+
+    ``manual=True`` records the value as a manual override; the automatic plot
+    backfill passes ``manual=False`` so it only refreshes normal metadata and
+    keeps any existing manual override untouched.
+    """
     with connection() as db:
         row = db.execute('SELECT summary,payload FROM library_films WHERE id=?', (film_id,)).fetchone()
         if not row:
@@ -492,15 +497,17 @@ def update_catalog_copy(film_id, values):
                 continue
             value = str(values.get(key) or '').strip()
             metadata[key] = value
-            override[key] = value
+            if manual:
+                override[key] = value
             if key == 'title':
                 summary['title'] = value
                 summary['name'] = value
-        summary['metadata_override'] = override
-        payload_override = payload.get('metadata_override')
-        payload_override = dict(payload_override) if isinstance(payload_override, dict) else {}
-        payload_override.update({key: value for key, value in override.items() if key in ('title', 'plot')})
-        payload['metadata_override'] = payload_override
+        if manual:
+            summary['metadata_override'] = override
+            payload_override = payload.get('metadata_override')
+            payload_override = dict(payload_override) if isinstance(payload_override, dict) else {}
+            payload_override.update({key: value for key, value in override.items() if key in ('title', 'plot')})
+            payload['metadata_override'] = payload_override
         payload_progress = payload.get('progress')
         if isinstance(payload_progress, dict) and isinstance(payload_progress.get('metadata'), dict):
             payload_progress['metadata'].update({key: value for key, value in metadata.items()

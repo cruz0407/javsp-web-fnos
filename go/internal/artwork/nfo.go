@@ -3,6 +3,7 @@ package artwork
 import (
 	"bytes"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -20,10 +21,25 @@ type nfoNode struct {
 	Text     string
 }
 
-func parseNFOTree(path string) (*nfoNode, bool) {
+type nfoParseState int
+
+const (
+	nfoParsed nfoParseState = iota
+	nfoMissing
+	nfoInvalid
+)
+
+func emptyMovieNode() *nfoNode {
+	return &nfoNode{Name: xml.Name{Local: "movie"}}
+}
+
+func parseNFOTreeState(path string) (*nfoNode, nfoParseState) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return &nfoNode{Name: xml.Name{Local: "movie"}}, false
+		if errors.Is(err, os.ErrNotExist) {
+			return emptyMovieNode(), nfoMissing
+		}
+		return emptyMovieNode(), nfoInvalid
 	}
 	dec := xml.NewDecoder(bytes.NewReader(data))
 	var root *nfoNode
@@ -34,7 +50,7 @@ func parseNFOTree(path string) (*nfoNode, bool) {
 			break
 		}
 		if err != nil {
-			return &nfoNode{Name: xml.Name{Local: "movie"}}, false
+			return emptyMovieNode(), nfoInvalid
 		}
 		switch t := token.(type) {
 		case xml.StartElement:
@@ -59,10 +75,15 @@ func parseNFOTree(path string) (*nfoNode, bool) {
 			}
 		}
 	}
-	if root == nil || root.Name.Local != "movie" {
-		return &nfoNode{Name: xml.Name{Local: "movie"}}, false
+	if root == nil || root.Name.Local != "movie" || len(stack) != 0 {
+		return emptyMovieNode(), nfoInvalid
 	}
-	return root, true
+	return root, nfoParsed
+}
+
+func parseNFOTree(path string) (*nfoNode, bool) {
+	root, state := parseNFOTreeState(path)
+	return root, state == nfoParsed
 }
 
 func (n *nfoNode) childTags(tag string) []*nfoNode {
@@ -202,8 +223,24 @@ func hasAttr(node *nfoNode, name, value string) bool {
 // merged metadata are left untouched so a partial edit cannot erase fields
 // such as the existing actor list or uniqueid.
 func writeMetadataNFO(task map[string]any, metadata map[string]any) (string, error) {
-	path := metadataNFOPath(task)
-	root, _ := parseNFOTree(path)
+	path, ok := selectTaskNFOPath(task)
+	if !ok {
+		return "", fmt.Errorf("目录中存在多个 NFO，无法确定与当前影片绑定的文件")
+	}
+	dvdidForCheck := ""
+	if strings.TrimSpace(stringOf(metadata["dvdid"])) == "" {
+		dvdidForCheck = stringOf(task["dvdid"])
+	}
+	if problem := validateTaskNFOTarget(task, path, dvdidForCheck); problem != "" {
+		return "", fmt.Errorf("%s", problem)
+	}
+	root, state := parseNFOTreeState(path)
+	if state == nfoInvalid {
+		return "", fmt.Errorf("NFO 已存在但无法读取或解析，已保留原文件")
+	}
+	if state == nfoMissing {
+		root = emptyMovieNode()
+	}
 	for _, pair := range [][2]string{
 		{"title", "title"}, {"plot", "plot"}, {"director", "director"},
 		{"studio", "producer"}, {"publisher", "publisher"}, {"premiered", "publish_date"},
@@ -270,11 +307,18 @@ func writeActorsNFO(path string, actors []any) error {
 	return writeNFOTree(path, root)
 }
 
-// writeCopyNFO mirrors nfo_copy.write_copy_nfo.
+// writeCopyNFO mirrors nfo_copy.write_copy_nfo: missing targets are created,
+// while an existing unreadable/invalid NFO is preserved and reported.
 func writeCopyNFO(path string, values map[string]string, dvdid string) error {
-	root, valid := parseNFOTree(path)
-	if !valid && dvdid != "" {
-		root.addChild("uniqueid", dvdid, xml.Attr{Name: xml.Name{Local: "type"}, Value: "num"}, xml.Attr{Name: xml.Name{Local: "default"}, Value: "true"})
+	root, state := parseNFOTreeState(path)
+	if state == nfoInvalid {
+		return fmt.Errorf("NFO 已存在但无法读取或解析，已保留原文件")
+	}
+	if state == nfoMissing {
+		root = emptyMovieNode()
+		if dvdid != "" {
+			root.addChild("uniqueid", dvdid, xml.Attr{Name: xml.Name{Local: "type"}, Value: "num"}, xml.Attr{Name: xml.Name{Local: "default"}, Value: "true"})
+		}
 	}
 	for _, tag := range []string{"plot", "originalplot"} {
 		if value, ok := values[tag]; ok {

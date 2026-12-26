@@ -219,10 +219,11 @@ func (s *Service) ManualCopyEntry(dvdid string) map[string]any {
 	return nil
 }
 
-// UpdateCatalogCopy mirrors task_store.update_catalog_copy (the library record
-// plot follows the fetched copy).
+// UpdateCatalogCopy updates the library record after an automatic plot
+// backfill; it refreshes normal metadata without marking the plot as a manual
+// override (mirrors task_store.update_catalog_copy(..., manual=False)).
 func (s *Service) UpdateCatalogCopy(ctx context.Context, filmID string, values map[string]string) error {
-	_, err := s.updateCatalogCopy(ctx, filmID, values)
+	_, err := s.updateCatalogCopy(ctx, filmID, values, false)
 	return err
 }
 

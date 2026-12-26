@@ -1,7 +1,9 @@
 package artwork
 
 import (
+	"context"
 	"encoding/xml"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -411,5 +413,155 @@ func TestCollectionWriteAndLibraryDeleteRepair(t *testing.T) {
 	}
 	if _, ok := g.repo.items["film-3"]; !ok {
 		t.Errorf("distinct film must remain")
+	}
+}
+
+const dualNFOTemplate = `<?xml version="1.0" encoding="utf-8"?>
+<movie>
+  <title>%s</title>
+  %s
+  <uniqueid type="num" default="true">%s</uniqueid>
+</movie>
+`
+
+func TestCopySaveWritesOnlyTheNFOSelectedForTheTaskVideo(t *testing.T) {
+	f := newTestFixture(t)
+	aVideo := filepath.Join(f.saveDir, "A-001.mp4")
+	bVideo := filepath.Join(f.saveDir, "B-002.mp4")
+	touchFile(t, aVideo, "video-a")
+	touchFile(t, bVideo, "video-b")
+	aNFO := filepath.Join(f.saveDir, "A-001.nfo")
+	bNFO := filepath.Join(f.saveDir, "B-002.nfo")
+	touchFile(t, aNFO, fmt.Sprintf(dualNFOTemplate, "甲标题", "<plot>甲已有简介</plot>", "A-001"))
+	touchFile(t, bNFO, fmt.Sprintf(dualNFOTemplate, "乙标题", "", "B-002"))
+	aBytes, err := os.ReadFile(aNFO)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := f.repo.getRecord(f.taskID)
+	task["input_directory"] = bVideo
+	task["input_files"] = []any{bVideo}
+	task["dvdid"] = "B-002"
+	delete(task, "nfo_file")
+	if organizer, ok := task["file_organizer"].(map[string]any); ok {
+		delete(organizer, "generated_files")
+	}
+	task["progress"] = map[string]any{
+		"metadata": map[string]any{"dvdid": "B-002", "title": "乙标题"},
+		"output":   map[string]any{"save_dir": f.saveDir},
+	}
+	f.repo.setRecord(f.taskID, task)
+
+	rec := f.request(t, "PUT", "/api/tasks/task-1/copy", []byte(`{"plot":"乙新简介"}`), "application/json")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("copy save status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	payload := decodeJSONBody(t, rec)
+	if stringOf(payload["nfo_path"]) != bNFO || stringOf(payload["nfo_error"]) != "" {
+		t.Fatalf("copy save path/error = %v / %v", payload["nfo_path"], payload["nfo_error"])
+	}
+	if got, err := os.ReadFile(aNFO); err != nil || string(got) != string(aBytes) {
+		t.Fatalf("unrelated NFO changed: err=%v content=%s", err, got)
+	}
+	nfo := readNFO(t, bNFO)
+	if nfo.Title != "乙标题" || nfo.Plot != "乙新简介" {
+		t.Fatalf("target NFO = %+v", nfo)
+	}
+
+	// A stale explicit binding to another film's NFO is refused.
+	stale := f.repo.getRecord(f.taskID)
+	stale["nfo_file"] = aNFO
+	f.repo.setRecord(f.taskID, stale)
+	rec2 := f.request(t, "PUT", "/api/tasks/task-1/copy", []byte(`{"plot":"不应写入"}`), "application/json")
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("stale binding status=%d body=%s", rec2.Code, rec2.Body.String())
+	}
+	if stringOf(decodeJSONBody(t, rec2)["nfo_error"]) == "" {
+		t.Fatal("stale NFO binding must report nfo_error")
+	}
+	if got, err := os.ReadFile(aNFO); err != nil || string(got) != string(aBytes) {
+		t.Fatalf("stale binding modified unrelated NFO: err=%v content=%s", err, got)
+	}
+}
+
+func TestCopySavePreservesUnparseableOrWrongRootNFO(t *testing.T) {
+	f := newTestFixture(t)
+	nfoPath := filepath.Join(f.saveDir, "ABC-123.nfo")
+	truncated := "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<movie>\n  <title>旧标题</title>\n  <plot>旧简介</plot>\n  <actor><name>旧演员</name>"
+	touchFile(t, nfoPath, truncated)
+	before, err := os.ReadFile(nfoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := f.request(t, "PUT", "/api/tasks/task-1/copy", []byte(`{"plot":"新简介"}`), "application/json")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("truncated status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if stringOf(decodeJSONBody(t, rec)["nfo_error"]) == "" {
+		t.Fatal("truncated NFO must report nfo_error")
+	}
+	if got, err := os.ReadFile(nfoPath); err != nil || string(got) != string(before) {
+		t.Fatalf("truncated NFO changed: err=%v content=%s", err, got)
+	}
+
+	wrongRoot := "<notmovie><title>旧标题</title><plot>旧简介</plot></notmovie>"
+	touchFile(t, nfoPath, wrongRoot)
+	rec = f.request(t, "PUT", "/api/tasks/task-1/copy", []byte(`{"plot":"新简介"}`), "application/json")
+	if stringOf(decodeJSONBody(t, rec)["nfo_error"]) == "" {
+		t.Fatal("non-movie NFO must report nfo_error")
+	}
+	if got, _ := os.ReadFile(nfoPath); string(got) != wrongRoot {
+		t.Fatalf("non-movie NFO changed: %s", got)
+	}
+
+	// The metadata PATCH path also refuses an unparseable existing NFO.
+	recMeta := f.request(t, "PATCH", "/api/tasks/task-1/metadata", []byte(`{"title":"新标题","apply_to_folder":true}`), "application/json")
+	if recMeta.Code != http.StatusInternalServerError {
+		t.Fatalf("metadata corrupt status=%d body=%s", recMeta.Code, recMeta.Body.String())
+	}
+	if got, _ := os.ReadFile(nfoPath); string(got) != wrongRoot {
+		t.Fatalf("metadata PATCH changed invalid NFO: %s", got)
+	}
+
+	// A valid existing NFO still updates in place.
+	valid := fmt.Sprintf(dualNFOTemplate, "旧标题", "<plot>旧简介</plot>", "ABC-123")
+	touchFile(t, nfoPath, valid)
+	rec = f.request(t, "PUT", "/api/tasks/task-1/copy", []byte(`{"plot":"新简介"}`), "application/json")
+	if stringOf(decodeJSONBody(t, rec)["nfo_error"]) != "" {
+		t.Fatalf("valid NFO error=%v", decodeJSONBody(t, rec)["nfo_error"])
+	}
+	if got := readNFO(t, nfoPath); got.Plot != "新简介" || got.Title != "旧标题" {
+		t.Fatalf("valid NFO = %+v", got)
+	}
+}
+
+func TestAutomaticCatalogCopyDoesNotMarkManualOverride(t *testing.T) {
+	f := newTestFixture(t)
+	delete(f.repo.records, f.taskID)
+	f.repo.setCatalog("library-1", map[string]any{
+		"id": "library-1", "status": "succeeded", "input_directory": f.video,
+		"progress": map[string]any{
+			"metadata": map[string]any{"dvdid": "ABC-123", "plot": "旧简介"},
+			"output":   map[string]any{"save_dir": f.saveDir},
+		},
+		"image_output": map[string]any{"save_dir": f.saveDir},
+	})
+	ctx := context.Background()
+	if err := f.service.UpdateCatalogCopy(ctx, "library-1", map[string]string{"plot": "自动简介"}); err != nil {
+		t.Fatalf("auto UpdateCatalogCopy: %v", err)
+	}
+	updated := f.repo.getCatalog("library-1")
+	if got := asMap(asMap(updated["progress"])["metadata"])["plot"]; got != "自动简介" {
+		t.Fatalf("auto metadata plot = %v", got)
+	}
+	if override := asMap(updated["metadata_override"]); override != nil && override["plot"] != nil {
+		t.Fatalf("auto copy must not create manual override: %v", override)
+	}
+	if _, err := f.service.updateCatalogCopy(ctx, "library-1", map[string]string{"plot": "手工简介"}); err != nil {
+		t.Fatalf("manual updateCatalogCopy: %v", err)
+	}
+	updated = f.repo.getCatalog("library-1")
+	if got := asMap(updated["metadata_override"])["plot"]; got != "手工简介" {
+		t.Fatalf("manual override plot = %v", got)
 	}
 }
