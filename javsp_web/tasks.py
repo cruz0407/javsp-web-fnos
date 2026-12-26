@@ -32,7 +32,7 @@ from .storage import CUSTOM_CRAWLERS_DIR, DATA_DIR, IS_FROZEN, VENDOR_DIR, delet
 from .config_merge import merge_config as _deep_merge
 from .config_validation import load_base_config, migrate_translation_engines, validate_config_data
 from .crawler_sources import RETIRED_CRAWLERS
-from .scrape_status import is_scraped
+from .scrape_status import VIDEO_EXTENSIONS as _NFO_VIDEO_EXTENSIONS, is_scraped, movie_file_key, nfo_for_video
 from . import source_health
 from .cookiecloud import CookieCloudError, cookie_value, cookiecloud_summary, get_synced_cookies
 from .timeutils import now_iso
@@ -1203,11 +1203,113 @@ def _metadata_folder(task: dict) -> Path:
     return target if target.is_dir() else target.parent
 
 
-def _nfo_presence(task: dict) -> tuple[str, str]:
-    """Report the NFO in the task folder as present, missing, or unknown.
+def _task_video_paths(task: dict) -> list[Path]:
+    organizer = task.get("file_organizer") if isinstance(task.get("file_organizer"), dict) else {}
+    values = organizer.get("organized_files") or task.get("input_files") or []
+    paths = [Path(str(value)) for value in values if str(value or "").strip()]
+    if not paths:
+        raw = str(task.get("input_directory") or "").strip()
+        if raw and Path(raw).suffix.casefold() in _NFO_VIDEO_EXTENSIONS:
+            paths = [Path(raw)]
+    return paths
 
-    Only one folder listing is used; the media tree is never scanned.
+
+def _explicit_task_nfo(task: dict) -> Path | None:
+    raw = str(task.get("nfo_file") or "").strip()
+    if raw and Path(raw).suffix.casefold() == ".nfo":
+        return Path(raw)
+    organizer = task.get("file_organizer") if isinstance(task.get("file_organizer"), dict) else {}
+    for value in organizer.get("generated_files") or []:
+        candidate = Path(str(value))
+        if candidate.suffix.casefold() == ".nfo":
+            return candidate
+    return None
+
+
+def _resolve_task_nfo(task: dict, *, for_write: bool = False) -> Path | None:
+    """Pick the one NFO bound to this task/video; None means missing or ambiguous.
+
+    The scan decision (``nfo_file``) and organizer output win over folder
+    guesses.  Otherwise only a same-stem NFO or a single-film movie.nfo/single
+    NFO is accepted, and a mixed folder never silently picks the alphabetical
+    first file.
     """
+    explicit = _explicit_task_nfo(task)
+    if explicit is not None:
+        return explicit
+    folder = _metadata_folder(task)
+    try:
+        entries = [item for item in folder.iterdir() if item.is_file()] if folder.is_dir() else []
+    except OSError:
+        entries = []
+    nfos = sorted((item for item in entries if item.suffix.casefold() == ".nfo"),
+                  key=lambda item: (item.name.casefold(), str(item)))
+    videos = _task_video_paths(task)
+    if not nfos:
+        return folder / "movie.nfo" if for_write else None
+    if videos:
+        stems = {video.stem.casefold() for video in videos}
+        exact = [item for item in nfos if item.stem.casefold() in stems]
+        if len(exact) == 1:
+            return exact[0]
+        if len(exact) > 1:
+            return None
+        if len({movie_file_key(video) for video in videos}) == 1:
+            movie_nfo = next((item for item in nfos if item.name.casefold() == "movie.nfo"), None)
+            if movie_nfo is not None:
+                return movie_nfo
+            if len(nfos) == 1:
+                return nfos[0]
+        return None
+    if len(nfos) == 1:
+        return nfos[0]
+    return next((item for item in nfos if item.name.casefold() == "movie.nfo"), None)
+
+
+def _validate_task_nfo_target(task: dict, path: Path, dvdid: str) -> str:
+    """Refuse a write that would land on another film's NFO or title id."""
+    folder = _metadata_folder(task)
+    videos = _task_video_paths(task)
+    video_stems = {video.stem.casefold() for video in videos}
+    try:
+        folder_files = [item for item in folder.iterdir() if item.is_file()] if folder.is_dir() else []
+    except OSError:
+        folder_files = []
+    stem = path.stem.casefold()
+    if videos and stem not in video_stems and path.name.casefold() != "movie.nfo":
+        other = any(item.stem.casefold() == stem and item.stem.casefold() not in video_stems
+                    and item.suffix.casefold() in _NFO_VIDEO_EXTENSIONS for item in folder_files)
+        if other:
+            return "NFO 与任务影片不匹配，未写入"
+    explicit = _explicit_task_nfo(task)
+    explicitly_bound = explicit is not None and explicit == path
+    if path.name.casefold() == "movie.nfo" and not explicitly_bound:
+        folder_videos = [item for item in folder_files if item.suffix.casefold() in _NFO_VIDEO_EXTENSIONS]
+        if len({movie_file_key(item) for item in folder_videos}) > 1:
+            return "目录包含多部影片，无法安全写入 movie.nfo"
+    code = str(dvdid or "").strip()
+    if code and path.is_file():
+        try:
+            if path.stat().st_size > 2 * 1024 * 1024:
+                return ""
+            root = ET.parse(path).getroot()
+        except (OSError, ET.ParseError):
+            return ""
+        if root.tag == "movie":
+            identifiers = [str(node.text or "").strip() for node in root.findall("uniqueid")
+                           if (node.get("type") or "").casefold() in ("num", "cid")
+                           and str(node.text or "").strip()]
+            if identifiers:
+                from .incremental import identity as film_identity
+
+                expected = film_identity(code)
+                if expected and not any(film_identity(value) == expected for value in identifiers):
+                    return "NFO 影片标识与任务不一致，未写入"
+    return ""
+
+
+def _nfo_presence(task: dict) -> tuple[str, str]:
+    """Report the NFO in the task folder as present, missing, or unknown."""
     progress = task.get("progress") if isinstance(task.get("progress"), dict) else {}
     progress_output = progress.get("output") if isinstance(progress.get("output"), dict) else {}
     output = task.get("image_output") if isinstance(task.get("image_output"), dict) else {}
@@ -1217,49 +1319,32 @@ def _nfo_presence(task: dict) -> tuple[str, str]:
     try:
         if not folder.is_dir():
             return "unknown", ""
+    except OSError:
+        return "unknown", ""
+    chosen = _resolve_task_nfo(task)
+    if chosen is not None and chosen.is_file():
+        return "present", str(chosen)
+    try:
         entries = [path for path in folder.iterdir() if path.suffix.casefold() == ".nfo" and path.is_file()]
     except OSError:
         return "unknown", ""
     if not entries:
         return "missing", ""
-    organizer = task.get("file_organizer") if isinstance(task.get("file_organizer"), dict) else {}
-    videos = organizer.get("organized_files") or task.get("input_files") or [task.get("input_directory")]
-    stem = next((Path(str(value)).stem.casefold() for value in videos if str(value or "").strip()), "")
-    entries.sort(key=lambda path: path.name.casefold())
-    chosen = (next((path for path in entries if path.stem.casefold() == stem), None)
-              or next((path for path in entries if path.name.casefold() == "movie.nfo"), None)
-              or (entries[0] if len(entries) == 1 else None))
-    return ("present", str(chosen)) if chosen else ("unknown", "")
+    return "unknown", ""
 
 
 def _metadata_nfo_path(task: dict) -> Path:
-    organizer = task.get("file_organizer") if isinstance(task.get("file_organizer"), dict) else {}
-    for value in organizer.get("generated_files") or []:
-        candidate = Path(str(value))
-        if candidate.suffix.lower() == ".nfo":
-            return candidate
-    folder = _metadata_folder(task)
-    try:
-        existing = sorted(folder.glob("*.nfo"), key=lambda item: item.name.lower())
-    except OSError:
-        existing = []
-    return existing[0] if existing else folder / "movie.nfo"
+    resolved = _resolve_task_nfo(task, for_write=True)
+    if resolved is None:
+        raise ValueError("目录中存在多个 NFO，无法确定与当前影片绑定的文件")
+    return resolved
 
 
 def _nfo_detail_root(task: dict):
     """Return the matching movie NFO root for a detail read, else None."""
-    organizer = task.get("file_organizer") if isinstance(task.get("file_organizer"), dict) else {}
-    path = next((Path(str(value)) for value in organizer.get("generated_files") or []
-                 if Path(str(value)).suffix.lower() == ".nfo"), None)
+    path = _resolve_task_nfo(task)
     if path is None:
-        folder = _metadata_folder(task)
-        try:
-            nfos = [item for item in folder.glob("*.nfo") if item.is_file()]
-        except OSError:
-            return None
-        if len(nfos) != 1:
-            return None
-        path = nfos[0]
+        return None
     try:
         if path.stat().st_size > 2 * 1024 * 1024:
             return None
@@ -1271,11 +1356,15 @@ def _nfo_detail_root(task: dict):
         if root is None:
             return None
     metadata = (task.get("progress") or {}).get("metadata") or {}
-    dvdid = str(metadata.get("dvdid") or "").strip().casefold()
-    identifiers = {str(node.text or "").strip().casefold() for node in root.findall("uniqueid")
-                   if (node.get("type") or "").casefold() in ("num", "cid")}
-    if dvdid and identifiers and dvdid not in identifiers:
-        return None
+    dvdid = str(metadata.get("dvdid") or "").strip()
+    identifiers = [str(node.text or "").strip() for node in root.findall("uniqueid")
+                   if (node.get("type") or "").casefold() in ("num", "cid") and str(node.text or "").strip()]
+    if dvdid and identifiers:
+        from .incremental import identity as film_identity
+
+        expected = film_identity(dvdid)
+        if expected and not any(film_identity(value) == expected for value in identifiers):
+            return None
     return root
 
 
@@ -1327,15 +1416,23 @@ def _attach_nfo_series(task: dict) -> None:
 
 def _write_metadata_nfo(task: dict, metadata: dict[str, object]) -> Path:
     nfo_path = _metadata_nfo_path(task)
+    explicit_dvdid = str(metadata.get("dvdid") or "").strip()
+    dvdid = "" if explicit_dvdid else str(task.get("dvdid") or "")
+    problem = _validate_task_nfo_target(task, nfo_path, dvdid)
+    if problem:
+        raise ValueError(problem)
     nfo_path.parent.mkdir(parents=True, exist_ok=True)
     try:
         tree = ET.parse(nfo_path)
-        root = tree.getroot()
-        if root.tag != "movie":
-            raise ValueError("NFO 根节点不是 movie")
-    except (OSError, ET.ParseError, ValueError):
+    except FileNotFoundError:
         root = ET.Element("movie")
         tree = ET.ElementTree(root)
+    except (OSError, ET.ParseError) as exc:
+        raise ValueError("NFO 已存在但无法读取或解析，已保留原文件") from exc
+    else:
+        root = tree.getroot()
+        if root.tag != "movie":
+            raise ValueError("NFO 根节点不是 movie，已保留原文件")
 
     for tag, key in (("title", "title"), ("plot", "plot"), ("director", "director"),
                      ("studio", "producer"), ("publisher", "publisher"),
@@ -1470,20 +1567,27 @@ def update_task_metadata(task_id: str, values: dict[str, object], apply_to_folde
                 manual_changes[key] = metadata[key]
         task["metadata_override"] = metadata
         nfo_path = None
+        nfo_error = ""
         if apply_to_folder:
             # Write only fields owned by the explicit override.  Tags absent
             # from it stay untouched, so a partial edit or actor backfill never
             # blanks other NFO fields or drops existing actors.
-            nfo_path = _write_metadata_nfo(task, metadata)
+            try:
+                nfo_path = _write_metadata_nfo(task, metadata)
+            except ValueError as exc:
+                nfo_error = readable_error(str(exc))
         if catalog_record:
             update_catalog_metadata(task_id, metadata, metadata)
         else:
             logs = _logs.setdefault(task_id, list(task.get("log_tail") or []))
             logs.append("已手动更新影片资料" + (f"并同步 NFO：{nfo_path}" if nfo_path else ""))
+            if nfo_error:
+                logs.append("NFO 未更新：" + nfo_error)
             task["log_tail"] = _clean_log_lines(logs)[-_MAX_LOG_LINES:]
             _persist(task)
         _remember_manual_copy(task, manual_changes)
-        return {"metadata": metadata, "nfo_path": str(nfo_path) if nfo_path else ""}
+        return {"metadata": metadata, "nfo_path": str(nfo_path) if nfo_path else "",
+                "nfo_error": nfo_error}
 
 
 def update_task_copy(task_id: str, values: dict[str, str]) -> dict | None:
@@ -1521,7 +1625,13 @@ def _write_copy_nfo(task: dict, values: dict[str, str], dvdid: str = "") -> tupl
     progress_output = ((task.get("progress") or {}).get("output") or {}) if isinstance(task.get("progress"), dict) else {}
     if not (image_output.get("save_dir") or progress_output.get("save_dir") or str(task.get("input_directory") or "").strip()):
         return "", "影片记录缺少本地目录，未写入 NFO"
-    path = _metadata_nfo_path(task)
+    try:
+        path = _metadata_nfo_path(task)
+    except ValueError as exc:
+        return "", readable_error(str(exc))
+    problem = _validate_task_nfo_target(task, path, dvdid or str(task.get("dvdid") or ""))
+    if problem:
+        return str(path), problem
     try:
         write_copy_nfo(path, values, dvdid)
         return str(path), ""
@@ -2337,6 +2447,10 @@ def _make_copy_task(paths: list[str], decision: dict, preset_id: str, preset: di
         'copywriting_enabled': True, 'copywriting_translate': bool(copywriting.get('translate')),
         'copy_crawlers': _copy_crawler_names(config_data),
         'translation_engines': engines, 'network': config_data.get('network') or {},
+        'copy_config': {
+            'network': copy.deepcopy(config_data.get('network') or {}),
+            'crawler': copy.deepcopy(config_data.get('crawler') or {}),
+        },
         'nfo_file': str(nfo),
         'dvdid': _copy_code_for(str(decision.get('nfo_number') or decision.get('identity') or ''), video.name),
         'title': str(decision.get('nfo_title') or ''), 'library_id': Inspector.discovery_id(video),
@@ -2384,7 +2498,7 @@ def _child_tasks_for_decision(paths: list[str], decision: dict, *, preset_id: st
             copy_task = _make_copy_task(paths, decision, preset_id, preset, batch_id, source,
                                         schedule_id, config_data)
             for key in ('nfo_file', 'dvdid', 'title', 'copywriting_enabled', 'copywriting_translate',
-                        'copy_crawlers', 'translation_engines', 'network', 'library_id',
+                        'copy_crawlers', 'translation_engines', 'network', 'copy_config', 'library_id',
                         'preset_id', 'preset_name'):
                 task[key] = copy_task.get(key)
             task['copy_gap'] = True
@@ -2704,6 +2818,18 @@ def _log_copy_attempts(logs: list[str], attempts: list[dict]) -> None:
             logs.append(f'文案来源已跳过：{label}：{outcome}（{attempt.get("reason") or "未命中"}）')
 
 
+def _copy_task_config(task: dict) -> dict | None:
+    """Return the preset snapshot captured when this copy task was queued.
+
+    Legacy records queued before snapshots existed return None so the caller
+    falls back to reading the current preset once.
+    """
+    snapshot = task.get('copy_config')
+    if isinstance(snapshot, dict) and snapshot:
+        return snapshot
+    return None
+
+
 def _run_copy_task(task: dict) -> None:
     """Fetch and write only the plot for an existing NFO."""
     task_id = task['id']
@@ -2746,7 +2872,8 @@ def _run_copy_task(task: dict) -> None:
         try:
             fetched = movie_copy.fetch_copy(code, preset_id=str(task.get('preset_id') or 'default'),
                                             network=task.get('network') or {},
-                                            crawlers=task.get('copy_crawlers'), manual=manual_env)
+                                            crawlers=task.get('copy_crawlers'),
+                                            config=_copy_task_config(task), manual=manual_env)
         finally:
             if manual_env:
                 browser_manager.close_scope(task_id)
@@ -2766,42 +2893,59 @@ def _run_copy_task(task: dict) -> None:
                 plot, copy_status = translated['plot'], 'translated'
             else:
                 copy_status = 'translation_failed'
-        nfo_path, nfo_error = _write_copy_nfo(task, {'plot': plot, 'originalplot': original}, code)
-        if nfo_error:
-            message = '简介已抓取，但 NFO 写入失败：' + nfo_error
-            event('copy', status='failed', error=message)
-            logs.append(message)
-            task.update(status='failed', error=message, finished_at=now_iso())
-            return
-        from .copy_crawlers import summarize_attempts
+        from .copy_crawlers import source_label as copy_source_label, summarize_attempts
 
-        event('copy', status=copy_status, source=str(fetched.get('source') or 'dmm'),
-              source_url=str(fetched.get('source_url') or ''), plot=original,
-              translated=copy_status == 'translated', error=copy_error, translation_engine=used,
-              source_version=fetched.get('source_version') or {},
-              attempts=attempts, attempt_summary=summarize_attempts(attempts))
-        title = str(task.get('title') or '')
-        try:
-            root = ET.parse(nfo_path).getroot()
-            title = (root.findtext('title') or title).strip()
-        except (OSError, ET.ParseError):
-            pass
-        event('metadata', dvdid=code, title=title, plot=plot)
-        library_id = str(task.get('library_id') or '')
-        if library_id:
+        # Commit point: cancellation, deletion and manual protection are
+        # re-checked under the queue lock before touching the NFO or task
+        # state, so a cancel during translation can never be overwritten by
+        # the success path.
+        with _queue_condition:
+            if task_id in _deleted_tasks:
+                _deleted_tasks.discard(task_id)
+                return
+            if task_id in _cancelled_tasks or task.get('status') == 'cancelled':
+                task.update(status='cancelled', error=None, finished_at=now_iso())
+                return
+            manual_entry = manual_copy.get(code)
+            if stored_code and stored_code != code:
+                manual_entry = manual_entry or manual_copy.get(stored_code)
+            if manual_entry.get('plot'):
+                event('copy', status='skipped', error='人工简介已保护，未覆盖。')
+                logs.append('人工简介已保护，未补抓简介')
+                task.update(status='succeeded', error=None, finished_at=now_iso())
+                return
+            nfo_path, nfo_error = _write_copy_nfo(task, {'plot': plot, 'originalplot': original}, code)
+            if nfo_error:
+                message = '简介已抓取，但 NFO 写入失败：' + nfo_error
+                event('copy', status='failed', error=message)
+                logs.append(message)
+                task.update(status='failed', error=message, finished_at=now_iso())
+                return
+            event('copy', status=copy_status, source=str(fetched.get('source') or 'dmm'),
+                  source_url=str(fetched.get('source_url') or ''), plot=original,
+                  translated=copy_status == 'translated', error=copy_error, translation_engine=used,
+                  source_version=fetched.get('source_version') or {},
+                  attempts=attempts, attempt_summary=summarize_attempts(attempts))
+            title = str(task.get('title') or '')
             try:
-                from . import task_store
-                task_store.update_catalog_copy(library_id, {'plot': plot})
-            except Exception:
-                logging.exception('补简介后更新影片库记录失败')
-                logs.append('简介已写入 NFO，但影片库记录更新失败')
-        from .copy_crawlers import source_label as copy_source_label
-
-        source_name = str(fetched.get('source') or 'dmm')
-        logs.append(f'已补抓 {copy_source_label(source_name)} 简介并写入 NFO：' + nfo_path)
-        if copy_status == 'translation_failed':
-            logs.append('简介翻译失败，已保留日文原文：' + (copy_error or '翻译失败'))
-        task.update(status='succeeded', error=None, finished_at=now_iso(), nfo_path=nfo_path)
+                root = ET.parse(nfo_path).getroot()
+                title = (root.findtext('title') or title).strip()
+            except (OSError, ET.ParseError):
+                pass
+            event('metadata', dvdid=code, title=title, plot=plot)
+            library_id = str(task.get('library_id') or '')
+            if library_id:
+                try:
+                    from . import task_store
+                    task_store.update_catalog_copy(library_id, {'plot': plot}, manual=False)
+                except Exception:
+                    logging.exception('补简介后更新影片库记录失败')
+                    logs.append('简介已写入 NFO，但影片库记录更新失败')
+            source_name = str(fetched.get('source') or 'dmm')
+            logs.append(f'已补抓 {copy_source_label(source_name)} 简介并写入 NFO：' + nfo_path)
+            if copy_status == 'translation_failed':
+                logs.append('简介翻译失败，已保留日文原文：' + (copy_error or '翻译失败'))
+            task.update(status='succeeded', error=None, finished_at=now_iso(), nfo_path=nfo_path)
         _notify_fnos_after_scrape(task)
     except movie_copy.CopyError as exc:
         from .copy_crawlers import summarize_attempts

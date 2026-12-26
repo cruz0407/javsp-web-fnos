@@ -136,7 +136,13 @@ func (s *Service) writeCopyNFOForTask(task map[string]any, values map[string]str
 	if imageSave == "" && progressSave == "" && inputDir == "" {
 		return "", "影片记录缺少本地目录，未写入 NFO"
 	}
-	path := metadataNFOPath(task)
+	path, ok := selectTaskNFOPath(task)
+	if !ok {
+		return "", "目录中存在多个 NFO，无法确定与当前影片绑定的文件"
+	}
+	if problem := validateTaskNFOTarget(task, path, dvdid); problem != "" {
+		return path, problem
+	}
 	if err := writeCopyNFO(path, values, dvdid); err != nil {
 		return path, formatNFOError(err)
 	}
@@ -196,9 +202,13 @@ func (s *Service) updateTaskCopy(ctx context.Context, taskID string, values map[
 // updateCatalogCopy mirrors task_store.update_catalog_copy. When the
 // coordinator passes tasks.db it uses the exact SQL; otherwise it persists the
 // merged catalog record through CatalogDiscoveryMany.
-func (s *Service) updateCatalogCopy(ctx context.Context, filmID string, values map[string]string) (map[string]any, error) {
+func (s *Service) updateCatalogCopy(ctx context.Context, filmID string, values map[string]string, manualFlag ...bool) (map[string]any, error) {
+	manual := true
+	if len(manualFlag) > 0 {
+		manual = manualFlag[0]
+	}
 	if s.deps.DB != nil {
-		return s.updateCatalogCopySQL(ctx, filmID, values)
+		return s.updateCatalogCopySQL(ctx, filmID, values, manual)
 	}
 	record := s.getFilmDetail(ctx, filmID)
 	if record == nil {
@@ -217,13 +227,17 @@ func (s *Service) updateCatalogCopy(ctx context.Context, filmID string, values m
 		}
 		value = strings.TrimSpace(value)
 		metadata[key] = value
-		override[key] = value
+		if manual {
+			override[key] = value
+		}
 		if key == "title" {
 			record["title"] = value
 			record["name"] = value
 		}
 	}
-	record["metadata_override"] = override
+	if manual {
+		record["metadata_override"] = override
+	}
 	record["updated_at"] = nowISO()
 	if s.deps.Tasks != nil {
 		if _, err := s.deps.Tasks.CatalogDiscoveryMany(ctx, []map[string]any{record}); err != nil {
@@ -234,7 +248,11 @@ func (s *Service) updateCatalogCopy(ctx context.Context, filmID string, values m
 	return map[string]any{"id": filmID, "summary": record, "payload": record}, nil
 }
 
-func (s *Service) updateCatalogCopySQL(ctx context.Context, filmID string, values map[string]string) (map[string]any, error) {
+func (s *Service) updateCatalogCopySQL(ctx context.Context, filmID string, values map[string]string, manualFlag ...bool) (map[string]any, error) {
+	manual := true
+	if len(manualFlag) > 0 {
+		manual = manualFlag[0]
+	}
 	tx, err := s.deps.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -263,23 +281,27 @@ func (s *Service) updateCatalogCopySQL(ctx context.Context, filmID string, value
 		}
 		value = strings.TrimSpace(value)
 		metadata[key] = value
-		override[key] = value
+		if manual {
+			override[key] = value
+		}
 		if key == "title" {
 			summary["title"] = value
 			summary["name"] = value
 		}
 	}
-	summary["metadata_override"] = override
-	payloadOverride := deepCopyMap(mapValue(payload, "metadata_override"))
-	if payloadOverride == nil {
-		payloadOverride = map[string]any{}
-	}
-	for key, value := range override {
-		if key == "title" || key == "plot" {
-			payloadOverride[key] = value
+	if manual {
+		summary["metadata_override"] = override
+		payloadOverride := deepCopyMap(mapValue(payload, "metadata_override"))
+		if payloadOverride == nil {
+			payloadOverride = map[string]any{}
 		}
+		for key, value := range override {
+			if key == "title" || key == "plot" {
+				payloadOverride[key] = value
+			}
+		}
+		payload["metadata_override"] = payloadOverride
 	}
-	payload["metadata_override"] = payloadOverride
 	if payloadProgress := nestedMap(payload, "progress", false); payloadProgress != nil {
 		if payloadMetadata := nestedMap(payloadProgress, "metadata", false); payloadMetadata != nil {
 			for _, key := range []string{"title", "plot"} {

@@ -158,6 +158,28 @@ class MissavCopyChainTests(unittest.TestCase):
         self.assertEqual(result.attempts[0]['result'], 'wrong_code')
         self.assertIn('番号', result.attempts[0]['reason'])
 
+    def test_mixed_mirror_not_found_and_timeout_is_reported_as_timeout(self):
+        for order in ((404, 'timeout'), ('timeout', 404)):
+            with self.subTest(order=order):
+                outcomes = []
+                for kind in order:
+                    if kind == 404:
+                        outcomes.append(response('https://missav.live/cn/sample-001', 'missing', 404))
+                    else:
+                        outcomes.append(requests.exceptions.ReadTimeout('mirror timeout'))
+
+                def fake(method, url, **kwargs):
+                    outcome = outcomes.pop(0)
+                    if isinstance(outcome, Exception):
+                        raise outcome
+                    return outcome
+
+                with patch.object(missavfix, 'bounded_request', side_effect=fake), \
+                        self.assertRaises(movie_copy.CopyError) as caught:
+                    movie_copy.fetch_copy('SAMPLE-001', network={}, crawlers=['missavfix'], config={})
+                self.assertEqual(caught.exception.status, 'timeout')
+                self.assertEqual(caught.exception.attempts[0]['result'], 'timeout')
+
     def test_blocked_missav_attempt_is_classified(self):
         def fake_response_with_header(method, url, **kwargs):
             reply = response(url, '<html>Just a moment...</html>', 403)

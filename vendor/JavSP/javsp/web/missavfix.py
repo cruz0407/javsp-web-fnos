@@ -283,10 +283,15 @@ def _extract_plot(html) -> str:
 
 def _image_dimensions(html, prop: str) -> tuple[int, int]:
     prefix = 'og:image' if prop == 'og:image' else 'twitter:image'
-    width = _meta_content(html, prefix + ':width')
-    height = _meta_content(html, prefix + ':height')
+
+    def read(suffix: str) -> str:
+        # OpenGraph dimensions use property=; Twitter cards commonly use
+        # name= (and some mirrors use property=), so check both.
+        value = _meta_content(html, prefix + suffix, attr='property')
+        return value or _meta_content(html, prefix + suffix, attr='name')
+
     try:
-        return int(width), int(height)
+        return int(read(':width')), int(read(':height'))
     except (TypeError, ValueError):
         return 0, 0
 
@@ -429,14 +434,15 @@ def _fetch_detail(requested: str):
     """按配置入口与已知镜像取详情页，分类每一种失败。"""
     attempts = []
     challenge_attempts = []
-    not_found = False
+    not_found_roots = 0
     wrong_code = None
     blocked = None
     credential = None
     last_error = None
     last_timeout = None
     last_network = None
-    for root in _candidate_roots():
+    roots = _candidate_roots()
+    for root in roots:
         url = f'{root}/cn/{_slug(requested)}'
         try:
             response = _request_candidate(url)
@@ -454,7 +460,7 @@ def _fetch_detail(requested: str):
             continue
         status = int(getattr(response, 'status_code', 0) or 0)
         if status in (404, 410):
-            not_found = True
+            not_found_roots += 1
             attempts.append(('not_found', url))
             continue
         if status == 429:
@@ -491,16 +497,21 @@ def _fetch_detail(requested: str):
             wrong_code = exc
             attempts.append(('wrong_code', url))
             continue
-        except MovieNotFoundError as exc:
-            not_found = True
-            last_error = exc
+        except MovieNotFoundError:
+            not_found_roots += 1
             attempts.append(('not_found', url))
             continue
         except WebsiteError as exc:
             last_error = exc
             attempts.append(('parse', url))
             continue
-    if not_found:
+    # Only an explicit not-found on every candidate mirror means the film is
+    # absent; a single 404 must not hide another mirror's timeout, challenge
+    # or block status.
+    if (roots and not_found_roots == len(roots)
+            and not (wrong_code is not None or challenge_attempts or blocked is not None
+                     or credential is not None or last_timeout is not None
+                     or last_network is not None or last_error is not None)):
         raise MovieNotFoundError(__name__, requested)
     if wrong_code is not None:
         raise wrong_code

@@ -152,6 +152,61 @@ class MissavCrawlerTests(unittest.TestCase):
         with patcher, self.assertRaises(MovieNotFoundError):
             missavfix.parse_data(MovieInfo('SAMPLE-001'))
 
+    def test_single_not_found_mirror_does_not_mask_other_mirror_timeout(self):
+        for order in ((404, 'timeout'), ('timeout', 404)):
+            with self.subTest(order=order):
+                outcomes = []
+                for kind in order:
+                    if kind == 404:
+                        outcomes.append(response('https://missav.live/cn/sample-001', 'missing', 404))
+                    else:
+                        outcomes.append(requests.exceptions.ReadTimeout('mirror timeout'))
+                calls, patcher = self.fetch(outcomes)
+                with patcher, self.assertRaises(requests.exceptions.ReadTimeout):
+                    missavfix.parse_data(MovieInfo('SAMPLE-001'))
+                self.assertEqual(len(calls), 2)
+
+    def test_single_not_found_mirror_does_not_mask_other_mirror_challenge(self):
+        for order in ((404, 'challenge'), ('challenge', 404)):
+            with self.subTest(order=order):
+                outcomes = []
+                for kind in order:
+                    if kind == 404:
+                        outcomes.append(response('https://missav.live/cn/sample-001', 'missing', 404))
+                    else:
+                        outcomes.append(challenge('https://missav.live/cn/sample-001'))
+                calls, patcher = self.fetch(outcomes)
+                with patcher, self.assertRaises(BrowserChallengeError) as caught:
+                    missavfix.parse_data(MovieInfo('SAMPLE-001'))
+                self.assertIn('CookieCloud', str(caught.exception))
+                self.assertEqual(len(calls), 2)
+
+    def test_twitter_fallback_image_uses_its_own_width_and_height(self):
+        base = (DETAIL
+                .replace('  <meta property="og:image" content="https://img.example.test/fanart/sample-001.jpg">\n', '')
+                .replace('  <meta property="og:image:width" content="1280">\n', '')
+                .replace('  <meta property="og:image:height" content="720">\n', ''))
+        landscape = base.replace('</head>', (
+            '  <meta name="twitter:image" content="https://img.example.test/fanart/sample-001.jpg">\n'
+            '  <meta name="twitter:image:width" content="1280">\n'
+            '  <meta name="twitter:image:height" content="720">\n</head>'))
+        movie, _ = self.parse([response('https://missav.live/cn/sample-001', landscape)])
+        self.assertEqual(movie.cover, 'https://img.example.test/fanart/sample-001.jpg')
+
+        portrait = base.replace('</head>', (
+            '  <meta name="twitter:image" content="https://img.example.test/fanart/sample-001.jpg">\n'
+            '  <meta name="twitter:image:width" content="360">\n'
+            '  <meta name="twitter:image:height" content="640">\n</head>'))
+        movie, _ = self.parse([response('https://missav.live/cn/sample-001', portrait)])
+        self.assertIsNone(movie.cover)
+
+        property_style = base.replace('</head>', (
+            '  <meta name="twitter:image" content="https://img.example.test/fanart/sample-001.jpg">\n'
+            '  <meta property="twitter:image:width" content="360">\n'
+            '  <meta property="twitter:image:height" content="640">\n</head>'))
+        movie, _ = self.parse([response('https://missav.live/cn/sample-001', property_style)])
+        self.assertIsNone(movie.cover)
+
     def test_403_challenge_without_cookiecloud_is_reported_safely_after_both_mirrors(self):
         first = challenge('https://missav.live/cn/sample-001')
         second = challenge('https://missav.ws/cn/sample-001')

@@ -1616,6 +1616,9 @@ var copySourceLabels = map[string]string{
 	"arzon": "Arzon", "arzon_iv": "Arzon IV",
 }
 
+// copySourceAliases mirrors copy_crawlers.COPY_SOURCE_ALIASES.
+var copySourceAliases = map[string]string{"missav": "missavfix"}
+
 // ResolveCopyCrawlers mirrors copy_crawlers.resolve_copy_crawlers.
 func ResolveCopyCrawlers(value any) []string {
 	if value == nil {
@@ -1640,6 +1643,9 @@ func ResolveCopyCrawlers(value any) []string {
 	seen := map[string]bool{}
 	for _, item := range raw {
 		name := strings.TrimSpace(item)
+		if alias, ok := copySourceAliases[name]; ok {
+			name = alias
+		}
 		if name == "" || seen[name] {
 			continue
 		}

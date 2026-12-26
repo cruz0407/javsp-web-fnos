@@ -699,7 +699,10 @@ def _jav321_plot(code: str, network: dict) -> dict | None:
         if wrong_code:
             raise CopyError(JAV321_WRONG_CODE, status="wrong_code")
     if search_outcome in {"list", "not_found"}:
-        if search_outcome == "list" and not matched and candidate_error is not None:
+        # An explicit empty result page does not prove the film is absent when
+        # a generated candidate detail request timed out/blocked; keep the
+        # real request failure instead of reporting not_found.
+        if candidate_error is not None:
             raise candidate_error
         if search_outcome == "not_found":
             raise CopyError(JAV321_NOT_FOUND, status="not_found")
@@ -855,8 +858,15 @@ def fetch_copy(code: str, preset_id: str = "default", network: dict | None = Non
     normalized = normalize_code(code)
     if not normalized:
         raise CopyError(INVALID_CODE)
+    explicit_config = config is not None
+    loaded = config if isinstance(config, dict) else {}
+    # Read the preset at most once and unpack network from the full config
+    # (never from _network's already-unwrapped network sub-dict).
+    if not explicit_config:
+        loaded = _copy_config(preset_id)
+        if not isinstance(loaded, dict):
+            loaded = {}
     if crawlers is None:
-        loaded = config if config is not None else _copy_config(preset_id)
         copywriting = loaded.get("copywriting") if isinstance(loaded, dict) else None
         value = copywriting.get("copy_crawlers") if isinstance(copywriting, dict) else None
         crawlers = resolve_copy_crawlers(value) if value is not None else list(DEFAULT_COPY_CRAWLERS)
@@ -865,11 +875,22 @@ def fetch_copy(code: str, preset_id: str = "default", network: dict | None = Non
     if not crawlers:
         raise CopyError(NO_SOURCE)
     if network is None:
-        network = (config or _network(preset_id)).get("network", {})
-        network = network if isinstance(network, dict) else {}
+        value = loaded.get("network") if isinstance(loaded, dict) else None
+        if not isinstance(value, dict):
+            value = _network(preset_id)
+        network = value if isinstance(value, dict) else {}
+    if not explicit_config:
+        # A queued task may pass only its snapshotted network/crawlers; scope
+        # registered crawlers to that snapshot instead of re-reading a preset
+        # that may have changed since enqueue.  A full network snapshot carries
+        # these keys; synthetic/legacy partial dicts fall back to the preset.
+        config = dict(loaded) if loaded else {"network": network}
+        if isinstance(network, dict) and any(
+                key in network for key in ("proxy_server", "proxy_free", "timeout")):
+            config["network"] = network
     config = _source_config(crawlers, preset_id, config)
     attempts: list[dict] = []
-    errors: list[str] = []
+    errors: list[tuple[str, str]] = []
     for name in crawlers:
         label = source_label(name)
         try:
@@ -879,7 +900,7 @@ def fetch_copy(code: str, preset_id: str = "default", network: dict | None = Non
                 fetched = _jav321_plot(normalized, network)
                 if fetched is None:
                     attempts.append(_attempt_row(name, label, "not_found", "未命中或不可用"))
-                    errors.append(NOT_FOUND)
+                    errors.append((NOT_FOUND, "not_found"))
                     continue
             else:
                 fetched = _crawler_copy(name, normalized, network, config, manual)
@@ -888,21 +909,24 @@ def fetch_copy(code: str, preset_id: str = "default", network: dict | None = Non
             result = _source_error_status(name, exc)
             # jav321 keeps the original DMM outcome as the final chain error;
             # its classified reason survives on the attempt row.
-            errors.append(NOT_FOUND if name == "jav321" and result in {
-                "not_found", "empty_plot", "wrong_code", "missing_plot"} else reason)
+            errors.append((NOT_FOUND if name == "jav321" and result in {
+                "not_found", "empty_plot", "wrong_code", "missing_plot"} else reason, result))
             attempts.append(_attempt_row(name, label, result, reason))
             continue
         except Exception as exc:  # noqa: BLE001 - one source must not stop the chain
             reason = type(exc).__name__
-            errors.append(reason)
+            errors.append((reason, _exception_status(exc)))
             attempts.append(_attempt_row(name, label, _exception_status(exc), reason))
             continue
         attempts.append(_attempt_row(name, label, "success", "", status="success",
                                      version=fetched.get("source_version")))
         return CopyResult(fetched, attempts=attempts)
-    preferred = next((error for error in errors if error not in (NOT_FOUND, MISSING_PLOT)),
-                     errors[0] if errors else NOT_FOUND)
-    raise CopyError(preferred, attempts)
+    if not errors:
+        preferred, preferred_status = NOT_FOUND, "not_found"
+    else:
+        preferred, preferred_status = next(
+            (pair for pair in errors if pair[0] not in (NOT_FOUND, MISSING_PLOT)), errors[0])
+    raise CopyError(preferred, attempts, status=preferred_status)
 
 
 def _failed_result(error: str, attempts: list[dict] | None = None) -> dict:

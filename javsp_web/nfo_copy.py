@@ -25,21 +25,26 @@ def replace_text(root: ET.Element, tag: str, value: str) -> None:
 def write_copy_nfo(path, values: dict[str, str], dvdid: str = "") -> Path:
     """Write plot/originalplot and leave every other NFO field untouched.
 
-    Creates a minimal movie NFO when the target is missing or unreadable; callers
-    that must preserve an existing NFO should check first.
+    Creates a minimal movie NFO only when the target does not exist.  An
+    existing file that cannot be read/parsed or is not a movie root is left
+    byte-for-byte untouched and a ``ValueError`` is raised so callers report
+    ``nfo_error`` instead of silently replacing the old metadata.
     """
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     try:
         tree = ET.parse(target)
-        root = tree.getroot()
-        if root.tag != "movie":
-            raise ValueError("NFO 根节点不是 movie")
-    except (OSError, ET.ParseError, ValueError):
+    except FileNotFoundError:
         root = ET.Element("movie")
         tree = ET.ElementTree(root)
         if dvdid:
             ET.SubElement(root, "uniqueid", {"type": "num", "default": "true"}).text = dvdid
+    except (OSError, ET.ParseError) as exc:
+        raise ValueError("NFO 已存在但无法读取或解析，已保留原文件") from exc
+    else:
+        root = tree.getroot()
+        if root.tag != "movie":
+            raise ValueError("NFO 根节点不是 movie，已保留原文件")
     for tag in ("plot", "originalplot"):
         if tag in values:
             replace_text(root, tag, str(values[tag]))
