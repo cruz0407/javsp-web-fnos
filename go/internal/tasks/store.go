@@ -957,6 +957,99 @@ func (s *TaskStore) Upsert(ctx context.Context, task Task) error {
 	return nil
 }
 
+// statusAllowed reports whether status is one of allowed (empty slice = any).
+func statusAllowed(status string, allowed []string) bool {
+	if len(allowed) == 0 {
+		return true
+	}
+	for _, candidate := range allowed {
+		if candidate == status {
+			return true
+		}
+	}
+	return false
+}
+
+// taskStatusTx reads the current persisted status of id inside conn. missing is
+// true when the row no longer exists (deleted).
+func taskStatusTx(ctx context.Context, conn *sql.Conn, id string) (status string, missing bool, err error) {
+	err = conn.QueryRowContext(ctx, "SELECT status FROM tasks WHERE id=?", id).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", true, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return status, false, nil
+}
+
+// UpsertIfStatus writes task only when its persisted row still exists and its
+// current status is in allowedStatuses (empty allows any existing status). It
+// never re-inserts a deleted row. This backs status transitions and progress
+// writes that must not overwrite a concurrent cancellation/deletion (271 01/03).
+func (s *TaskStore) UpsertIfStatus(ctx context.Context, task Task, allowedStatuses ...string) (bool, error) {
+	if task == nil || task.ID() == "" {
+		return false, errors.New("task id is required")
+	}
+	applied := false
+	err := s.withImmediate(ctx, func(conn *sql.Conn) error {
+		status, missing, err := taskStatusTx(ctx, conn, task.ID())
+		if err != nil || missing || !statusAllowed(status, allowedStatuses) {
+			return err
+		}
+		if err := s.writeTaskTx(ctx, conn, task); err != nil {
+			return err
+		}
+		applied = true
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	if applied {
+		s.bumpGeneration()
+	}
+	return applied, nil
+}
+
+// CommitBatch atomically writes parent and children in one IMMEDIATE
+// transaction only when the parent row still exists with one of
+// allowedParentStatuses. A cancelled/deleted parent or any write failure rolls
+// the whole batch back, so a scan/gap parent can never report success while its
+// children are missing and a cancelled parent can never be revived (271 01/02).
+func (s *TaskStore) CommitBatch(ctx context.Context, parent Task, children []Task, allowedParentStatuses ...string) (bool, error) {
+	if parent == nil || parent.ID() == "" {
+		return false, errors.New("task id is required")
+	}
+	committed := false
+	err := s.withImmediate(ctx, func(conn *sql.Conn) error {
+		status, missing, err := taskStatusTx(ctx, conn, parent.ID())
+		if err != nil || missing || !statusAllowed(status, allowedParentStatuses) {
+			return err
+		}
+		if err := s.writeTaskTx(ctx, conn, parent); err != nil {
+			return err
+		}
+		for _, child := range children {
+			if child == nil {
+				return errors.New("task id is required")
+			}
+			if err := s.writeTaskTx(ctx, conn, child); err != nil {
+				return err
+			}
+		}
+		committed = true
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	if committed {
+		s.bumpGeneration()
+	}
+	return committed, nil
+}
+
 func (s *TaskStore) UpsertMany(ctx context.Context, tasks []Task) error {
 	if err := s.withImmediate(ctx, func(conn *sql.Conn) error {
 		for _, task := range tasks {

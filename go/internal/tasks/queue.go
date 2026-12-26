@@ -189,6 +189,30 @@ func (m *Manager) pairEligibleLocked(task Task) bool {
 	return m.running[primary] || m.primaryStarted[primary]
 }
 
+func (m *Manager) hasPairedReferenceLocked(primary string) bool {
+	for _, task := range m.pending {
+		if task.String("parallel_preview_of") == primary {
+			return true
+		}
+	}
+	for _, runningPrimary := range m.pairedRunning {
+		if runningPrimary == primary {
+			return true
+		}
+	}
+	return false
+}
+
+// releasePairedPrimaryLocked forgets the pairing index for primary once no
+// pending or running paired child still references it (271 07).
+func (m *Manager) releasePairedPrimaryLocked(primary string) {
+	if primary == "" || m.hasPairedReferenceLocked(primary) {
+		return
+	}
+	delete(m.primaryStarted, primary)
+	delete(m.pairBlocked, primary)
+}
+
 func (m *Manager) markRunningLocked(task Task) {
 	id := task.ID()
 	if id == "" {
@@ -206,13 +230,16 @@ func (m *Manager) finishTaskLocked(task Task, batch string, paired bool) {
 	id := task.ID()
 	delete(m.running, id)
 	if paired {
+		primary := task.String("parallel_preview_of")
 		delete(m.pairedRunning, id)
+		m.releasePairedPrimaryLocked(primary)
 		return
 	}
 	m.workerBatches[batch]--
 	if m.workerBatches[batch] == 0 {
 		delete(m.workerBatches, batch)
 	}
+	m.releasePairedPrimaryLocked(id)
 }
 
 // takePendingExLocked mirrors tasks._take_pending_task and reports whether the
@@ -282,6 +309,19 @@ func (m *Manager) Enqueue(task Task) {
 	}
 	m.cond.L.Lock()
 	m.pending = append(m.pending, queued)
+	// A historical paired preview child enqueued after its primary already
+	// finished must still be allowed to run; terminal primaries are indexed
+	// only for this pairing case and released when the child finishes (271 07).
+	if primary := queued.String("parallel_preview_of"); primary != "" && !m.running[primary] && !m.primaryStarted[primary] && !m.pairBlocked[primary] {
+		if record, err := m.cfg.Store.Record(context.Background(), primary, false); err == nil && record != nil {
+			switch record.Status() {
+			case TaskSucceeded, TaskFailed:
+				m.primaryStarted[primary] = true
+			case TaskCancelled:
+				m.pairBlocked[primary] = true
+			}
+		}
+	}
 	if !m.workersStarted && !m.cfg.DisableWorkerStart {
 		m.workersStarted = true
 		for index := 0; index < m.cfg.Workers; index++ {
@@ -351,7 +391,7 @@ func (m *Manager) taskWorker(index int) {
 					selected["status"] = TaskFailed
 					selected["error"] = fmt.Sprint(recovered)
 					selected["finished_at"] = m.nowISO()
-					_ = m.persistTask(context.Background(), selected)
+					_, _ = m.persistIfActiveOrNew(context.Background(), selected, TaskQueued, TaskRunning)
 				}
 				m.mu.Lock()
 				delete(m.logs, selected.ID())
@@ -363,7 +403,7 @@ func (m *Manager) taskWorker(index int) {
 				selected["status"] = TaskFailed
 				selected["error"] = err.Error()
 				selected["finished_at"] = m.nowISO()
-				_ = m.persistTask(context.Background(), selected)
+				_, _ = m.persistIfActiveOrNew(context.Background(), selected, TaskQueued, TaskRunning)
 			}
 		}()
 	}
@@ -371,6 +411,96 @@ func (m *Manager) taskWorker(index int) {
 
 func (m *Manager) persistTask(ctx context.Context, task Task) error {
 	task["updated_at"] = m.nowISO()
+	return m.cfg.Store.Upsert(ctx, task)
+}
+
+// persistIfActive writes task only while its persisted row is still active
+// (queued/running), so start transitions, progress writes and failure cleanup
+// never overwrite a concurrent cancellation or re-insert a deleted row. Stores
+// without conditional support (test doubles) keep the unconditional behaviour.
+func (m *Manager) persistIfActive(ctx context.Context, task Task, allowed ...string) (bool, error) {
+	if len(allowed) == 0 {
+		allowed = []string{TaskQueued, TaskRunning}
+	}
+	task["updated_at"] = m.nowISO()
+	if store, ok := m.cfg.Store.(interface {
+		UpsertIfStatus(context.Context, Task, ...string) (bool, error)
+	}); ok {
+		return store.UpsertIfStatus(ctx, task, allowed...)
+	}
+	return true, m.cfg.Store.Upsert(ctx, task)
+}
+
+// persistIfActiveOrNew is persistIfActive plus the legacy behaviour for tasks
+// that were never persisted (direct RunTask test calls): a missing row is
+// inserted only when no in-memory cancel/delete marker exists. A row that is
+// present in a terminal state or a cancelled/deleted task is never revived.
+func (m *Manager) persistIfActiveOrNew(ctx context.Context, task Task, allowed ...string) (bool, error) {
+	applied, err := m.persistIfActive(ctx, task, allowed...)
+	if err != nil || applied {
+		return applied, err
+	}
+	m.mu.Lock()
+	stopped := m.deleted[task.ID()] || m.cancelled[task.ID()]
+	m.mu.Unlock()
+	if stopped {
+		return false, nil
+	}
+	record, err := m.cfg.Store.Record(ctx, task.ID(), false)
+	if err != nil || record != nil {
+		return false, err
+	}
+	task["updated_at"] = m.nowISO()
+	if err := m.cfg.Store.Upsert(ctx, task); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// resolveUnstartedTask handles every early return before cmd.Start: it clears
+// the in-memory cancel/delete markers and verifies the persisted row is
+// terminal. A row left queued/running by a raced cancel is persisted as
+// cancelled so restart recovery cannot requeue a stopped task (271 03).
+func (m *Manager) resolveUnstartedTask(ctx context.Context, task Task) error {
+	finishedAt := m.nowISO()
+	m.cond.L.Lock()
+	defer m.cond.L.Unlock()
+	id := task.ID()
+	delete(m.cancelled, id)
+	deleted := m.deleted[id]
+	delete(m.deleted, id)
+	if deleted {
+		task["status"] = TaskCancelled
+		return nil
+	}
+	record, err := m.cfg.Store.Record(ctx, id, false)
+	if err != nil {
+		return err
+	}
+	if record == nil {
+		task["status"] = TaskCancelled
+		return nil
+	}
+	switch record.Status() {
+	case TaskCancelled:
+		task["status"] = TaskCancelled
+		task["error"] = nil
+		return nil
+	case TaskSucceeded, TaskFailed:
+		task["status"] = record.Status()
+		return nil
+	}
+	// The row is still active: cancellation/deletion won in memory before the
+	// transition persisted, so write the terminal cancelled state ourselves.
+	task["status"] = TaskCancelled
+	task["error"] = nil
+	task["finished_at"] = finishedAt
+	logs := append([]string(nil), task.Strings("log_tail")...)
+	if len(logs) == 0 || logs[len(logs)-1] != "任务已停止" {
+		logs = append(logs, "任务已停止")
+	}
+	task["log_tail"] = TailLogs(CleanLogLines(logs), MaxLogLines)
+	task["updated_at"] = finishedAt
 	return m.cfg.Store.Upsert(ctx, task)
 }
 
@@ -507,7 +637,7 @@ func (m *Manager) Cancel(ctx context.Context, taskID string) (bool, error) {
 // never start for a cancelled film); a paired child already running is marked
 // cancelled in the store so its handler stops at the next cancellation check.
 func (m *Manager) cancelPairedChildrenLocked(ctx context.Context, primaryID string) {
-	if primaryID == "" {
+	if primaryID == "" || !m.hasPairedReferenceLocked(primaryID) {
 		return
 	}
 	m.pairBlocked[primaryID] = true
@@ -534,6 +664,8 @@ func (m *Manager) cancelPairedChildrenLocked(ctx context.Context, primaryID stri
 			m.persistCancelledLocked(ctx, child)
 		}
 	}
+	// Drop the pairing index once every paired child is gone (271 07).
+	m.releasePairedPrimaryLocked(primaryID)
 }
 
 func (m *Manager) persistCancelledLocked(ctx context.Context, task Task) {
@@ -739,22 +871,20 @@ func (m *Manager) RunTask(ctx context.Context, task Task) error {
 	}
 
 	m.mu.Lock()
-	if m.deleted[taskID] {
-		delete(m.deleted, taskID)
-		m.mu.Unlock()
-		return nil
-	}
-	if m.cancelled[taskID] {
-		delete(m.cancelled, taskID)
-		m.mu.Unlock()
-		return nil
-	}
+	stopped := m.deleted[taskID] || m.cancelled[taskID]
 	m.mu.Unlock()
+	if stopped {
+		return m.resolveUnstartedTask(ctx, task)
+	}
 
 	task["status"] = TaskRunning
 	task["started_at"] = m.nowISO()
-	if err := m.persistTask(ctx, task); err != nil {
+	applied, err := m.persistIfActiveOrNew(ctx, task, TaskQueued, TaskRunning)
+	if err != nil {
 		return err
+	}
+	if !applied {
+		return m.resolveUnstartedTask(ctx, task)
 	}
 
 	command, args, err := m.defaultCommand(task)
@@ -776,11 +906,11 @@ func (m *Manager) RunTask(ctx context.Context, task Task) error {
 	cmd.Stderr = writer
 
 	m.mu.Lock()
-	if m.cancelled[taskID] {
+	if m.cancelled[taskID] || m.deleted[taskID] {
 		m.mu.Unlock()
 		_ = reader.Close()
 		_ = writer.Close()
-		return nil
+		return m.resolveUnstartedTask(ctx, task)
 	}
 	if err := cmd.Start(); err != nil {
 		m.mu.Unlock()
@@ -880,16 +1010,18 @@ func (m *Manager) RunTask(ctx context.Context, task Task) error {
 	// "scrape done, preview pending" row instead of a plain running scrape that
 	// startup recovery would rerun from the first crawler.
 	checkpointed := false
-	if task.Status() == TaskSucceeded && m.cfg.OnFinish != nil {
+	if task.Status() == TaskSucceeded && m.cfg.OnFinish != nil && !cancelled {
 		task["status"] = TaskRunning
 		task["scrape_result_ready"] = true
-		if err := m.persistTask(ctx, task); err == nil {
+		if appliedCheckpoint, err := m.persistIfActive(ctx, task, TaskQueued, TaskRunning); err == nil && appliedCheckpoint {
 			checkpointed = true
+		} else if err == nil && !appliedCheckpoint {
+			cancelled = true
 		}
 		task["status"] = TaskSucceeded
 	}
 
-	if m.cfg.OnFinish != nil {
+	if m.cfg.OnFinish != nil && !cancelled {
 		m.cfg.OnFinish(task)
 	}
 
@@ -956,7 +1088,10 @@ func (m *Manager) failTask(ctx context.Context, task Task, message string, appen
 		logs = append(logs, message)
 		task["log_tail"] = TailLogs(CleanLogLines(logs), MaxLogLines)
 	}
-	return m.persistTask(ctx, task)
+	if _, err := m.persistIfActiveOrNew(ctx, task, TaskQueued, TaskRunning); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (m *Manager) consumeOutput(ctx context.Context, task Task, reader io.Reader, lastPersist *time.Time) error {
@@ -985,8 +1120,14 @@ func (m *Manager) consumeOutput(ctx context.Context, task Task, reader io.Reader
 					m.mu.Unlock()
 					task["log_tail"] = append([]string(nil), logs...)
 					task["progress"] = TaskProgress(task, logs)
-					if err := m.persistTask(ctx, task); err != nil {
+					applied, err := m.persistIfActive(ctx, task, TaskQueued, TaskRunning)
+					if err != nil {
 						return err
+					}
+					if !applied {
+						// Cancelled/deleted while running: stop writing progress so a
+						// cancelled row is never overwritten back to running.
+						return nil
 					}
 					*lastPersist = now
 				}

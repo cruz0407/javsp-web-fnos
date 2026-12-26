@@ -264,6 +264,17 @@ func (s *Service) persistTask(ctx context.Context, task tasks.Task) error {
 	return s.store.Upsert(ctx, task)
 }
 
+// persistActiveTask writes progress/status only while the persisted row is
+// still active (queued/running), so a concurrent cancel or delete wins and is
+// never overwritten back to running/succeeded (271 01).
+func (s *Service) persistActiveTask(ctx context.Context, task tasks.Task) (bool, error) {
+	if s.store == nil {
+		return false, errors.New("任务存储未初始化")
+	}
+	task["updated_at"] = tasks.NowISO()
+	return s.store.UpsertIfStatus(ctx, task, tasks.TaskQueued, tasks.TaskRunning)
+}
+
 // scanRequest carries submit_scan arguments.
 type scanRequest struct {
 	InputDirectory string
@@ -509,7 +520,7 @@ func (s *Service) runScan(ctx context.Context, m *tasks.Manager, task tasks.Task
 		scan["message"] = message
 		appendLog(message)
 		task["log_tail"] = tasks.TailLogs(tasks.CleanLogLines(tasks.ToStrings(task["log_tail"])), maxLogLines)
-		if err := s.persistTask(ctx, task); err != nil {
+		if _, err := s.persistActiveTask(ctx, task); err != nil {
 			return err
 		}
 		return nil
@@ -523,16 +534,20 @@ func (s *Service) runScan(ctx context.Context, m *tasks.Manager, task tasks.Task
 	scan["discovered_files"] = 0
 	scan["created_tasks"] = 0
 	scan["message"] = "正在读取输入路径；网络挂载盘可能需要较长时间"
-	if err := s.persistTask(ctx, task); err != nil {
+	if applied, err := s.persistActiveTask(ctx, task); err != nil {
 		return err
+	} else if !applied {
+		return nil
 	}
 	// The first _prepare_tasks progress callback (Go has no OnProgress hook):
 	// update the message and append the line like the Python progress helper.
 	scan["discovered_files"] = 0
 	scan["message"] = "正在检查输入路径"
 	appendLog("正在检查输入路径")
-	if err := s.persistTask(ctx, task); err != nil {
+	if applied, err := s.persistActiveTask(ctx, task); err != nil {
 		return err
+	} else if !applied {
+		return nil
 	}
 
 	backfill := tasks.MapValue(task["backfill"])
@@ -597,8 +612,10 @@ func (s *Service) runScan(ctx context.Context, m *tasks.Manager, task tasks.Task
 			scan["message"] = message
 			appendLog(message)
 			task["log_tail"] = tasks.TailLogs(tasks.CleanLogLines(tasks.ToStrings(task["log_tail"])), maxLogLines)
-			if err := s.persistTask(ctx, task); err != nil {
+			if applied, err := s.persistActiveTask(ctx, task); err != nil {
 				return err
+			} else if !applied {
+				return nil
 			}
 			return nil
 		}
@@ -627,7 +644,6 @@ func (s *Service) runScan(ctx context.Context, m *tasks.Manager, task tasks.Task
 	}
 	s.discardPrepared(skipped)
 	prepared = kept
-	committed = true
 	count := len(prepared)
 	// 207: a film can own two children (scrape + paired preview child), so
 	// discovered files are counted per distinct path, not per child.
@@ -665,14 +681,23 @@ func (s *Service) runScan(ctx context.Context, m *tasks.Manager, task tasks.Task
 	scan["message"] = message
 	appendLog(message)
 	task["log_tail"] = tasks.TailLogs(tasks.CleanLogLines(tasks.ToStrings(task["log_tail"])), maxLogLines)
-	if err := s.persistTask(ctx, task); err != nil {
+	task["updated_at"] = tasks.NowISO()
+	for _, child := range prepared {
+		child["updated_at"] = tasks.NowISO()
+	}
+	// 271 01/02: the parent success and every child insert commit in one
+	// transaction only while the parent is still queued/running. Cancellation
+	// or a write failure rolls the whole batch back (leaving the parent
+	// recoverable) and prepared config files are discarded by the deferred
+	// cleanup.
+	ok, err := s.store.CommitBatch(ctx, task, prepared, tasks.TaskQueued, tasks.TaskRunning)
+	if err != nil {
 		return err
 	}
-	for _, child := range prepared {
-		if err := s.persistTask(ctx, child); err != nil {
-			return err
-		}
+	if !ok {
+		return nil
 	}
+	committed = true
 	if m != nil {
 		for _, child := range prepared {
 			m.Enqueue(child)

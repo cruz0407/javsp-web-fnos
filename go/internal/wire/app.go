@@ -162,6 +162,12 @@ type App struct {
 	cancellingMu sync.Mutex
 	cancelling   map[string]time.Time
 
+	// previewRecoveryStop bounds the delayed retries for preview recovery when
+	// the media mount is not ready at startup (271 06).
+	previewRecoveryMu     sync.Mutex
+	previewRecoveryStop   chan struct{}
+	previewRecoveryClosed bool
+
 	mux     *http.ServeMux
 	routes  map[string]httpsrv.Route
 	closers []func()
@@ -414,6 +420,10 @@ func New(opts Options) (*App, error) {
 			VendorDir:  opts.VendorDir,
 			PythonPath: opts.PythonPath,
 			Workers:    opts.Workers,
+			// 271 04: wire the real incremental recheck before spawning Python;
+			// explicit forced scans never carry incremental_check and keep the
+			// full-scrape path.
+			Classifier: app.classifyIncrementalTask,
 			EnvBuilder: app.sidecarEnv,
 			OnFinish:   app.onTaskFinish,
 			OnOperation: func(kind string, fields map[string]any) {
@@ -609,6 +619,9 @@ func New(opts Options) (*App, error) {
 // RecoverInterruptedTasks finalized those tasks to succeeded and after
 // StartPreviewRecovery scanned existing preview state files; ResumeTaskPreview
 // skips tasks with a current preview, so no duplicate generation is queued.
+// When the video is not reachable yet (e.g. a NAS mount still starting) the
+// marker is kept and a bounded exponential backoff retries instead of losing
+// the only recoverable preview hint (271 06).
 func (a *App) resumeRecoveredScrapePreviews() {
 	if a == nil || a.Tasks == nil || a.Artwork == nil {
 		return
@@ -619,13 +632,140 @@ func (a *App) resumeRecoveredScrapePreviews() {
 		return
 	}
 	for _, task := range pending {
-		a.Artwork.ResumeTaskPreview(task.ID(), map[string]any(task))
-		_ = a.Tasks.ClearPreviewRecoveryPending(ctx, task.ID())
+		a.tryResumeRecoveredPreview(ctx, task, 0)
 	}
+}
+
+const (
+	previewRecoveryMaxRetries = 5
+	previewRecoveryRetryBase  = 2 * time.Second
+	previewRecoveryRetryCap   = 30 * time.Second
+)
+
+// classifyIncrementalTask runs the same incremental inspection as the scan
+// before spawning the scraper (271 04): it loads the task's frozen config
+// snapshot, excludes active deferral (the task itself is active), re-reads the
+// input files and refuses to start a full scrape unless the decision is "new".
+func (a *App) classifyIncrementalTask(task tasks.Task) (tasks.Decision, error) {
+	if a == nil || a.Tasks == nil {
+		return nil, errors.New("任务存储未初始化")
+	}
+	rawPaths := tasks.ToStrings(task["input_files"])
+	paths := make([]string, 0, len(rawPaths)+1)
+	for _, p := range rawPaths {
+		if strings.TrimSpace(p) != "" {
+			paths = append(paths, p)
+		}
+	}
+	if len(paths) == 0 {
+		if dir := strings.TrimSpace(task.String("input_directory")); dir != "" {
+			paths = append(paths, dir)
+		}
+	}
+	if len(paths) == 0 {
+		return nil, errors.New("增量重查缺少输入路径")
+	}
+	config := map[string]any{}
+	if configPath := strings.TrimSpace(task.String("config_path")); configPath != "" {
+		if raw, err := os.ReadFile(configPath); err == nil {
+			if parsed, parseErr := tasks.ParseYAMLConfig(string(raw)); parseErr == nil {
+				if values := tasks.MapValue(parsed); values != nil {
+					config = values
+				}
+			}
+		}
+	}
+	inspector := tasks.NewInspector(tasks.InspectorConfig{
+		Config:        config,
+		ExcludeActive: true,
+		Tasks:         a.Tasks,
+	})
+	return inspector.ClassifyGroup(context.Background(), paths, false, false)
+}
+
+func (a *App) tryResumeRecoveredPreview(ctx context.Context, task tasks.Task, attempt int) {
+	if a == nil || a.Tasks == nil || a.Artwork == nil || task == nil {
+		return
+	}
+	if a.previewRecoveryStopped() {
+		return
+	}
+	item := map[string]any(task)
+	if strings.TrimSpace(a.Artwork.ResolveTaskVideo(item)) == "" {
+		attempts := 1
+		if current, ok := task.Int("preview_recovery_attempts"); ok && current > 0 {
+			attempts = current + 1
+		}
+		task["preview_recovery_attempts"] = attempts
+		if attempt >= previewRecoveryMaxRetries {
+			task["preview_recovery_message"] = "视频暂不可访问，已暂停自动重试；下次启动会继续尝试恢复预览"
+		} else {
+			task["preview_recovery_message"] = "视频暂不可访问，稍后重试恢复预览"
+		}
+		task["updated_at"] = tasks.FormatISO(time.Now())
+		_ = a.Tasks.Upsert(ctx, task)
+		if attempt < previewRecoveryMaxRetries {
+			a.schedulePreviewRecoveryRetry(a.previewRecoveryDelay(attempt), func() {
+				record, err := a.Tasks.Record(context.Background(), task.ID(), false)
+				if err != nil || record == nil || !record.Bool("preview_recovery_pending") {
+					return
+				}
+				a.tryResumeRecoveredPreview(context.Background(), record, attempt+1)
+			})
+		}
+		return
+	}
+	a.Artwork.ResumeTaskPreview(task.ID(), item)
+	_ = a.Tasks.ClearPreviewRecoveryPending(ctx, task.ID())
+}
+
+func (a *App) previewRecoveryDelay(attempt int) time.Duration {
+	delay := previewRecoveryRetryBase
+	for i := 0; i < attempt; i++ {
+		delay *= 2
+		if delay >= previewRecoveryRetryCap {
+			return previewRecoveryRetryCap
+		}
+	}
+	return delay
+}
+
+func (a *App) previewRecoveryStopped() bool {
+	a.previewRecoveryMu.Lock()
+	defer a.previewRecoveryMu.Unlock()
+	return a.previewRecoveryClosed
+}
+
+func (a *App) schedulePreviewRecoveryRetry(delay time.Duration, fn func()) {
+	a.previewRecoveryMu.Lock()
+	if a.previewRecoveryClosed {
+		a.previewRecoveryMu.Unlock()
+		return
+	}
+	if a.previewRecoveryStop == nil {
+		a.previewRecoveryStop = make(chan struct{})
+	}
+	stop := a.previewRecoveryStop
+	a.previewRecoveryMu.Unlock()
+	time.AfterFunc(delay, func() {
+		select {
+		case <-stop:
+			return
+		default:
+		}
+		fn()
+	})
 }
 
 // Close stops background work and releases the stores.
 func (a *App) Close() {
+	a.previewRecoveryMu.Lock()
+	a.previewRecoveryClosed = true
+	if a.previewRecoveryStop != nil {
+		close(a.previewRecoveryStop)
+		a.previewRecoveryStop = nil
+	}
+	a.previewRecoveryMu.Unlock()
 	if a.cancel != nil {
 		a.cancel()
 		a.cancel = nil
