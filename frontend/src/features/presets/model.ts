@@ -578,3 +578,23 @@ export function labelForPath(path: string): string {
 export function formForApi(values: FormValues): FormValues {
   return cloneValues(values);
 }
+
+/** Whether a preset load/refetch may replace the editor draft. */
+export function canSyncPresetDraft(loadedId: string | undefined, nextId: string, dirty: boolean) {
+  return loadedId !== nextId || !dirty;
+}
+
+export type SaveDraftOutcome = 'apply' | 'keep-draft' | 'keep-context';
+
+/**
+ * Decides what a finished save may do to the editor. A newer editor context
+ * (preset switch/new preset) wins over everything; within the same context a
+ * newer draft version keeps the user's text instead of replaying the response.
+ */
+export function saveDraftOutcome(input: {
+  savedContext: number; currentContext: number; savedVersion: number; currentVersion: number;
+}): SaveDraftOutcome {
+  if (input.currentContext !== input.savedContext) return 'keep-context';
+  if (input.currentVersion !== input.savedVersion) return 'keep-draft';
+  return 'apply';
+}

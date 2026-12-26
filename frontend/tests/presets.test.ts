@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  cloneValues, collectUnknownPaths, formForApi, getPath, labelForPath, mediaTypeIds, renameCategoryInValues,
-  selectionValues, setPath, validatePreset,
+  canSyncPresetDraft, cloneValues, collectUnknownPaths, formForApi, getPath, labelForPath, mediaTypeIds, renameCategoryInValues,
+  saveDraftOutcome, selectionValues, setPath, validatePreset,
 } from '../src/features/presets/model.ts';
 
 function presetValues(): Record<string, any> {
@@ -176,4 +176,19 @@ void test('translation engine chain supports order, add/remove validation, and l
   legacy.translator.engine = { name: 'baidu', app_id: '', api_key: '' };
   assert.ok(validatePreset(legacy, { name: '默认配置', taskConcurrency: 1 })
     .some(issue => issue.path === 'translator.engine.app_id'));
+});
+
+void test('a stale preset save keeps a newer draft and a switched editor context', () => {
+  assert.equal(saveDraftOutcome({ savedContext: 1, currentContext: 1, savedVersion: 2, currentVersion: 2 }), 'apply');
+  assert.equal(saveDraftOutcome({ savedContext: 1, currentContext: 1, savedVersion: 2, currentVersion: 3 }), 'keep-draft');
+  assert.equal(saveDraftOutcome({ savedContext: 1, currentContext: 2, savedVersion: 2, currentVersion: 2 }), 'keep-context');
+  assert.equal(saveDraftOutcome({ savedContext: 1, currentContext: 2, savedVersion: 2, currentVersion: 3 }), 'keep-context');
+});
+
+void test('preset refetch only replaces a clean draft or a preset switch', () => {
+  assert.equal(canSyncPresetDraft(undefined, 'demo', false), true);
+  assert.equal(canSyncPresetDraft('demo', 'demo', false), true);
+  assert.equal(canSyncPresetDraft('demo', 'demo', true), false);
+  assert.equal(canSyncPresetDraft('demo', 'other', true), true);
+  assert.equal(canSyncPresetDraft('new', 'demo', true), true);
 });

@@ -15,7 +15,8 @@
     "test:masonry": "node tests/197-masonry.browser.cjs",
     "test:browser:downloads": "node ../tests/next_magnet_downloads_browser.cjs",
     "test:browser:snapshot": "node tests/ranking-snapshot-toggle.browser.cjs && node tests/ranking-restored-board.browser.cjs",
-    "test:browser:artwork-version": "node ../tests/next_artwork_version_browser.cjs"
+    "test:browser:artwork-version": "node ../tests/next_artwork_version_browser.cjs",
+    "test:browser:ui271": "node tests/ui271.browser.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.90.21",

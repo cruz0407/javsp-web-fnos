@@ -12,7 +12,7 @@ import { TaskWorkflow } from './TaskWorkflow';
 import { FilmPreview } from '../features/film/FilmPreview';
 import { artworkCount } from '../features/film/stills';
 import { isAuxiliaryTask, linkedFilmAvailable } from '../features/film/linked';
-import { gapPlanLabel, imageLabel } from '../features/scrape/model';
+import { batchRetryMessage, gapPlanLabel, imageLabel, singleRetryMessage } from '../features/scrape/model';
 import { ManualVerificationPanel } from '../features/task/ManualVerification';
 import { copyAttemptLabel, copyAttemptSummaryLabel, copyProgressVisible, copyStatusLabel, copyStatusWarning } from './task-copy';
 import { copySourceLabel } from '../features/film/film-copy';
@@ -283,8 +283,9 @@ function GapBatchDetail({ task, onClose, onSelect, refresh, modal = false }: {
   const retry = useMutation({
     mutationFn: () => post<BatchRetryResult>('/api/tasks/retry-batch', { ids: failed.map(item => item.id) }),
     onSuccess: result => {
-      setMessage(result.skipped?.length ? `部分子任务未重试：${result.skipped.map(item => item.reason).join('；')}` : '已提交失败子任务重试。');
-      void children.refetch(); void refresh(); refreshRecords();
+      setMessage(batchRetryMessage(result));
+      void children.refetch(); void refresh();
+      if (result.tasks?.length) refreshRecords();
     },
     onError: error => setMessage(errorMessage(error)),
   });
@@ -404,9 +405,9 @@ function TaskDetails({ task, refresh, onClose, onSelect, modal = false }: {
         await post(`${taskUrl(task.id)}/cancel`);
         setMessage('已请求停止任务，等待后台退出。');
       } else {
-        await post('/api/tasks/retry-batch', { ids: [task.id] });
-        setMessage('已提交重试，新的扫描任务会出现在列表中。');
-        void refreshRecords();
+        const result = await post<BatchRetryResult>('/api/tasks/retry-batch', { ids: [task.id] });
+        setMessage(singleRetryMessage(result, task.id));
+        if (result.tasks?.length) void refreshRecords();
       }
       await refresh();
     } catch (error) { setMessage(errorMessage(error)); }
