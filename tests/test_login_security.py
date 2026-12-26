@@ -42,18 +42,26 @@ class LoginSecurityTests(unittest.TestCase):
         return (client or self.client).post('/login', json={'username': username, 'password': password},
                                           headers=headers or {'X-Real-IP': ip, 'X-Forwarded-Proto': 'https'})
 
-    def test_username_failures_across_ips_reject_before_lookup_and_hash(self):
-        for i in range(10):
-            self.assertEqual(self.login(ip=f'198.51.100.{i}').status_code, 401)
+    def test_username_failures_lock_only_their_client_ip_before_lookup_and_hash(self):
+        for _ in range(10):
+            self.assertEqual(self.login(ip='198.51.100.10').status_code, 401)
         with patch.dict(self.ns, {'find_user': unittest.mock.Mock(), 'verify_password': unittest.mock.Mock()}):
-            response = self.login(password='correct-password', ip='203.0.113.1')
+            response = self.login(password='correct-password', ip='198.51.100.10')
             self.assertEqual(response.status_code, 429)
             self.assertEqual(response.headers['Retry-After'], '300')
             self.ns['find_user'].assert_not_called()
             self.ns['verify_password'].assert_not_called()
-        self.assertEqual(self.login('another-user', ip='203.0.113.1').status_code, 401)
+        # A different client address can still authenticate the same account.
+        self.assertEqual(self.login(password='correct-password', ip='203.0.113.1').status_code, 200)
+        # Another username from the saturated address is not collateral damage.
+        self.assertEqual(self.login('another-user', ip='198.51.100.10').status_code, 401)
         self.now += 300
-        self.assertEqual(self.login(password='correct-password').status_code, 200)
+        self.assertEqual(self.login(password='correct-password', ip='198.51.100.10').status_code, 200)
+
+    def test_username_failures_across_many_ips_do_not_lock_the_account(self):
+        for i in range(10):
+            self.assertEqual(self.login(ip=f'198.51.100.{i}').status_code, 401)
+        self.assertEqual(self.login(password='correct-password', ip='203.0.113.50').status_code, 200)
 
     def test_ip_failures_across_names_and_missing_users_are_counted(self):
         for i in range(30):
@@ -175,7 +183,7 @@ class LoginSecurityTests(unittest.TestCase):
         def attempt(index):
             from fastapi import Response
             request = Request({'type': 'http', 'scheme': 'http', 'path': '/', 'headers': [],
-                               'server': ('test', 80), 'client': (f'203.0.113.{index}', 123)})
+                               'server': ('test', 80), 'client': ('203.0.113.10', 123)})
             try:
                 self.ns['login'](self.ns['LoginBody'](username='alice', password='wrong'), Response(), request)
             except HTTPException as exc:

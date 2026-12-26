@@ -1,19 +1,56 @@
 """「飞牛同步」控制页与 API（把 fnos-nfo-bridge 内嵌进 JavSP WEB）。"""
 from __future__ import annotations
 
+import re
 import sqlite3
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import RedirectResponse
 
 from .auth import current_user, require_admin, require_operator
-from .fnos_bridge import manager
-from .fnos_bridge import database
-from .fnos_bridge import database_delete
+from .fnos_bridge import database, database_delete, manager
 from .fnos_bridge import refresh as poster_refresh
 
 router = APIRouter()
+
+_REDACTED = "********"
+_SENSITIVE_QUERY_KEY = re.compile(
+    r"pass(?:word|wd)?|secret|token|api[_-]?key|access[_-]?key|credential|signature|auth",
+    re.IGNORECASE,
+)
+
+
+def _redact_proxy_url(value: Any) -> Any:
+    if not isinstance(value, str) or not value:
+        return value
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return value
+    if not parts.scheme or not parts.netloc:
+        return value
+    netloc = parts.netloc
+    if "@" in netloc:
+        netloc = _REDACTED + "@" + netloc.rsplit("@", 1)[1]
+    query = parts.query
+    if query:
+        query = "&".join(
+            (pair.split("=", 1)[0] + "=" + _REDACTED)
+            if "=" in pair and _SENSITIVE_QUERY_KEY.search(pair.split("=", 1)[0])
+            else pair
+            for pair in query.split("&")
+        )
+    return urlunsplit((parts.scheme, netloc, parts.path, query, parts.fragment))
+
+
+def _public_bridge_settings(settings: dict[str, Any], user: dict) -> dict[str, Any]:
+    """Operators may use the bridge, but the proxy credential stays admin-only."""
+    public = dict(settings or {})
+    if user.get("role") != "admin" and "proxy" in public:
+        public["proxy"] = _redact_proxy_url(public.get("proxy"))
+    return public
 
 
 def database_action(operation):
@@ -72,9 +109,10 @@ def fnos_bridge_page() -> RedirectResponse:
 
 
 @router.get("/api/fnos-bridge/status")
-def fnos_bridge_status(_: dict = Depends(current_user)) -> dict:
+def fnos_bridge_status(user: dict = Depends(current_user)) -> dict:
     """Read-only: polling must never start, recover or enqueue a sync batch."""
     payload = manager.status()
+    payload["settings"] = _public_bridge_settings(payload.get("settings") or {}, user)
     last_run = payload.get("last_run") or {}
     payload["thumb_audit_status"] = last_run.get("thumb_audit") or None
     return payload
@@ -134,13 +172,14 @@ def fnos_bridge_history(_: dict = Depends(current_user)) -> dict:
 
 
 @router.get("/api/fnos-bridge/config")
-def fnos_bridge_config(_: dict = Depends(current_user)) -> dict:
+def fnos_bridge_config(user: dict = Depends(current_user)) -> dict:
     settings = manager.settings()
-    return {"settings": settings.to_dict(), "preflight": manager.preflight(settings)}
+    return {"settings": _public_bridge_settings(settings.to_dict(), user),
+            "preflight": manager.preflight(settings)}
 
 
 @router.put("/api/fnos-bridge/config")
-def fnos_bridge_save_config(payload: dict[str, Any] = Body(...), _: dict = Depends(current_user)) -> dict:
+def fnos_bridge_save_config(payload: dict[str, Any] = Body(...), user: dict = Depends(current_user)) -> dict:
     values = payload.get("settings") if isinstance(payload, dict) and "settings" in payload else payload
     if not isinstance(values, dict):
         raise HTTPException(status_code=400, detail="请求内容必须是 JSON 对象")
@@ -148,4 +187,5 @@ def fnos_bridge_save_config(payload: dict[str, Any] = Body(...), _: dict = Depen
     if problems:
         raise HTTPException(status_code=400, detail="；".join(problems))
     manager.start()
-    return {"settings": settings.to_dict(), "preflight": manager.preflight(settings)}
+    return {"settings": _public_bridge_settings(settings.to_dict(), user),
+            "preflight": manager.preflight(settings)}

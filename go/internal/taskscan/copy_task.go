@@ -24,8 +24,9 @@ const copySidecarMarker = "JAVSP_WEB_COPY_TASK "
 // and copy_translate.translate_values_with_engines. The Go port does not
 // re-implement the crawler registry or the DMM GraphQL reader, so the handler
 // runs them in the shipped Python sidecar exactly like the scrape worker runs
-// the vendor crawlers. The last argv entry is the JSON request; the script
-// prints one marker line with the JSON result.
+// the vendor crawlers. The JSON request is passed on stdin (never argv, so
+// network proxy credentials and translation keys stay out of process listings);
+// the script prints one marker line with the JSON result.
 const copySidecarScript = `
 import json
 import sys
@@ -34,7 +35,7 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 MARKER = "JAVSP_WEB_COPY_TASK "
-request = json.loads(sys.argv[-1])
+request = json.loads(sys.stdin.buffer.read().decode("utf-8"))
 result = {
     "ok": False, "error": "", "error_kind": "", "error_type": "", "attempts": [],
     "source": "", "source_url": "", "source_version": {}, "plot": "",
@@ -524,11 +525,20 @@ func copySidecarTimeout(network map[string]any, manualEnabled bool, manualTimeou
 // handler without a Python interpreter.
 type copySidecarRunner func(ctx context.Context, payload string, env []string) (string, error)
 
-// execCopySidecar runs python -c <copySidecarScript> <payload> in the vendor
-// directory with the worker environment (same shape as the crawler test).
-func (s *Service) execCopySidecar(ctx context.Context, payload string, env []string) (string, error) {
-	cmd := exec.CommandContext(ctx, s.pythonBin, "-c", copySidecarScript, payload)
+// sidecarCommand builds the Python sidecar invocation with the secret-bearing
+// request on stdin so it never appears in argv / process listings.
+func sidecarCommand(ctx context.Context, pythonBin, script, payload string, env []string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, pythonBin, "-c", script)
 	cmd.Env = env
+	cmd.Stdin = strings.NewReader(payload)
+	return cmd
+}
+
+// execCopySidecar runs python -c <copySidecarScript> in the vendor directory
+// with the worker environment (same shape as the crawler test). The request
+// payload is passed on stdin, never in argv.
+func (s *Service) execCopySidecar(ctx context.Context, payload string, env []string) (string, error) {
+	cmd := sidecarCommand(ctx, s.pythonBin, copySidecarScript, payload, env)
 	cmd.Dir = s.deps.VendorDir
 	outputBytes, err := cmd.CombinedOutput()
 	return string(outputBytes), err

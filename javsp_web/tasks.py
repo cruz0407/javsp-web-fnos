@@ -28,7 +28,7 @@ import requests
 from PIL import Image, ImageOps
 
 from . import manual_copy
-from .storage import CUSTOM_CRAWLERS_DIR, DATA_DIR, IS_FROZEN, VENDOR_DIR, delete_task_record, effective_crawler_selection, get_cookiecloud_settings, get_disabled_built_in_crawlers, get_preset, get_task_record, load_task_page, load_tasks, read_config, save_tasks, upsert_task
+from .storage import CUSTOM_CRAWLERS_DIR, DATA_DIR, IS_FROZEN, VENDOR_DIR, delete_task_record, effective_crawler_selection, get_cookiecloud_settings, get_disabled_built_in_crawlers, get_preset, get_task_record, load_task_page, load_tasks, read_config, save_tasks, upsert_task, write_private_text
 from .config_merge import merge_config as _deep_merge
 from .config_validation import load_base_config, migrate_translation_engines, validate_config_data
 from .crawler_sources import RETIRED_CRAWLERS
@@ -1805,8 +1805,8 @@ def _build_task_config(task_id: str, input_directory: str, preset_id: str, input
     # Incremental decisions are made per movie in the web worker, not by directory NFO presence.
     scanner["skip_nfo_dir"] = False
     path = DATA_DIR / "task-config" / f"{task_id}.yml"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    write_private_text(path, yaml.safe_dump(data, allow_unicode=True, sort_keys=False))
     return path, str(preset.get("name") or preset_id)
 
 
@@ -3023,9 +3023,9 @@ def _run_task(task: dict) -> None:
     if settings.get("enabled"):
         try:
             cookies = get_synced_cookies(settings)
-            _TASK_COOKIECLOUD_DIR.mkdir(parents=True, exist_ok=True)
+            _TASK_COOKIECLOUD_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
             cookiecloud_file = _TASK_COOKIECLOUD_DIR / f"{task['id']}.json"
-            cookiecloud_file.write_text(json.dumps(cookies, ensure_ascii=False), encoding="utf-8")
+            write_private_text(cookiecloud_file, json.dumps(cookies, ensure_ascii=False))
             env["JAVSP_COOKIECLOUD_FILE"] = str(cookiecloud_file)
             summary = cookiecloud_summary(cookies)
             _logs.setdefault(task["id"], []).append(f"CookieCloud 已同步：{summary['domains']} 个站点，{summary['cookies']} 条 Cookie")
@@ -3257,10 +3257,10 @@ def _download_retry_image(url: str, destination: Path, *, seen_stills=None, prox
         raise ValueError("图片地址无效")
     destination.parent.mkdir(parents=True, exist_ok=True)
     headers = {"User-Agent": "JavSP-WEB/0.1", "Referer": url[:url.find("/", 8) + 1]}
-    response = requests.get(url, headers=headers, timeout=45, stream=True, proxies=proxies)
+    response = _request_public_image(url, proxies or {}, headers=headers, stream=True,
+                                     timeout=45, with_cookies=False)
     temporary = destination.with_suffix(destination.suffix + ".part")
     try:
-        response.raise_for_status()
         check_response_artwork(response, url)
         total = 0
         with temporary.open("wb") as file:
@@ -3375,19 +3375,32 @@ def _image_cookiecloud_cookies(url: str) -> dict[str, str]:
     return result
 
 
-def _request_public_image(url: str, proxies: dict[str, str], referer_url: str = "") -> requests.Response:
+def _response_is_redirect(response) -> bool:
+    status = getattr(response, "status_code", None)
+    if isinstance(status, int):
+        return status in (301, 302, 303, 307, 308)
+    return getattr(response, "is_redirect", False) is True
+
+
+def _request_public_image(url: str, proxies: dict[str, str], referer_url: str = "", *,
+                          stream: bool = False, timeout: int = 30, headers: dict[str, str] | None = None,
+                          with_cookies: bool = True) -> requests.Response:
     """Fetch an image while validating every redirect target against SSRF."""
-    headers = {
-        "User-Agent": "Mozilla/5.0 (compatible; JavSP-WEB/1.0)",
-        "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
-        "Referer": referer_url if referer_url.startswith(("http://", "https://")) else "https://www.google.com/",
-    }
+    if headers is None:
+        headers = {
+            "User-Agent": "Mozilla/5.0 (compatible; JavSP-WEB/1.0)",
+            "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+            "Referer": referer_url if referer_url.startswith(("http://", "https://")) else "https://www.google.com/",
+        }
     for _ in range(5):
         if not _is_public_image_url(url, proxies):
             raise ValueError("图片地址不是可公开访问的地址")
-        response = requests.get(url, headers=headers, cookies=_image_cookiecloud_cookies(url), proxies=proxies, timeout=30, allow_redirects=False)
-        if response.is_redirect:
+        cookies = _image_cookiecloud_cookies(url) if with_cookies else None
+        response = requests.get(url, headers=headers, cookies=cookies, proxies=proxies,
+                                timeout=timeout, stream=stream, allow_redirects=False)
+        if _response_is_redirect(response):
             location = response.headers.get("Location")
+            response.close()
             if not location:
                 raise ValueError("图片重定向地址无效")
             url = urljoin(url, location)
@@ -3820,9 +3833,9 @@ def _search_google_cover(task: dict) -> None:
         if settings.get("enabled"):
             try:
                 cookies = get_synced_cookies(settings)
-                _TASK_COOKIECLOUD_DIR.mkdir(parents=True, exist_ok=True)
+                _TASK_COOKIECLOUD_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
                 cookiecloud_file = _TASK_COOKIECLOUD_DIR / f"{task_id}-cover-{uuid.uuid4().hex}.json"
-                cookiecloud_file.write_text(json.dumps(cookies, ensure_ascii=False), encoding="utf-8")
+                write_private_text(cookiecloud_file, json.dumps(cookies, ensure_ascii=False))
                 env["JAVSP_COOKIECLOUD_FILE"] = str(cookiecloud_file)
                 summary = cookiecloud_summary(cookies)
                 _logs[task_id].append(f"封面搜索已同步 CookieCloud：{summary['domains']} 个站点，{summary['cookies']} 条 Cookie")

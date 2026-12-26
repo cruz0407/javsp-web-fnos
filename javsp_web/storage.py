@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import json
 import os
 import secrets
 import sys
+import tempfile
 import threading
 from pathlib import Path
 from typing import Any
@@ -13,7 +15,6 @@ from typing import Any
 import yaml
 
 from .timeutils import now_iso
-
 
 IS_FROZEN = getattr(sys, "frozen", False)
 ROOT_DIR = Path(sys.executable).resolve().parent if IS_FROZEN else Path(__file__).resolve().parent.parent
@@ -47,11 +48,28 @@ def _read_json(path: Path, fallback: Any) -> Any:
         return fallback
 
 
-def _write_json(path: Path, payload: Any) -> None:
+def write_private_text(path: Path, content: str, encoding: str = "utf-8") -> None:
+    """Atomically replace a credential-bearing file with 0600 permissions."""
+    path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    temp.replace(path)
+    handle, temp_name = tempfile.mkstemp(dir=path.parent, prefix="." + path.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(handle, "w", encoding=encoding) as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temp_name, 0o600)
+        os.replace(temp_name, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(temp_name)
+        raise
+    with contextlib.suppress(OSError):
+        os.chmod(path, 0o600)
+
+
+def _write_json(path: Path, payload: Any) -> None:
+    write_private_text(path, json.dumps(payload, ensure_ascii=False, indent=2))
 
 
 def hash_password(password: str, salt: str | None = None) -> str:
@@ -72,8 +90,8 @@ def verify_password(password: str, encoded: str) -> bool:
 
 
 def ensure_seed_data() -> None:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    CUSTOM_CRAWLERS_DIR.mkdir(parents=True, exist_ok=True)
+    DATA_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+    CUSTOM_CRAWLERS_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
     with _lock:
         users = _read_json(USERS_FILE, None)
         if not isinstance(users, list) or not users:
@@ -94,9 +112,9 @@ def ensure_seed_data() -> None:
         if not CONFIG_FILE.exists():
             source = VENDOR_DIR / "config.yml"
             if source.exists():
-                CONFIG_FILE.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+                write_private_text(CONFIG_FILE, source.read_text(encoding="utf-8"))
             else:
-                CONFIG_FILE.write_text("scanner:\n  input_directory: null\n  manual: false\n", encoding="utf-8")
+                write_private_text(CONFIG_FILE, "scanner:\n  input_directory: null\n  manual: false\n")
         if not TASKS_FILE.exists():
             _write_json(TASKS_FILE, [])
         if not PRESETS_FILE.exists():
@@ -318,9 +336,18 @@ def mark_same_name_migration() -> None:
 
 
 def effective_crawler_selection(config: dict) -> tuple[dict, list[str]]:
-    from .crawler_resolution import (decisions_from_settings, ensure_same_name_decisions,
-                                     migration_warnings, source_choice_map)
-    from .crawler_sources import RETIRED_CRAWLERS, built_in_paths, custom_paths, migrate_selection
+    from .crawler_resolution import (
+        decisions_from_settings,
+        ensure_same_name_decisions,
+        migration_warnings,
+        source_choice_map,
+    )
+    from .crawler_sources import (
+        RETIRED_CRAWLERS,
+        built_in_paths,
+        custom_paths,
+        migrate_selection,
+    )
 
     crawler = config.get('crawler')
     selection = crawler.get('selection') if isinstance(crawler, dict) else None
@@ -360,9 +387,7 @@ def save_disabled_built_in_crawlers(names: set[str]) -> None:
 
 def write_config(content: str) -> None:
     ensure_seed_data()
-    temp = CONFIG_FILE.with_suffix(".yml.tmp")
-    temp.write_text(content, encoding="utf-8")
-    temp.replace(CONFIG_FILE)
+    write_private_text(CONFIG_FILE, content)
 
 
 def load_tasks(task_ids=None) -> list[dict[str, Any]]:

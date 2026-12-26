@@ -1151,10 +1151,21 @@ func (a *App) clearBatchHandler(w http.ResponseWriter, r *http.Request) {
 // A3 fnos bridge
 // ---------------------------------------------------------------------------
 
-func (a *App) fnosConfigPayload() *httpsrv.OrderedMap {
+func (a *App) fnosSettingsPayload(settings fnos.BridgeSettings, r *http.Request) *httpsrv.OrderedMap {
+	payload := orderedStruct(settings)
+	_, role, ok := a.currentUserSnapshot(r)
+	if !ok || role != "admin" {
+		if proxy := payload.String("proxy"); proxy != "" {
+			payload.Set("proxy", httpsrv.RedactURL(proxy))
+		}
+	}
+	return payload
+}
+
+func (a *App) fnosConfigPayload(r *http.Request) *httpsrv.OrderedMap {
 	settings := a.Fnos.Settings()
 	return httpsrv.NewOrderedMap().
-		Set("settings", orderedStruct(settings)).
+		Set("settings", a.fnosSettingsPayload(settings, r)).
 		Set("preflight", a.fnosPreflight(settings))
 }
 
@@ -1183,7 +1194,7 @@ func (a *App) fnosPreflight(settings fnos.BridgeSettings) *httpsrv.OrderedMap {
 }
 
 func (a *App) fnosConfigHandler(w http.ResponseWriter, r *http.Request) {
-	httpsrv.WriteJSON(w, http.StatusOK, a.fnosConfigPayload())
+	httpsrv.WriteJSON(w, http.StatusOK, a.fnosConfigPayload(r))
 }
 
 func (a *App) fnosSaveConfigHandler(w http.ResponseWriter, r *http.Request) {
@@ -1202,7 +1213,7 @@ func (a *App) fnosSaveConfigHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpsrv.WriteJSON(w, http.StatusOK, httpsrv.NewOrderedMap().
-		Set("settings", orderedStruct(settings)).
+		Set("settings", a.fnosSettingsPayload(settings, r)).
 		Set("preflight", a.fnosPreflight(settings)))
 }
 
@@ -1255,7 +1266,7 @@ func (a *App) fnosStatusHandler(w http.ResponseWriter, r *http.Request) {
 		Set("running", a.schedulerStarted).
 		Set("syncing", syncing).
 		Set("enabled", settings.Enabled).
-		Set("settings", orderedStruct(settings)).
+		Set("settings", a.fnosSettingsPayload(settings, r)).
 		Set("last_run", lastRunValue).
 		Set("next_run", nextRun).
 		Set("next_run_tz", loc.String()).

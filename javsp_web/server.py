@@ -1761,12 +1761,17 @@ def _film_detail(task_id: str) -> dict | None:
 
 
 @app.get("/api/tasks/{task_id}")
-def task(task_id: str, response: Response, _: dict = Depends(current_user)) -> dict:
+def task(task_id: str, response: Response, user: dict = Depends(current_user)) -> dict:
     item = _film_detail(task_id)
     if not item:
         raise HTTPException(status_code=404, detail="任务不存在")
     response.headers['Cache-Control'] = 'no-store'
-    return local_preview.decorate(item)
+    item = local_preview.decorate(item)
+    # Task snapshots carry the preset network/translation credentials needed
+    # by workers; operators may view tasks but never read those secrets.
+    if user.get('role') != 'admin':
+        item = _redact_config(item)
+    return item
 
 
 @app.put('/api/tasks/{task_id}/collection')

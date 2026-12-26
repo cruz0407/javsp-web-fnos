@@ -24,9 +24,11 @@ def response(data,url):
 
 class PlaceholderTests(unittest.TestCase):
     def setUp(self):
+        from javsp_web import tasks
         self.folder=Path(self.enterContext(tempfile.TemporaryDirectory()));self.target=self.folder/'0.png'
         self.enterContext(patch.object(base,'Cfg',return_value=NS(network=NS(timeout=timedelta(seconds=5)))))
         self.enterContext(patch.object(base,'read_proxy',return_value={}))
+        self.enterContext(patch.object(tasks, '_is_public_image_url', return_value=True))
 
     def test_200_redirect_placeholder_is_rejected_before_replacing_destination(self):
         self.target.write_bytes(b'previous')

@@ -140,7 +140,11 @@ class LoginLimiter:
 
     @contextmanager
     def attempt(self, client_ip: str, username: str):
-        keys = (("ip", client_ip), ("username", username))
+        # The username bucket is scoped to the client IP: unauthenticated
+        # failures from one address must not lock a known account for every
+        # other client (account-lockout DoS). The per-IP cap still bounds
+        # distributed username guessing from a single address.
+        keys = (("ip", client_ip), ("username", client_ip, username))
         limits = (self.ip_limit, self.username_limit)
         with self._lock:
             now = self.clock()

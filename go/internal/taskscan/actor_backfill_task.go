@@ -21,8 +21,9 @@ const actorSidecarMarker = "JAVSP_WEB_ACTOR_TASK "
 // The Go port does not re-implement the crawler registry or the JavDB actor
 // parser, so it runs javsp_web.actor_fetch in the shipped Python sidecar with
 // the same worker environment as the scrape worker (preset sources, network,
-// cookies, manual browser capability). The last argv entry is the JSON request;
-// the script prints one marker line with the JSON result.
+// cookies, manual browser capability). The JSON request is passed on stdin
+// (never argv, keeping proxy credentials out of process listings); the script
+// prints one marker line with the JSON result.
 const actorSidecarScript = `
 import json
 import sys
@@ -31,7 +32,7 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 MARKER = "JAVSP_WEB_ACTOR_TASK "
-request = json.loads(sys.argv[-1])
+request = json.loads(sys.stdin.buffer.read().decode("utf-8"))
 result = {
     "ok": False, "error": "", "status": "", "error_type": "", "attempts": [],
     "source": "", "source_url": "", "source_version": {}, "actress": [],
@@ -448,11 +449,11 @@ func (s *Service) fetchTaskActors(ctx context.Context, m *tasks.Manager, task ta
 // handler without a Python interpreter.
 type actorSidecarRunner func(ctx context.Context, payload string, env []string) (string, error)
 
-// execActorSidecar runs python -c <actorSidecarScript> <payload> in the vendor
-// directory with the worker environment (same shape as the copy sidecar).
+// execActorSidecar runs python -c <actorSidecarScript> in the vendor directory
+// with the worker environment (same shape as the copy sidecar). The request
+// payload is passed on stdin, never in argv.
 func (s *Service) execActorSidecar(ctx context.Context, payload string, env []string) (string, error) {
-	cmd := exec.CommandContext(ctx, s.pythonBin, "-c", actorSidecarScript, payload)
-	cmd.Env = env
+	cmd := sidecarCommand(ctx, s.pythonBin, actorSidecarScript, payload, env)
 	cmd.Dir = s.deps.VendorDir
 	outputBytes, err := cmd.CombinedOutput()
 	return string(outputBytes), err

@@ -1,12 +1,13 @@
 """SQLite task records, separate logs and small indexed list summaries."""
-from contextlib import contextmanager
 import json
 import logging
-from pathlib import Path
+import os
 import shutil
 import sqlite3
 import threading
 import time
+from contextlib import contextmanager, suppress
+from pathlib import Path
 
 from .scrape_status import VIDEO_EXTENSIONS
 from .series_prefix import series_prefix
@@ -150,12 +151,20 @@ def catalog_metrics():
     return dict(value)
 
 
+def _harden_db_files(path):
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        with suppress(OSError):
+            os.chmod(str(path) + suffix, 0o600)
+
+
 @contextmanager
 def connection():
     from .storage import TASKS_DB_FILE, TASKS_FILE
-    TASKS_DB_FILE.parent.mkdir(parents=True, exist_ok=True)
+    TASKS_DB_FILE.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    _harden_db_files(TASKS_DB_FILE)
     key = str(TASKS_DB_FILE.resolve())
     db = sqlite3.connect(TASKS_DB_FILE, timeout=30)
+    _harden_db_files(TASKS_DB_FILE)
     db.row_factory = sqlite3.Row
     db.create_function('casefold', 1, lambda value: str(value or '').casefold(), deterministic=True)
     try:
@@ -210,6 +219,8 @@ def connection():
                             if not backup.exists():
                                 with backup.open('xb') as target, TASKS_FILE.open('rb') as source:
                                     shutil.copyfileobj(source, target)
+                                with suppress(OSError):
+                                    os.chmod(backup, 0o600)
                             for item in items:
                                 _write(db, item)
                     db.execute("INSERT INTO task_store_meta VALUES('json_imported','1')")
@@ -249,6 +260,7 @@ def connection():
                         db.execute('UPDATE tasks SET payload=?,summary=? WHERE id=?', (_dump(payload), _dump(summary), row['id']))
                     db.execute("INSERT INTO task_store_meta VALUES('sources_migrated','1')")
                 db.commit()
+                _harden_db_files(TASKS_DB_FILE)
                 _ready.add(key)
         db.execute('PRAGMA foreign_keys=ON')
         yield db

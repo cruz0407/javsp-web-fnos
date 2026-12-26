@@ -414,7 +414,8 @@ func (s *Server) filmDetail(ctx context.Context, taskID string) (*OrderedMap, *H
 
 // TaskDetailHandler implements GET /api/tasks/{task_id}.
 func (s *Server) TaskDetailHandler(w http.ResponseWriter, r *http.Request) *HTTPError {
-	if _, authErr := s.CurrentUser(r); authErr != nil {
+	user, authErr := s.CurrentUser(r)
+	if authErr != nil {
 		return authErr
 	}
 	taskID := r.PathValue("task_id")
@@ -424,6 +425,11 @@ func (s *Server) TaskDetailHandler(w http.ResponseWriter, r *http.Request) *HTTP
 	}
 	if item == nil || r.Context().Err() != nil {
 		return nil
+	}
+	// Task records keep the preset network/translation credentials for the
+	// workers; only administrators may read them back through the API.
+	if user == nil || user.Role != "admin" {
+		item = redactConfig(item)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	WriteJSON(w, http.StatusOK, item)

@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -442,19 +441,12 @@ func (s *FileUserStore) read() ([]storedUser, error) {
 }
 
 func (s *FileUserStore) write(users []storedUser) error {
-	if err := os.MkdirAll(filepath.Dir(s.Path), 0o755); err != nil {
-		return err
-	}
 	raw, err := json.MarshalIndent(users, "", "  ")
 	if err != nil {
 		return err
 	}
 	raw = append(raw, '\n')
-	temp := s.Path + ".tmp"
-	if err := os.WriteFile(temp, raw, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(temp, s.Path)
+	return writeFileAtomic(s.Path, raw, 0o600)
 }
 
 func (s *FileUserStore) ensureSeed() error {
@@ -715,7 +707,7 @@ type limiterBucket struct {
 	pending  int
 }
 
-// NewLoginLimiter returns the production defaults (30/IP, 10/username, 300s, 4096 keys).
+// NewLoginLimiter returns the production defaults (30/IP, 10 per username+IP, 300s, 4096 keys).
 func NewLoginLimiter() *LoginLimiter {
 	return &LoginLimiter{
 		IPLimit: 30, UsernameLimit: 10, Window: 300, MaxKeys: 4096,
@@ -755,7 +747,10 @@ func rejectLogin(seconds float64) *HTTPError {
 // callback must be called with the attempt outcome; a nil error plus callback
 // means admission succeeded. On rejection the error is a 429 HTTPError.
 func (l *LoginLimiter) Attempt(clientIP, username string) (func(bool), *HTTPError) {
-	keys := [2]limiterKey{{"ip", clientIP}, {"username", username}}
+	// Scope the username bucket to the client IP: failures from one address
+	// must not lock a known account for every other client (lockout DoS).
+	// The IP bucket still bounds username guessing from a single address.
+	keys := [2]limiterKey{{"ip", clientIP}, {"username", clientIP + "\x00" + username}}
 	limits := [2]int{l.IPLimit, l.UsernameLimit}
 	if limits[0] <= 0 {
 		limits[0] = 30

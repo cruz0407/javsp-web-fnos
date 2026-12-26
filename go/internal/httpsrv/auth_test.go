@@ -387,22 +387,26 @@ func TestLoginLimiterAdmission(t *testing.T) {
 		release(false)
 		return nil
 	}
-	// 10 username failures across different IPs lock the username.
+	// 10 failures for one (username, IP) lock only that pair.
 	for i := 0; i < 10; i++ {
-		if err := fail(fmt.Sprintf("198.51.100.%d", i), "alice"); err != nil {
+		if err := fail("198.51.100.1", "alice"); err != nil {
 			t.Fatalf("unexpected reject at %d: %v", i, err)
 		}
 	}
-	err := fail("203.0.113.1", "alice")
+	err := fail("198.51.100.1", "alice")
 	if err == nil || err.Status != 429 || err.Detail != "登录失败次数过多，请稍后重试" || err.Headers["Retry-After"] != "300" {
 		t.Fatalf("expected 429 with Retry-After=300, got %#v", err)
 	}
-	// A different username from a fresh IP is admitted.
-	if err := fail("203.0.113.1", "another"); err != nil {
+	// A different client IP can still authenticate the same username.
+	if err := fail("203.0.113.1", "alice"); err != nil {
+		t.Fatalf("different IP was locked out: %v", err)
+	}
+	// Another username from the saturated IP is admitted.
+	if err := fail("198.51.100.1", "another"); err != nil {
 		t.Fatalf("another user rejected: %v", err)
 	}
 	now += 300
-	if err := fail("203.0.113.1", "alice"); err != nil {
+	if err := fail("198.51.100.1", "alice"); err != nil {
 		t.Fatalf("window did not expire: %v", err)
 	}
 
@@ -424,17 +428,17 @@ func TestLoginLimiterReservationAndMemoryBound(t *testing.T) {
 	// Reserve before hashing: a pending attempt counts toward the limit.
 	var releases []func(bool)
 	for i := 0; i < 10; i++ {
-		release, err := limiter.Attempt(fmt.Sprintf("203.0.113.%d", i), "alice")
+		release, err := limiter.Attempt("203.0.113.10", "alice")
 		if err != nil {
 			t.Fatalf("attempt %d: %v", i, err)
 		}
 		releases = append(releases, release)
 	}
-	if _, err := limiter.Attempt("203.0.113.99", "alice"); err == nil || err.Status != 429 {
+	if _, err := limiter.Attempt("203.0.113.10", "alice"); err == nil || err.Status != 429 {
 		t.Fatalf("pending reservations did not count: %#v", err)
 	}
 	now += 301 // in-flight reservations must not expire while hashing
-	if _, err := limiter.Attempt("203.0.113.98", "alice"); err == nil || err.Status != 429 {
+	if _, err := limiter.Attempt("203.0.113.10", "alice"); err == nil || err.Status != 429 {
 		t.Fatal("expired pending reservation should not admit")
 	}
 	for _, r := range releases {

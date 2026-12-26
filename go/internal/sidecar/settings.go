@@ -35,10 +35,10 @@ func (s *ConfigStore) SeedData() error {
 	if _, err := os.Stat(s.ConfigFile()); os.IsNotExist(err) {
 		source := filepath.Join(s.VendorDir, "config.yml")
 		if data, err := os.ReadFile(source); err == nil {
-			if err := WriteFileAtomic(s.ConfigFile(), data, 0o644); err != nil {
+			if err := WriteFileAtomic(s.ConfigFile(), data, 0o600); err != nil {
 				return err
 			}
-		} else if err := WriteFileAtomic(s.ConfigFile(), []byte("scanner:\n  input_directory: null\n  manual: false\n"), 0o644); err != nil {
+		} else if err := WriteFileAtomic(s.ConfigFile(), []byte("scanner:\n  input_directory: null\n  manual: false\n"), 0o600); err != nil {
 			return err
 		}
 	}
@@ -62,7 +62,7 @@ func (s *ConfigStore) SeedData() error {
 		if err != nil {
 			return err
 		}
-		if err := WriteFileAtomic(s.PresetsFile(), payload, 0o644); err != nil {
+		if err := WriteFileAtomic(s.PresetsFile(), payload, 0o600); err != nil {
 			return err
 		}
 	}
@@ -103,7 +103,7 @@ func (s *ConfigStore) WriteConfig(content string) error {
 	if err == nil {
 		defer release()
 	}
-	return WriteFileAtomic(s.ConfigFile(), []byte(content), 0o644)
+	return WriteFileAtomic(s.ConfigFile(), []byte(content), 0o600)
 }
 
 // GetConfig mirrors GET /api/config: returns raw content plus parsed mapping

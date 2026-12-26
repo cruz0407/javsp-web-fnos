@@ -5,12 +5,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 )
-
-var sensitiveKeyRE = regexp.MustCompile(`(?i)pass(?:word|wd)?|secret|token|api[_-]?key|access[_-]?key|app[_-]?(?:id|key|secret)|cookies?|authori[sz]ation|credential|private[_-]?key|session|signature|uuid`)
 
 // VendorConfigPath resolves the bundled JavSP default config.yml.
 func (s *Server) VendorConfigPath() string {
@@ -79,10 +76,7 @@ func writeConfigContent(dir, content string) error {
 	if dir == "" {
 		return nil
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(dir, "config.yml"), []byte(content), 0o644)
+	return writeFileAtomic(filepath.Join(dir, "config.yml"), []byte(content), 0o600)
 }
 
 // GetConfigHandler implements GET /api/config.
@@ -323,43 +317,6 @@ func dropEmptyStrings(value any) any {
 			return nil
 		}
 		return t
-	default:
-		return value
-	}
-}
-
-func redactConfig(value any) *OrderedMap {
-	obj, ok := value.(*OrderedMap)
-	if !ok || obj == nil {
-		return NewOrderedMap()
-	}
-	out := NewOrderedMap()
-	for _, key := range obj.Keys() {
-		item := mustGet(obj, key)
-		if sensitiveKeyRE.MatchString(key) {
-			switch item.(type) {
-			case *OrderedMap, []any:
-				out.Set(key, redactConfigValue(item))
-			default:
-				out.Set(key, "********")
-			}
-			continue
-		}
-		out.Set(key, redactConfigValue(item))
-	}
-	return out
-}
-
-func redactConfigValue(value any) any {
-	switch t := value.(type) {
-	case *OrderedMap:
-		return redactConfig(t)
-	case []any:
-		out := make([]any, 0, len(t))
-		for _, item := range t {
-			out = append(out, redactConfigValue(item))
-		}
-		return out
 	default:
 		return value
 	}

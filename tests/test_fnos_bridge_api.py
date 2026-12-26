@@ -98,6 +98,36 @@ class BridgeApiTests(unittest.TestCase):
         saved = json.loads((self.data / "fnos_bridge.json").read_text(encoding="utf-8"))
         self.assertFalse(saved["plot_backfill_enabled"])
 
+    def test_operator_cannot_read_fnox_proxy_credentials(self):
+        proxy = "http://user:fnox-pass-7731@proxy.invalid:8080"
+        response = self.client.put("/api/fnos-bridge/config", json={"settings": {"proxy": proxy}})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIn("fnox-pass-7731", response.text)
+        saved = json.loads((self.data / "fnos_bridge.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["proxy"], proxy)
+
+        def as_role(role):
+            self.client.app.dependency_overrides[current_user] = lambda: {"username": role, "role": role}
+
+        as_role("operator")
+        config = self.client.get("/api/fnos-bridge/config")
+        status = self.client.get("/api/fnos-bridge/status")
+        for reply in (config, status):
+            self.assertEqual(reply.status_code, 200, reply.text)
+            self.assertNotIn("fnox-pass-7731", reply.text)
+            self.assertEqual(reply.json()["settings"]["proxy"], "http://********@proxy.invalid:8080")
+        updated = self.client.put("/api/fnos-bridge/config", json={
+            "settings": {"proxy": "http://other:fnox-pass-7731@proxy.invalid:9090"}})
+        self.assertEqual(updated.status_code, 200, updated.text)
+        self.assertNotIn("fnox-pass-7731", updated.text)
+        self.assertEqual(updated.json()["settings"]["proxy"], "http://********@proxy.invalid:9090")
+        # The worker still receives the full value; admins still read it.
+        saved = json.loads((self.data / "fnos_bridge.json").read_text(encoding="utf-8"))
+        self.assertIn("fnox-pass-7731", saved["proxy"])
+        as_role("admin")
+        admin = self.client.get("/api/fnos-bridge/config")
+        self.assertIn("fnox-pass-7731", admin.text)
+
     def test_logs_endpoint(self):
         manager.log("[INFO] 单元测试日志")
         response = self.client.get("/api/fnos-bridge/logs?limit=10")

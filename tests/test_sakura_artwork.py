@@ -195,6 +195,7 @@ class SakuraArtworkTests(unittest.TestCase):
                 published.extend(path for paths in item.get('live_artwork', {}).values() for path in paths)
 
             with patch.dict(tasks._logs), patch.object(tasks, 'SakuraArtwork', return_value=artwork), \
+                    patch.object(tasks, '_is_public_image_url', return_value=True), \
                     patch.object(tasks.requests, 'get', side_effect=serve), patch.object(tasks, '_persist', side_effect=record):
                 tasks._retry_task_images(task, progress)
                 self.assertEqual(sent, [cover, cdn + 'bad.jpg', cdn + 'cover.jpg', original_stills[1],

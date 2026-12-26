@@ -636,13 +636,18 @@ func LoadPresetConfigData(dataDir, vendorDir, presetID string) (*PresetSnapshot,
 // writeTaskConfigFile writes task-config/<id>.yml atomically (temp+fsync+rename).
 func writeTaskConfigFile(dataDir, taskID, content string) (string, error) {
 	dir := filepath.Join(DataDirOrDefault(dataDir), DirTaskConfig)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
 	path := filepath.Join(dir, taskID+".yml")
 	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
+		return "", err
+	}
+	if err := f.Chmod(0o600); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
 		return "", err
 	}
 	if _, err := f.WriteString(content); err != nil {
