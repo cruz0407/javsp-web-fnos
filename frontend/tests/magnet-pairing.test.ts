@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { canSubmitMagnet, countdownLabel, pairStatusMessage, remainingSeconds } from '../src/features/downloads/pairing.ts';
+import { canSubmitMagnet, countdownLabel, magnetEntryState, pairStatusMessage, remainingSeconds } from '../src/features/downloads/pairing.ts';
 
 void test('pairing countdown rounds up and never goes negative', () => {
   assert.equal(remainingSeconds(undefined, 1000), 0);
@@ -25,6 +25,19 @@ void test('magnet submission requires an approved Guangyapan connection', () => 
     linked_dir: { local_path: '/video', service_path: '/vol1/1000/飞牛影视/11' },
     auto_scrape: true, preset_id: 'default', poll_interval_seconds: 10, stability_seconds: 15,
   }), true);
+  // Connected but disabled is not a submittable state and stays distinct from disconnected.
+  assert.equal(canSubmitMagnet({
+    enabled: false, service_url: 'http://127.0.0.1:8998', connected: true,
+    auto_scrape: true, preset_id: 'default', poll_interval_seconds: 10, stability_seconds: 15,
+  }), false);
+  assert.equal(magnetEntryState({
+    enabled: false, service_url: 'http://127.0.0.1:8998', connected: true,
+    auto_scrape: true, preset_id: 'default', poll_interval_seconds: 10, stability_seconds: 15,
+  }), 'disabled');
+  assert.equal(magnetEntryState({
+    enabled: true, service_url: 'http://127.0.0.1:8998', connected: false,
+    auto_scrape: true, preset_id: 'default', poll_interval_seconds: 10, stability_seconds: 15,
+  }), 'disconnected');
 });
 
 void test('pair status messages distinguish pending, rejected and expired', () => {

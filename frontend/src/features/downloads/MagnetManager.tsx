@@ -7,15 +7,15 @@ import { useApi } from '../../query';
 import { Button, State } from '../../ui';
 import { Confirm, dateTime, QueryContent, segment } from '../settings/controls';
 import { bytes } from './model';
-import { canSubmitMagnet, countdownLabel, pairStatusMessage, remainingSeconds } from './pairing';
-import type { DownloadManagerSettings, LinkedDir, PairSnapshot } from './pairing';
+import { countdownLabel, magnetEntryState, pairStatusMessage, remainingSeconds } from './pairing';
+import type { DownloadManagerSettings, LinkedDir, MagnetEntryState, PairSnapshot } from './pairing';
 import {
   allState, buildCreatePayload, buildDirectPayload, canSubmitSelection, canWrapFolder, categoryState,
   countSelected, extensionOf, initialSelection, isResolveUnsupported, isVideoFile,
-  RESOLVE_UNSUPPORTED_NOTICE, selectedCountLabel, toggleAll, toggleCategory, validateWrapFolderName,
+  RESOLVE_UNSUPPORTED_NOTICE, resolutionStillCurrent, selectedCountLabel, toggleAll, toggleCategory, validateWrapFolderName,
   wrapFolderCandidate, WRAP_FOLDER_HINT,
 } from './resolve';
-import { activeJobCount, clearableJobs, isJobClearable, isRecoveryProtected, isTerminalStatus, jobListPath, jobsPollDelay, JOBS_PATH } from './jobs';
+import { activeJobCount, chunkIds, clearableJobs, isJobClearable, isRecoveryProtected, isTerminalStatus, jobListPath, jobsPollDelay, JOBS_PATH } from './jobs';
 import type { ResolveFile, ResolveResult } from './resolve';
 
 const settingsPath = '/api/download-manager/settings';
@@ -24,13 +24,13 @@ const pairPath = '/api/download-manager/pair/status';
 
 type Settings = DownloadManagerSettings;
 type JobFile = { file_id: string; file_name: string; size: number; service_path: string; local_path: string; state: string; verified_size: number };
-type Scrape = { status: string; task_id: string; external_ref: string; reused: boolean; files: string[]; error: string; submitted_at: number };
+type Scrape = { status: string; manual_pending?: boolean; task_id: string; external_ref: string; reused: boolean; files: string[]; error: string; submitted_at: number };
 type Progress = { completed_files: number; verified_files: number; total_files: number; percent: number };
 type Job = {
   id: string; name: string; magnet_hash: string; status: string; stage: string; cloud_task_id: string;
   target_dir: string; landing_dir: string; attempts: number; error: string; poll_error: string; can_retry: boolean;
   created_at: number; updated_at: number; progress: Progress; files: JobFile[]; scrape: Scrape; can_scrape: boolean;
-  legacy?: boolean;
+  legacy?: boolean; service_mismatch?: boolean; unowned?: boolean;
 };
 type JobList = { jobs: Job[] };
 type Notice = { text: string; failed?: boolean };
@@ -42,7 +42,9 @@ const scrapeLabel = (scrape: Scrape) => {
     case 'submitting': return '刮削待确认：重启或恢复时会先核对持久任务，不会静默漏刮或重复提交';
     case 'failed': return `刮削提交失败：${scrape.error || '未知错误'}`;
     case 'cancelled': return `未提交刮削：${scrape.error || '作业已取消'}`;
-    default: return '尚未刮削';
+    default:
+      if (scrape.manual_pending || scrape.error) return scrape.error || '尚未提交刮削：文件尚在写入稳定窗，请稍后重试';
+      return '尚未刮削';
   }
 };
 
@@ -124,6 +126,7 @@ function SettingsPanel({ settings, refresh, refreshAll }: {
     setNotice(undefined);
     try {
       await put<Settings>(settingsPath, {
+        enabled: form.get('enabled') === 'on',
         service_url: connected ? settings.service_url : serviceUrl.trim(),
         auto_scrape: form.get('auto_scrape') === 'on',
         preset_id: String(form.get('preset_id') || '').trim(),
@@ -193,7 +196,8 @@ function SettingsPanel({ settings, refresh, refreshAll }: {
       <Button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? '收起设置' : '展开设置'}</Button>
     </div>
     <p>JavSP 作为唯一入口提交磁链；光鸭负责云端离线与本地下载。连接凭据仅保存在 JavSP 服务端，不会回显到浏览器或写入日志。</p>
-    {connected && <p role="status">{pairStatusMessage(livePair, true)}{settings.client_id ? ` · 客户端 ${settings.client_id}` : ''}</p>}
+    {connected && <p role="status">{pairStatusMessage(livePair, true)}{settings.enabled ? '' : ' · 下载管理已停用'}{settings.client_id ? ` · 客户端 ${settings.client_id}` : ''}</p>}
+    {settings.ledger_error && <p role="alert" className="error-text">{settings.ledger_error}</p>}
     {pending && <p role="status">等待光鸭管理员确认… 剩余 {countdownLabel(remaining)}</p>}
     {pairError && <p role="alert">{pairStatusMessage(livePair, false)}</p>}
     {notice && <p role={notice.failed ? 'alert' : 'status'} className={notice.failed ? 'error-text' : undefined}>{notice.text}</p>}
@@ -227,6 +231,7 @@ function SettingsPanel({ settings, refresh, refreshAll }: {
           {!connected && linkedDir && <small>连接获批后生效，无需手工填写目录。</small>}
         </div>
 
+        <label className="checkbox"><input type="checkbox" name="enabled" defaultChecked={settings.enabled} /> 启用磁链下载管理（关闭后不再接受解析与提交）</label>
         <label className="checkbox"><input type="checkbox" name="auto_scrape" defaultChecked={settings.auto_scrape} /> 下载本地完成且校验通过后自动精确刮削</label>
 
         <details className="migration-stack">
@@ -258,15 +263,19 @@ function TriCheckbox({ checked, indeterminate, disabled, onChange, label }: {
     aria-label={label} onChange={event => onChange(event.target.checked)} />;
 }
 
-function JobsPanel({ canSubmit, refreshJobs }: { canSubmit: boolean; refreshJobs: () => Promise<unknown> }) {
+function JobsPanel({ entryState, refreshJobs }: { entryState: MagnetEntryState; refreshJobs: () => Promise<unknown> }) {
   const [magnet, setMagnet] = useState('');
   const [name, setName] = useState('');
+  const magnetRef = useRef(magnet);
+  magnetRef.current = magnet;
+  const resolveSeq = useRef(0);
   const [busy, setBusy] = useState(false);
   const [resolving, setResolving] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
   const [step, setStep] = useState<'input' | 'select'>('input');
   const [resolved, setResolved] = useState<ResolveResult | null>(null);
+  const [resolvedMagnet, setResolvedMagnet] = useState('');
   const [title, setTitle] = useState('');
   const [files, setFiles] = useState<ResolveFile[]>([]);
   const [selection, setSelection] = useState<boolean[]>([]);
@@ -290,8 +299,10 @@ function JobsPanel({ canSubmit, refreshJobs }: { canSubmit: boolean; refreshJobs
   }, [wrapVisible]);
 
   function resetToInput() {
+    resolveSeq.current += 1;
     setStep('input');
     setResolved(null);
+    setResolvedMagnet('');
     setTitle('');
     setFiles([]);
     setSelection([]);
@@ -301,24 +312,25 @@ function JobsPanel({ canSubmit, refreshJobs }: { canSubmit: boolean; refreshJobs
     setName('');
   }
 
-  function openSelection(result: ResolveResult) {
+  function openSelection(result: ResolveResult, sourceMagnet: string, sourceName: string) {
     const list = Array.isArray(result.files) ? result.files : [];
     setResolved(result);
+    setResolvedMagnet(sourceMagnet.trim());
     setFiles(list);
     // Never invent a default: the checked state mirrors the service's selected flags.
     setSelection(initialSelection(list));
-    setTitle(name.trim() || result.title || '');
+    setTitle(sourceName.trim() || result.title || '');
     setWrapFolder(false);
     setError('');
     setStep('select');
   }
 
-  async function directSubmit(prefix: string) {
+  async function directSubmit(prefix: string, sourceMagnet: string, sourceName: string) {
     setBusy(true);
     setError('');
     setFeedback('');
     try {
-      const result = await post<{ job: Job; deduplicated: boolean }>(jobsPath, buildDirectPayload(magnet, name));
+      const result = await post<{ job: Job; deduplicated: boolean }>(jobsPath, buildDirectPayload(sourceMagnet, sourceName));
       const id = result.job.id;
       resetToInput();
       await refreshJobs();
@@ -333,32 +345,44 @@ function JobsPanel({ canSubmit, refreshJobs }: { canSubmit: boolean; refreshJobs
   }
 
   async function resolveMagnet() {
-    const raw = magnet.trim();
+    const raw = magnetRef.current.trim();
+    const sourceName = name.trim();
     if (!raw) {
       setError('请输入磁力链接');
       return;
     }
+    const seq = ++resolveSeq.current;
     setResolving(true);
     setError('');
     setFeedback('');
     try {
       const result = await post<ResolveResult>('/api/download-manager/resolve', { magnet: raw });
+      if (seq !== resolveSeq.current) return;
+      if (!resolutionStillCurrent(raw, magnetRef.current)) {
+        setError('磁力链接已修改，请重新解析');
+        return;
+      }
       if (!result?.success) throw new Error(result?.error || '解析任务失败');
-      openSelection(result);
+      openSelection(result, raw, sourceName);
     } catch (resolveError) {
-      if (isResolveUnsupported(resolveError)) {
-        await directSubmit(RESOLVE_UNSUPPORTED_NOTICE);
+      if (seq !== resolveSeq.current) return;
+      if (isResolveUnsupported(resolveError) && resolutionStillCurrent(raw, magnetRef.current)) {
+        await directSubmit(RESOLVE_UNSUPPORTED_NOTICE, raw, sourceName);
         return;
       }
       setError(errorMessage(resolveError));
     } finally {
-      setResolving(false);
+      if (seq === resolveSeq.current) setResolving(false);
     }
   }
 
   async function submitSelection(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!resolved) return;
+    if (!resolutionStillCurrent(resolvedMagnet, magnetRef.current)) {
+      setError('磁力链接已修改，当前选择已失效，请返回重新解析');
+      return;
+    }
     if (!submitReady) {
       setError('请至少勾选 1 个要下载的文件');
       return;
@@ -371,7 +395,7 @@ function JobsPanel({ canSubmit, refreshJobs }: { canSubmit: boolean; refreshJobs
     setError('');
     setFeedback('');
     const payload = buildCreatePayload({
-      magnet,
+      magnet: resolvedMagnet,
       title: title.trim() || resolved.title || '',
       files,
       selection,
@@ -391,8 +415,10 @@ function JobsPanel({ canSubmit, refreshJobs }: { canSubmit: boolean; refreshJobs
   }
 
   function backToInput() {
+    resolveSeq.current += 1;
     setStep('input');
     setResolved(null);
+    setResolvedMagnet('');
     setTitle('');
     setFiles([]);
     setSelection([]);
@@ -406,12 +432,23 @@ function JobsPanel({ canSubmit, refreshJobs }: { canSubmit: boolean; refreshJobs
 
   return <section className="panel">
     <h2>粘贴磁链提交</h2>
-    {canSubmit
+    {entryState === 'ready'
       ? step === 'input'
         ? <form className="migration-stack" onSubmit={event => { event.preventDefault(); void resolveMagnet(); }}>
-          <label>磁力链接<textarea name="magnet" rows={3} required value={magnet} onChange={event => setMagnet(event.target.value)}
+          <label>磁力链接<textarea name="magnet" rows={3} required value={magnet}
+            disabled={resolving}
+            onChange={event => {
+              const next = event.target.value;
+              setMagnet(next);
+              if (resolving) {
+                resolveSeq.current += 1;
+                setResolving(false);
+              }
+            }}
             placeholder="magnet:?xt=urn:btih:..." /></label>
-          <label>显示名称（可选）<input name="name" maxLength={200} value={name} onChange={event => setName(event.target.value)} /></label>
+          <label>显示名称（可选）<input name="name" maxLength={200} value={name} disabled={resolving}
+            onChange={event => setName(event.target.value)} /></label>
+          {resolving && <p role="status">正在解析并锁定输入，修改链接会废弃本次解析。</p>}
           <div className="actions">
             <Button type="submit" className="primary" disabled={busy || resolving || !magnet.trim()}>
               {resolving ? '⏳ 正在解析资源信息，请稍候…' : '下一步：解析任务'}
@@ -490,7 +527,11 @@ function JobsPanel({ canSubmit, refreshJobs }: { canSubmit: boolean; refreshJobs
             : <p role="alert" className="error-text">{wrapCheck.error}</p>)}
           {error && <p role="alert" className="error-text">{error}</p>}
         </form>
-      : <State title="请先连接光鸭" detail="管理员在上方完成光鸭连接授权后即可提交磁链。" />}
+      : <State
+        title={entryState === 'disabled' ? '下载管理已关闭' : '请先连接光鸭'}
+        detail={entryState === 'disabled'
+          ? '光鸭已连接但下载管理处于停用状态；请在“光鸭联动设置”中启用磁链下载管理并保存。'
+          : '管理员在上方完成光鸭连接授权后即可提交磁链。'} />}
   </section>;
 }
 
@@ -507,6 +548,7 @@ function JobCard({ job, busy, act, clear }: {
         <span>{job.stage}</span> · {job.progress.percent}% · 更新于 {dateTime(job.updated_at * 1000)}
         {job.attempts > 0 && ` · 重试 ${job.attempts} 次`}
         {job.legacy && ' · 历史记录'}
+        {(job.service_mismatch || job.unowned) && ' · 归属未确认/其他光鸭服务，可清除归档'}
       </p>
       {job.error && <p role="alert">光鸭：{job.error}</p>}
       {job.poll_error && <p role="alert">轮询失败：{job.poll_error}</p>}
@@ -524,14 +566,15 @@ function JobCard({ job, busy, act, clear }: {
       {job.can_scrape && <Button className="primary" disabled={busy} onClick={() => void act(job.id, 'scrape')}>
         {scrapeActionLabel(job.scrape.status)}
       </Button>}
-      {job.status !== 'local_done' && job.status !== 'cancelled' && <Button disabled={busy} onClick={() => void act(job.id, 'cancel')}>取消</Button>}
+      {job.status !== 'local_done' && job.status !== 'cancelled' && job.status !== 'creating' && <Button disabled={busy} onClick={() => void act(job.id, 'cancel')}>取消</Button>}
       {clear && <Button disabled={busy} onClick={clear}>清除记录</Button>}
     </div>
   </article>;
 }
 
 function JobList({ jobs, refreshJobs }: { jobs: Job[]; refreshJobs: () => Promise<unknown> }) {
-  const [busyId, setBusyId] = useState('');
+  const busyRef = useRef<Set<string>>(new Set());
+  const [busyIds, setBusyIds] = useState<string[]>([]);
   const [clearing, setClearing] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [confirmClear, setConfirmClear] = useState<ClearTarget | null>(null);
@@ -540,33 +583,73 @@ function JobList({ jobs, refreshJobs }: { jobs: Job[]; refreshJobs: () => Promis
   const protectedCount = jobs.filter(job => isTerminalStatus(job.status) && isRecoveryProtected(job)).length;
 
   async function act(id: string, action: string) {
-    setBusyId(id);
+    if (busyRef.current.has(id)) return;
+    busyRef.current.add(id);
+    setBusyIds([...busyRef.current]);
     setFeedback('');
     try {
-      await post<{ job: Job }>(`${jobsPath}/${segment(id)}/${action}`);
+      const result = await post<{ job?: Job }>(`${jobsPath}/${segment(id)}/${action}`);
       await refreshJobs();
-      setFeedback(action === 'scrape' ? '已核对持久任务并更新刮削状态（不会盲目重复提交）' : '已更新作业状态');
+      if (action === 'scrape') {
+        const scrape = result?.job?.scrape;
+        if (scrape?.manual_pending || (scrape && scrape.status === 'none' && scrape.error)) {
+          setFeedback(scrape.error || '尚未提交刮削：文件尚在写入稳定窗，请稍后重试');
+        } else if (scrape && scrape.status !== 'submitted' && scrape.error) {
+          setFeedback(scrape.error);
+        } else {
+          setFeedback('已核对持久任务并更新刮削状态（不会盲目重复提交）');
+        }
+      } else {
+        setFeedback('已更新作业状态');
+      }
     } catch (error) {
       setFeedback(errorMessage(error));
       await refreshJobs();
     } finally {
-      setBusyId('');
+      busyRef.current.delete(id);
+      setBusyIds([...busyRef.current]);
     }
   }
 
   async function clearRecords(target: ClearTarget) {
     setClearing(true);
     setFeedback('');
+    let cleared = 0;
+    let skipped = 0;
+    let failed = 0;
+    const reasons: string[] = [];
     try {
-      const result = target.mode === 'one'
-        ? await request<ClearResponse>(`${jobsPath}/${segment(target.job.id)}`, { method: 'DELETE' })
-        : await post<ClearResponse>(`${jobsPath}/clear`, { ids: target.ids });
+      if (target.mode === 'one') {
+        try {
+          const result = await request<ClearResponse>(`${jobsPath}/${segment(target.job.id)}`, { method: 'DELETE' });
+          cleared += result.cleared.length;
+          skipped += result.skipped.length;
+          reasons.push(...result.skipped.map(item => item.reason).filter(Boolean));
+        } catch (error) {
+          failed += 1;
+          reasons.push(errorMessage(error));
+        }
+      } else {
+        // Use the exact id snapshot captured at confirmation time and split it
+        // into backend-safe batches of at most 1000 ids.
+        for (const batch of chunkIds([...target.ids])) {
+          try {
+            const result = await post<ClearResponse>(`${jobsPath}/clear`, { ids: batch });
+            cleared += result.cleared.length;
+            skipped += result.skipped.length;
+            reasons.push(...result.skipped.map(item => item.reason).filter(Boolean));
+          } catch (error) {
+            failed += batch.length;
+            reasons.push(errorMessage(error));
+          }
+        }
+      }
       await refreshJobs();
-      const skipped = result.skipped.length;
-      const cleared = result.cleared.length;
-      if (skipped) {
-        const reasons = result.skipped.map(item => item.reason).filter(Boolean).slice(0, 2).join('；');
-        setFeedback(`已清除 ${cleared} 条本地记录，跳过 ${skipped} 条${reasons ? `（${reasons}）` : ''}`);
+      const detail = reasons.filter(Boolean).slice(0, 2).join('；');
+      if (failed > 0) {
+        setFeedback(`已清除 ${cleared} 条本地记录，跳过 ${skipped} 条，失败 ${failed} 条${detail ? `（${detail}）` : ''}`);
+      } else if (skipped > 0) {
+        setFeedback(`已清除 ${cleared} 条本地记录，跳过 ${skipped} 条${detail ? `（${detail}）` : ''}`);
       } else {
         setFeedback(`已清除 ${cleared} 条本地任务记录（只清本地记录，不删文件、不取消光鸭作业、不影响刮削任务）`);
       }
@@ -584,15 +667,15 @@ function JobList({ jobs, refreshJobs }: { jobs: Job[]; refreshJobs: () => Promis
   return <section className="panel">
     <div className="section-heading">
       <h2>本应用提交的下载作业</h2>
-      {clearableIds.length > 0 && <Button disabled={clearing || busyId !== ''}
-        onClick={() => setConfirmClear({ mode: 'bulk', ids: clearableIds })}>清除已结束记录（{clearableIds.length}）</Button>}
+      {clearableIds.length > 0 && <Button disabled={clearing || busyIds.length > 0}
+        onClick={() => setConfirmClear({ mode: 'bulk', ids: [...clearableIds] })}>清除已结束记录（{clearableIds.length}）</Button>}
     </div>
     <p>只跟踪由 JavSP 提交的作业；云完成不等于落盘，必须本地校验通过后才可能触发精确文件刮削。</p>
     {feedback && <p role="status">{feedback}</p>}
     {protectedCount > 0 && <p><small>有 {protectedCount} 条已结束任务处于刮削待核对/待确认状态，受保护不可清除；请先完成刮削核对。</small></p>}
     {jobs.length === 0
       ? <State title="暂无下载作业" detail="在上方粘贴磁力链接提交，或检查光鸭连接是否已建立。" />
-      : jobs.map(job => <JobCard key={job.id} job={job} busy={busyId === job.id || clearing} act={act}
+      : jobs.map(job => <JobCard key={job.id} job={job} busy={busyIds.includes(job.id) || clearing} act={act}
         clear={isJobClearable(job) ? () => setConfirmClear({ mode: 'one', job }) : undefined} />)}
     {confirmClear && <Confirm
       title={confirmClear.mode === 'one' ? '清除任务记录' : '清除已结束记录'}
@@ -638,7 +721,7 @@ export function MagnetManager({ canManage }: { canManage: boolean }) {
       <SettingsPanel settings={data} refresh={refresh} refreshAll={refreshAll} />}
     </QueryContent>
     <QueryContent query={jobs} title="下载作业">{data =>
-      <><JobsPanel canSubmit={canSubmitMagnet(settings.data)} refreshJobs={refreshJobs} />
+      <><JobsPanel entryState={magnetEntryState(settings.data)} refreshJobs={refreshJobs} />
         <JobList jobs={data.jobs} refreshJobs={refreshJobs} /></>}
     </QueryContent>
   </>;

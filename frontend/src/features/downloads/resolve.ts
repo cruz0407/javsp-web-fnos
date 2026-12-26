@@ -180,6 +180,12 @@ export function selectedCountLabel(count: number): string {
   return `已选${count}项`;
 }
 
+/** True only when a resolution result still belongs to the current input magnet. */
+export function resolutionStillCurrent(snapshotMagnet: string, currentMagnet: string): boolean {
+  const snapshot = String(snapshotMagnet ?? '').trim();
+  return snapshot !== '' && snapshot === String(currentMagnet ?? '').trim();
+}
+
 /** Legacy direct-submit payload used when Guangyapan lacks /api/integration/resolve. */
 export function buildDirectPayload(magnet: string, name: string): { magnet: string; name: string } {
   return { magnet: magnet.trim(), name: name.trim() };

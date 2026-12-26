@@ -261,6 +261,9 @@ func (c *serviceClient) startPair(ctx context.Context, clientName, clientVersion
 
 type pairPollResult struct {
 	Status      string           `json:"status"`
+	ServiceID   string           `json:"service_id"`
+	InstanceID  string           `json:"instance_id"`
+	ServerID    string           `json:"server_id"`
 	ClientID    string           `json:"client_id"`
 	ClientName  string           `json:"client_name"`
 	Credential  string           `json:"credential"`

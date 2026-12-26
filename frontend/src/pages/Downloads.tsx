@@ -92,7 +92,7 @@ export default function Downloads({ canManage }: { canManage: boolean }) {
   }, [settings, section]);
   return <div className="migration-page">
     <Header title="下载管理" description={forbidden ? '下载联动设置仅管理员可用。' : settings ? '管理下载器连接、路径映射与接管策略。' : magnetTab ? '粘贴磁链由 JavSP 提交光鸭下载，本地校验通过后精确刮削。' : '查看接管范围内的下载任务与做种进度。'}><div className="actions">
-      {settings || magnetTab ? <Link className="button" to="/downloads">返回下载任务</Link>
+      {settings || magnetTab || forbidden ? <Link className="button" to="/downloads">返回下载任务</Link>
         : <Button disabled={downloads.isFetching} onClick={() => void downloads.refetch()}>刷新下载</Button>}
     </div></Header>
     {canManage && <nav className="migration-tabs" aria-label="下载管理分类">

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import {
   allState, buildCreatePayload, buildDirectPayload, canSubmitSelection, canWrapFolder, categoryState,
   countSelected, extensionOf, initialSelection, isResolveUnsupported, isVideoFile,
-  RESOLVE_UNSUPPORTED_NOTICE, selectedCountLabel, stripLastExtension, toggleAll, toggleCategory,
+  resolutionStillCurrent, RESOLVE_UNSUPPORTED_NOTICE, selectedCountLabel, stripLastExtension, toggleAll, toggleCategory,
   validateWrapFolderName, VIDEO_EXTENSIONS, wrapFolderCandidate, WRAP_FOLDER_HINT,
 } from '../src/features/downloads/resolve.ts';
 import type { ResolveFile } from '../src/features/downloads/resolve.ts';
@@ -103,6 +103,12 @@ void test('submit payload sends selection and only allows wrap when visible', ()
   });
   assert.equal(plain.wrap_folder, false);
   assert.equal(plain.wrap_folder_name, undefined);
+});
+
+void test('a resolution result is bound to the magnet it was resolved from', () => {
+  assert.equal(resolutionStillCurrent('magnet:?xt=urn:btih:AAA', ' magnet:?xt=urn:btih:AAA '), true);
+  assert.equal(resolutionStillCurrent('magnet:?xt=urn:btih:AAA', 'magnet:?xt=urn:btih:BBB'), false);
+  assert.equal(resolutionStillCurrent('', ''), false);
 });
 
 void test('same-name folder uses the single selected file name without its last extension', () => {

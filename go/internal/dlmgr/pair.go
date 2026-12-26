@@ -308,6 +308,7 @@ func (s *Service) PollPair(ctx context.Context) (PairSnapshot, *httpsrv.HTTPErro
 			return *snap, nil
 		}
 		clientName := firstNonEmpty(result.ClientName, "JavSP")
+		serviceIdentity := normalizeServiceIdentity(firstNonEmpty(result.ServiceID, result.InstanceID, result.ServerID, pending.serviceURL))
 
 		s.mu.Lock()
 		previous := s.cfg
@@ -315,6 +316,7 @@ func (s *Service) PollPair(ctx context.Context) (PairSnapshot, *httpsrv.HTTPErro
 		s.cfg.ClientName = clientName
 		s.cfg.Credential = credential
 		s.cfg.ServiceURL = pending.serviceURL
+		s.cfg.ServiceIdentity = serviceIdentity
 		s.cfg.LinkedLocalDir = localDir
 		s.cfg.LinkedServiceDir = approvedService
 		s.cfg.Enabled = true

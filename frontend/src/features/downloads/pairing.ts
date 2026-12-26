@@ -14,6 +14,7 @@ export type PairSnapshot = {
 
 export type DownloadManagerSettings = {
   enabled: boolean;
+  ledger_error?: string;
   service_url: string;
   connected: boolean;
   client_id?: string;
@@ -37,9 +38,18 @@ export function countdownLabel(seconds: number): string {
   return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`;
 }
 
-/** Magnet submission stays disabled until Guangyapan pairing is connected. */
+export type MagnetEntryState = 'ready' | 'disabled' | 'disconnected';
+
+/** Distinguishes a disconnected service from a connected but disabled manager. */
+export function magnetEntryState(settings: DownloadManagerSettings | undefined): MagnetEntryState {
+  if (!settings?.connected) return 'disconnected';
+  if (!settings.enabled) return 'disabled';
+  return 'ready';
+}
+
+/** Magnet submission needs both a connected Guangyapan and enabled manager. */
 export function canSubmitMagnet(settings: DownloadManagerSettings | undefined): boolean {
-  return Boolean(settings?.connected);
+  return magnetEntryState(settings) === 'ready';
 }
 
 export function pairStatusMessage(pair: PairSnapshot | undefined, connected: boolean): string {
