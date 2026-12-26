@@ -258,7 +258,7 @@ func (s *Service) failGapPlan(ctx context.Context, task tasks.Task, plan map[str
 	plan["message"] = message
 	logs := append(tasks.ToStrings(task["log_tail"]), message)
 	task["log_tail"] = tasks.TailLogs(tasks.CleanLogLines(logs), maxLogLines)
-	if err := s.persistTask(ctx, task); err != nil {
+	if _, err := s.persistActiveTask(ctx, task); err != nil {
 		return err
 	}
 	return nil
@@ -587,7 +587,14 @@ func (s *Service) runGapPlan(ctx context.Context, m *tasks.Manager, task tasks.T
 		for k, v := range values {
 			plan[k] = v
 		}
-		return s.persistTask(ctx, task)
+		applied, err := s.persistActiveTask(ctx, task)
+		if err != nil {
+			return err
+		}
+		if !applied {
+			return errScanCancelled
+		}
+		return nil
 	}
 	onDecision := func(decision tasks.Decision) {
 		decisions = append(decisions, decision)
@@ -617,8 +624,10 @@ func (s *Service) runGapPlan(ctx context.Context, m *tasks.Manager, task tasks.T
 	plan["phase"] = "scanning"
 	plan["message"] = "正在只读检查本地资料，不会联网"
 	appendLog("开始只读检查本地 NFO、标题/简介、海报、横图、剧照与预览")
-	if err := s.persistTask(ctx, task); err != nil {
+	if applied, err := s.persistActiveTask(ctx, task); err != nil {
 		return err
+	} else if !applied {
+		return nil
 	}
 
 	presetID := task.String("preset_id")
@@ -654,8 +663,10 @@ func (s *Service) runGapPlan(ctx context.Context, m *tasks.Manager, task tasks.T
 	for k, v := range planSummaryMap(decisions) {
 		plan[k] = v
 	}
-	if err := s.persistTask(ctx, task); err != nil {
+	if applied, err := s.persistActiveTask(ctx, task); err != nil {
 		return err
+	} else if !applied {
+		return nil
 	}
 
 	snapshot, snapshotErr := tasks.LoadPresetConfigData(s.deps.DataDir, s.deps.VendorDir, presetID)
@@ -731,9 +742,19 @@ func (s *Service) runGapPlan(ctx context.Context, m *tasks.Manager, task tasks.T
 		logs = append(logs, fmt.Sprintf("%s：%s", plainValue(item["name"]), plainValue(item["reason"])))
 	}
 	task["log_tail"] = tasks.TailLogs(tasks.CleanLogLines(logs), maxLogLines)
-	batch := append(append([]tasks.Task{}, kept...), task)
-	if err := s.store.UpsertMany(ctx, batch); err != nil {
+	task["updated_at"] = tasks.NowISO()
+	for _, child := range kept {
+		child["updated_at"] = tasks.NowISO()
+	}
+	// 271 01/02: commit the succeeded parent and every child atomically only
+	// while the parent is still queued/running; a cancel or write failure rolls
+	// the whole batch back and the deferred cleanup discards prepared configs.
+	ok, err := s.store.CommitBatch(ctx, task, kept, tasks.TaskQueued, tasks.TaskRunning)
+	if err != nil {
 		return err
+	}
+	if !ok {
+		return nil
 	}
 	committed = true
 	if m != nil {
