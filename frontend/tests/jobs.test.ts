@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  activeJobCount, clearableJobs, IDLE_POLL_MS, ACTIVE_POLL_MS, isJobClearable, isRecoveryProtected,
+  activeJobCount, chunkIds, clearableJobs, IDLE_POLL_MS, ACTIVE_POLL_MS, isJobClearable, isRecoveryProtected,
   isTerminalStatus, JOB_LIST_REFRESH_QUERY, jobListPath, jobsPollDelay, JOBS_PATH,
 } from '../src/features/downloads/jobs.ts';
 
@@ -31,6 +31,23 @@ void test('terminal and recovery-protected job classification', () => {
   ];
   assert.equal(activeJobCount(jobs), 1);
   assert.deepEqual(clearableJobs(jobs).map(job => job.id), ['b', 'd']);
+});
+
+void test('records from another or an unowned service are archivable unless scrape-protected', () => {
+  assert.equal(isJobClearable({ status: 'downloading', scrape: { status: 'none' }, service_mismatch: true }), true);
+  assert.equal(isJobClearable({ status: 'downloading', scrape: { status: 'none' }, unowned: true }), true);
+  assert.equal(isJobClearable({ status: 'downloading', scrape: { status: 'needs_review' }, service_mismatch: true }), false);
+  assert.equal(isJobClearable({ status: 'downloading', scrape: { status: 'none' } }), false);
+});
+
+void test('bulk clear id snapshots are split into batches of at most 1000', () => {
+  const ids = Array.from({ length: 2001 }, (_, index) => `job-${index}`);
+  const batches = chunkIds(ids);
+  assert.equal(batches.length, 3);
+  assert.deepEqual(batches.map(batch => batch.length), [1000, 1000, 1]);
+  assert.equal(new Set(batches.flat()).size, 2001);
+  assert.deepEqual(chunkIds([], 1000), []);
+  assert.deepEqual(chunkIds(['a', 'b', 'c'], 2), [['a', 'b'], ['c']]);
 });
 
 void test('polling only requests active refresh when an active job exists', () => {

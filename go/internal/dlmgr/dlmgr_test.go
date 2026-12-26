@@ -58,6 +58,8 @@ type fakeService struct {
 	createCalls        int
 	getCalls           []string
 	retryCalls         []string
+	retryEntered       chan struct{}
+	retryRelease       chan struct{}
 	cancelCalls        []string
 	revokeCalls        []string
 	revokeFail         bool
@@ -370,6 +372,18 @@ func (f *fakeService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost && strings.HasSuffix(path, "/retry") && strings.HasPrefix(path, "/api/integration/jobs/") {
 		id := strings.TrimSuffix(strings.TrimPrefix(path, "/api/integration/jobs/"), "/retry")
 		f.mu.Lock()
+		entered, release := f.retryEntered, f.retryRelease
+		f.mu.Unlock()
+		if entered != nil {
+			select {
+			case entered <- struct{}{}:
+			default:
+			}
+			if release != nil {
+				<-release
+			}
+		}
+		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.retryCalls = append(f.retryCalls, id)
 		job := f.jobs[id]
@@ -531,6 +545,12 @@ func (f *fakeService) revokeCallList() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string{}, f.revokeCalls...)
+}
+
+func (f *fakeService) setRetryGate(entered, release chan struct{}) {
+	f.mu.Lock()
+	f.retryEntered, f.retryRelease = entered, release
+	f.mu.Unlock()
 }
 
 func (f *fakeService) setJob(t *testing.T, id string, mutate func(*ServiceJob)) {

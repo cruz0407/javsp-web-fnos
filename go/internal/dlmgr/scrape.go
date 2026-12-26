@@ -14,6 +14,8 @@ import (
 	"javsp-go/internal/taskscan"
 )
 
+const pendingScrapeMessage = "尚未提交刮削：文件仍在写入稳定窗或存在 .aria2 残留，条件满足后会自动提交，也可稍后重试"
+
 // validateScrapeFiles enforces the local safety gate before a single precise
 // scan is created. pending=true means the file is still inside the write
 // stability window and the caller should retry on a later poll.
@@ -150,17 +152,22 @@ func (s *Service) maybeAutoScrape(ctx context.Context, id string) {
 		s.mu.Unlock()
 		return
 	}
+	if !s.jobOwnedLocked(job) {
+		s.mu.Unlock()
+		return
+	}
 	status := job.Scrape.Status
 	connected := s.cfg.connected()
-	auto := s.cfg.Enabled && connected && s.cfg.AutoScrape && s.deps.SubmitScan != nil
+	enabled := s.cfg.Enabled && connected
+	auto := enabled && s.cfg.AutoScrape && s.deps.SubmitScan != nil
 	due := false
 	if status == scrapeSubmitting {
 		due = connected
 	}
-	if job.Status == statusLocalDone && auto && !job.Legacy && (status == scrapeNone || status == scrapeNeedsReview) {
+	if job.Status == statusLocalDone && !job.Legacy && (status == scrapeNone || status == scrapeNeedsReview) && (auto || (enabled && job.Scrape.ManualPending)) {
 		due = true
 	}
-	if connected && (job.Status == statusCancelled || job.Status == statusFailed) && status == scrapeNeedsReview {
+	if enabled && (job.Status == statusCancelled || job.Status == statusFailed) && status == scrapeNeedsReview {
 		due = true
 	}
 	s.mu.Unlock()
@@ -211,6 +218,7 @@ func (s *Service) applyScrapeResult(id, externalRef string, requested []string, 
 		return PublicJob{}, httpsrv.ErrHTTP(http.StatusNotFound, "下载作业不存在")
 	}
 	job.Scrape.ExternalRef = externalRef
+	job.Scrape.ManualPending = false
 	if job.Scrape.Files == nil || len(job.Scrape.Files) == 0 {
 		job.Scrape.Files = append([]string{}, requested...)
 	}
@@ -241,7 +249,10 @@ func (s *Service) applyScrapeResult(id, externalRef string, requested []string, 
 		job.Scrape.Status = scrapeNeedsReview
 		job.Scrape.Error = "未能确认持久任务状态，需核对后恢复"
 	}
-	s.saveJobsLocked()
+	if err := s.saveJobsErrLocked(); err != nil {
+		public := s.publicLocked(job)
+		return public, httpsrv.ErrHTTP(http.StatusServiceUnavailable, "刮削状态保存失败，已保留本地提交标记，稍后会自动核对恢复")
+	}
 	return s.publicLocked(job), nil
 }
 
@@ -253,6 +264,10 @@ func (s *Service) reconcileScrape(ctx context.Context, id string, manual bool) (
 	defer s.scrapeMu.Unlock()
 
 	s.mu.Lock()
+	if err := s.ensureJobsReadableLocked(); err != nil {
+		s.mu.Unlock()
+		return PublicJob{}, httpsrv.ErrHTTP(http.StatusServiceUnavailable, s.jobsLedgerErrorMessageLocked())
+	}
 	job := s.jobs[id]
 	if job == nil {
 		s.mu.Unlock()
@@ -269,7 +284,13 @@ func (s *Service) reconcileScrape(ctx context.Context, id string, manual bool) (
 		s.mu.Unlock()
 		return public, httpsrv.ErrHTTP(http.StatusForbidden, "下载管理已关闭")
 	}
+	if !s.jobOwnedLocked(job) {
+		public := s.publicLocked(job)
+		s.mu.Unlock()
+		return public, httpsrv.ErrHTTP(http.StatusConflict, "该作业不属于当前连接的光鸭服务，无法刮削；可清除归档后重新提交")
+	}
 	status := job.Scrape.Status
+	manualPending := job.Scrape.ManualPending
 	if status == scrapeSubmitted {
 		public := s.publicLocked(job)
 		s.mu.Unlock()
@@ -336,11 +357,16 @@ func (s *Service) reconcileScrape(ctx context.Context, id string, manual bool) (
 			cur.Scrape.TaskID = result.TaskID
 			cur.Scrape.Error = result.Reason
 		default: // missing
+			cur.Scrape.ManualPending = false
 			if jobStatus == statusCancelled {
 				cur.Scrape.Status = scrapeCancelled
 				cur.Scrape.TaskID = ""
 				cur.Scrape.Error = "作业已取消，未提交扫描"
-			} else if cur.Scrape.Status == scrapeSubmitting {
+			} else {
+				// A failed download never submits a scan. Once tasks.db confirms
+				// nothing was persisted (including after an earlier transient
+				// lookup error), end the reconciliation instead of leaving an
+				// unclearable needs_review record forever.
 				cur.Scrape.Status = scrapeFailed
 				cur.Scrape.TaskID = ""
 				cur.Scrape.Error = "作业失败且未发现已提交的扫描任务"
@@ -392,7 +418,7 @@ func (s *Service) reconcileScrape(ctx context.Context, id string, manual bool) (
 			// Confirmed absent in tasks.db. For auto recovery of needs_review,
 			// respect the auto_scrape switch; a submitting marker is always
 			// recovered because it continues an already-started submission.
-			if status == scrapeNeedsReview && !manual && !cfg.AutoScrape {
+			if status == scrapeNeedsReview && !manual && !cfg.AutoScrape && !manualPending {
 				return s.snapshotJobWithError(id, nil)
 			}
 			// Confirmed absent: re-run the safety gate before creating. A file
@@ -407,6 +433,7 @@ func (s *Service) reconcileScrape(ctx context.Context, id string, manual bool) (
 			files, pending, verr := validateScrapeFiles(cur, cfg, s.deps.Now())
 			if verr != nil {
 				cur.Scrape.Status = scrapeFailed
+				cur.Scrape.ManualPending = false
 				cur.Scrape.Error = verr.Error()
 				cur.Scrape.ExternalRef = externalRef
 				cur.UpdatedAt = nowUnix(s.deps.Now)
@@ -417,13 +444,21 @@ func (s *Service) reconcileScrape(ctx context.Context, id string, manual bool) (
 			}
 			if pending {
 				cur.Scrape.ExternalRef = externalRef
-				cur.Scrape.Error = ""
+				if manual {
+					cur.Scrape.ManualPending = true
+				}
+				if cur.Scrape.ManualPending {
+					cur.Scrape.Error = pendingScrapeMessage
+				} else {
+					cur.Scrape.Error = ""
+				}
 				cur.UpdatedAt = nowUnix(s.deps.Now)
 				s.saveJobsLocked()
 				public := s.publicLocked(cur)
 				s.mu.Unlock()
 				return public, nil
 			}
+			previousScrape := cur.Scrape
 			cur.Scrape = ScrapeState{
 				Status:      scrapeSubmitting,
 				ExternalRef: externalRef,
@@ -431,7 +466,13 @@ func (s *Service) reconcileScrape(ctx context.Context, id string, manual bool) (
 				SubmittedAt: nowUnix(s.deps.Now),
 			}
 			cur.UpdatedAt = nowUnix(s.deps.Now)
-			s.saveJobsLocked()
+			if err := s.saveJobsErrLocked(); err != nil {
+				cur.Scrape = previousScrape
+				cur.UpdatedAt = nowUnix(s.deps.Now)
+				public := s.publicLocked(cur)
+				s.mu.Unlock()
+				return public, httpsrv.ErrHTTP(http.StatusServiceUnavailable, "保存刮削提交标记失败，未提交扫描任务，请稍后重试")
+			}
 			toSubmitFiles = files
 			s.mu.Unlock()
 		}
@@ -440,7 +481,7 @@ func (s *Service) reconcileScrape(ctx context.Context, id string, manual bool) (
 		if status == scrapeFailed && !manual {
 			return s.snapshotJobWithError(id, nil)
 		}
-		if status == scrapeNone && !manual && !cfg.AutoScrape {
+		if status == scrapeNone && !manual && !cfg.AutoScrape && !manualPending {
 			return s.snapshotJobWithError(id, nil)
 		}
 		if status == scrapeCancelled {
@@ -455,6 +496,7 @@ func (s *Service) reconcileScrape(ctx context.Context, id string, manual bool) (
 		files, pending, verr := validateScrapeFiles(cur, cfg, s.deps.Now())
 		if verr != nil {
 			cur.Scrape.Status = scrapeFailed
+			cur.Scrape.ManualPending = false
 			cur.Scrape.Error = verr.Error()
 			cur.Scrape.ExternalRef = externalRef
 			cur.UpdatedAt = nowUnix(s.deps.Now)
@@ -464,10 +506,22 @@ func (s *Service) reconcileScrape(ctx context.Context, id string, manual bool) (
 			return public, httpsrv.ErrHTTP(http.StatusBadRequest, verr.Error())
 		}
 		if pending {
+			if manual {
+				cur.Scrape.ManualPending = true
+			}
+			if cur.Scrape.ManualPending {
+				cur.Scrape.Error = pendingScrapeMessage
+			} else {
+				cur.Scrape.Error = ""
+			}
+			cur.Scrape.ExternalRef = externalRef
+			cur.UpdatedAt = nowUnix(s.deps.Now)
+			s.saveJobsLocked()
 			public := s.publicLocked(cur)
 			s.mu.Unlock()
 			return public, nil
 		}
+		previousScrape := cur.Scrape
 		cur.Scrape = ScrapeState{
 			Status:      scrapeSubmitting,
 			ExternalRef: externalRef,
@@ -475,7 +529,13 @@ func (s *Service) reconcileScrape(ctx context.Context, id string, manual bool) (
 			SubmittedAt: nowUnix(s.deps.Now),
 		}
 		cur.UpdatedAt = nowUnix(s.deps.Now)
-		s.saveJobsLocked()
+		if err := s.saveJobsErrLocked(); err != nil {
+			cur.Scrape = previousScrape
+			cur.UpdatedAt = nowUnix(s.deps.Now)
+			public := s.publicLocked(cur)
+			s.mu.Unlock()
+			return public, httpsrv.ErrHTTP(http.StatusServiceUnavailable, "保存刮削提交标记失败，未提交扫描任务，请稍后重试")
+		}
 		toSubmitFiles = files
 		s.mu.Unlock()
 	}

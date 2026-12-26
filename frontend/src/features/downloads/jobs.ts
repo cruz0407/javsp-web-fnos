@@ -7,8 +7,14 @@ export const RECOVERY_SCRAPE_STATUSES = ['submitting', 'needs_review'];
 export const JOB_LIST_REFRESH_QUERY = 'refresh=active';
 export const ACTIVE_POLL_MS = 2000;
 export const IDLE_POLL_MS = 8000;
+export const MAX_CLEAR_BATCH = 1000;
 
-export type JobLike = { status: string; scrape?: { status?: string } };
+export type JobLike = {
+  status: string;
+  scrape?: { status?: string };
+  service_mismatch?: boolean;
+  unowned?: boolean;
+};
 
 export function isTerminalStatus(status: string): boolean {
   return TERMINAL_STATUSES.includes(status);
@@ -19,9 +25,14 @@ export function isRecoveryProtected(job: JobLike): boolean {
   return RECOVERY_SCRAPE_STATUSES.includes(job.scrape?.status || '');
 }
 
-/** Only terminal local records without a pending scrape reconciliation. */
+/**
+ * Terminal local records without a pending scrape reconciliation are clearable;
+ * records from another or an unowned service may be explicitly archived even
+ * while their last known status was active.
+ */
 export function isJobClearable(job: JobLike): boolean {
-  return isTerminalStatus(job.status) && !isRecoveryProtected(job);
+  if (isRecoveryProtected(job)) return false;
+  return isTerminalStatus(job.status) || Boolean(job.service_mismatch || job.unowned);
 }
 
 export function activeJobCount(jobs: JobLike[]): number {
@@ -42,4 +53,14 @@ export function jobsPollDelay(active: number, failureCount: number): number {
 
 export function clearableJobs<T extends JobLike>(jobs: T[]): T[] {
   return jobs.filter(isJobClearable);
+}
+
+/** Splits an explicit id snapshot into backend-safe batches (at most 1000). */
+export function chunkIds(ids: string[], size = MAX_CLEAR_BATCH): string[][] {
+  const limit = Math.max(1, Math.floor(size || MAX_CLEAR_BATCH));
+  const batches: string[][] = [];
+  for (let offset = 0; offset < ids.length; offset += limit) {
+    batches.push(ids.slice(offset, offset + limit));
+  }
+  return batches;
 }

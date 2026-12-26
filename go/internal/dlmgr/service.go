@@ -43,6 +43,11 @@ type Deps struct {
 	// LinkedDirResolver derives the single read-only linkage directory from
 	// the existing fnOS scrape root + path map. Nil uses the env defaults.
 	LinkedDirResolver func() (LinkedDir, error)
+
+	// ReadJobsFile/WriteJobsFile are test seams for the local job ledger. Nil
+	// uses os.ReadFile/atomicWriteJSON.
+	ReadJobsFile  func(path string) ([]byte, error)
+	WriteJobsFile func(path string, data []byte, perm os.FileMode) error
 }
 
 // Service owns the download manager configuration, jobs, poller and routes.
@@ -57,12 +62,15 @@ type Service struct {
 	pollMu   sync.Mutex
 	pairMu   sync.Mutex
 
-	cfg      Config
-	jobs     map[string]*Job
-	client   *serviceClient
-	started  bool
-	pending  *pendingPair
-	lastPair *PairSnapshot
+	cfg       Config
+	jobs      map[string]*Job
+	jobsFault error
+	client    *serviceClient
+	started   bool
+	pending   *pendingPair
+	lastPair  *PairSnapshot
+	jobGen    map[string]uint64
+	inflight  map[string]string
 }
 
 // pendingPair is the server-side temporary state of an unapproved pairing
@@ -105,11 +113,13 @@ func New(deps Deps) *Service {
 		cfgPath:  filepath.Join(deps.DataDir, configFileName),
 		jobsPath: filepath.Join(deps.DataDir, jobsFileName),
 		jobs:     map[string]*Job{},
+		jobGen:   map[string]uint64{},
+		inflight: map[string]string{},
 	}
 	s.mu.Lock()
 	migrated := s.loadConfigLocked()
-	s.loadJobsLocked()
-	if migrated {
+	_ = s.loadJobsLocked()
+	if migrated && s.jobsFault == nil {
 		s.markLegacyJobsLocked()
 	}
 	s.client = newServiceClient(s.cfg, deps.HTTPClient)
@@ -179,6 +189,10 @@ func (s *Service) markLegacyJobsLocked() {
 
 func normalizeConfig(c *Config) {
 	c.ServiceURL = strings.TrimRight(strings.TrimSpace(c.ServiceURL), "/")
+	c.ServiceIdentity = strings.TrimSpace(c.ServiceIdentity)
+	if c.ServiceIdentity == "" && c.ServiceURL != "" {
+		c.ServiceIdentity = normalizeServiceIdentity(c.ServiceURL)
+	}
 	c.ClientID = strings.TrimSpace(c.ClientID)
 	c.ClientName = strings.TrimSpace(c.ClientName)
 	c.Credential = strings.TrimSpace(c.Credential)
@@ -216,6 +230,94 @@ func normalizeConfig(c *Config) {
 	if c.StabilitySeconds > 3600 {
 		c.StabilitySeconds = 3600
 	}
+}
+
+func normalizeServiceIdentity(value string) string {
+	return strings.ToLower(strings.TrimRight(strings.TrimSpace(value), "/"))
+}
+
+// currentServiceIdentityLocked returns the stable identity of the paired
+// service (service-issued id when present, otherwise the normalized URL).
+func (s *Service) currentServiceIdentityLocked() string {
+	if id := normalizeServiceIdentity(s.cfg.ServiceIdentity); id != "" {
+		return id
+	}
+	if s.cfg.ServiceURL != "" {
+		return normalizeServiceIdentity(s.cfg.ServiceURL)
+	}
+	return ""
+}
+
+func (s *Service) jobForeignLocked(job *Job) bool {
+	current := s.currentServiceIdentityLocked()
+	if current == "" || strings.TrimSpace(job.ServiceIdentity) == "" {
+		return false
+	}
+	return normalizeServiceIdentity(job.ServiceIdentity) != current
+}
+
+func (s *Service) jobUnownedLocked(job *Job) bool {
+	current := s.currentServiceIdentityLocked()
+	return current != "" && strings.TrimSpace(job.ServiceIdentity) == ""
+}
+
+func (s *Service) jobOwnedLocked(job *Job) bool {
+	return !s.jobForeignLocked(job) && !s.jobUnownedLocked(job)
+}
+
+func (s *Service) bumpJobGenLocked(id string) uint64 {
+	if s.jobGen == nil {
+		s.jobGen = map[string]uint64{}
+	}
+	s.jobGen[id]++
+	return s.jobGen[id]
+}
+
+func (s *Service) currentJobGenLocked(id string) uint64 {
+	if s.jobGen == nil {
+		return 0
+	}
+	return s.jobGen[id]
+}
+
+func (s *Service) setInflightLocked(id, op string) {
+	if s.inflight == nil {
+		s.inflight = map[string]string{}
+	}
+	s.inflight[id] = op
+}
+
+func (s *Service) clearInflightLocked(id, op string) {
+	if s.inflight != nil && s.inflight[id] == op {
+		delete(s.inflight, id)
+	}
+}
+
+func remoteJobID(job *Job) string {
+	if job == nil {
+		return ""
+	}
+	if strings.TrimSpace(job.RemoteID) != "" {
+		return job.RemoteID
+	}
+	return job.ID
+}
+
+func (s *Service) compatibleExistingJobLocked(existing *Job, identity, key string) bool {
+	if existing == nil {
+		return false
+	}
+	if normalizeServiceIdentity(existing.ServiceIdentity) != normalizeServiceIdentity(identity) {
+		return false
+	}
+	return existing.IdempotencyKey == "" || existing.IdempotencyKey == key
+}
+
+func (s *Service) inflightOpLocked(id string) string {
+	if s.inflight == nil {
+		return ""
+	}
+	return s.inflight[id]
 }
 
 func validateServiceURL(raw string) (string, error) {
@@ -264,20 +366,48 @@ func (s *Service) saveConfigLocked() error {
 	return nil
 }
 
-func (s *Service) loadJobsLocked() {
-	s.jobs = map[string]*Job{}
-	raw, err := os.ReadFile(s.jobsPath)
-	if err != nil || len(raw) == 0 {
-		return
+func (s *Service) readJobsFile() ([]byte, error) {
+	if s.deps.ReadJobsFile != nil {
+		return s.deps.ReadJobsFile(s.jobsPath)
+	}
+	return os.ReadFile(s.jobsPath)
+}
+
+// loadJobsLocked loads the local job ledger. Only a genuinely missing file
+// initializes an empty ledger; any read or decode error keeps the original
+// file untouched and puts the service into a read-only fault state that is
+// retried on later writes.
+func (s *Service) loadJobsLocked() error {
+	raw, err := s.readJobsFile()
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			s.jobs = map[string]*Job{}
+			s.jobsFault = nil
+			return nil
+		}
+		s.jobsFault = err
+		return err
+	}
+	if len(strings.TrimSpace(string(raw))) == 0 {
+		err := errors.New("下载任务账本文件为空")
+		s.jobsFault = err
+		return err
 	}
 	var file jobsFile
-	if json.Unmarshal(raw, &file) != nil {
-		return
+	if err := json.Unmarshal(raw, &file); err != nil {
+		s.jobsFault = err
+		return err
 	}
+	parsed := make(map[string]*Job, len(file.Jobs))
 	for i := range file.Jobs {
 		job := file.Jobs[i]
 		if strings.TrimSpace(job.ID) == "" {
 			continue
+		}
+		if job.ServiceIdentity == "" && s.cfg.ServiceIdentity != "" {
+			// Backfill old records with the last known paired service identity;
+			// later switches to another service will isolate them by mismatch.
+			job.ServiceIdentity = s.cfg.ServiceIdentity
 		}
 		if job.Scrape.Status == "" {
 			job.Scrape.Status = scrapeNone
@@ -287,8 +417,27 @@ func (s *Service) loadJobsLocked() {
 		if job.Scrape.ExternalRef == "" && job.Scrape.Status == scrapeSubmitting {
 			job.Scrape.ExternalRef = job.ID
 		}
-		s.jobs[job.ID] = &job
+		parsed[job.ID] = &job
 	}
+	s.jobs = parsed
+	s.jobsFault = nil
+	return nil
+}
+
+// ensureJobsReadableLocked re-reads the ledger after a read fault; writes stay
+// blocked until a successful reload replaces the empty in-memory view.
+func (s *Service) ensureJobsReadableLocked() error {
+	if s.jobsFault == nil {
+		return nil
+	}
+	return s.loadJobsLocked()
+}
+
+func (s *Service) jobsLedgerErrorMessageLocked() string {
+	if s.jobsFault == nil {
+		return ""
+	}
+	return "本地下载任务账本读取失败，已进入只读保护；请检查数据目录中的任务账本文件后重试"
 }
 
 func (s *Service) saveJobsLocked() {
@@ -299,6 +448,9 @@ func (s *Service) saveJobsLocked() {
 // reports failures so destructive operations can roll back instead of
 // pretending they succeeded.
 func (s *Service) saveJobsErrLocked() error {
+	if err := s.ensureJobsReadableLocked(); err != nil {
+		return err
+	}
 	list := make([]Job, 0, len(s.jobs))
 	for _, job := range s.jobs {
 		list = append(list, *job)
@@ -309,7 +461,14 @@ func (s *Service) saveJobsErrLocked() error {
 		}
 		return list[i].CreatedAt < list[j].CreatedAt
 	})
-	return atomicWriteJSON(s.jobsPath, jobsFile{Version: 1, Jobs: list}, 0o600)
+	data, err := tasks.DumpJSONPretty(jobsFile{Version: 1, Jobs: list})
+	if err != nil {
+		return err
+	}
+	if s.deps.WriteJobsFile != nil {
+		return s.deps.WriteJobsFile(s.jobsPath, []byte(data), 0o600)
+	}
+	return tasks.AtomicWriteFile(s.jobsPath, []byte(data), 0o600)
 }
 
 // SettingsUpdate is the PUT /api/download-manager/settings patch body. Manual
@@ -328,6 +487,7 @@ type SettingsUpdate struct {
 func (s *Service) Settings() PublicSettings {
 	s.mu.Lock()
 	base := s.cfg.publicBase()
+	base.LedgerError = s.jobsLedgerErrorMessageLocked()
 	s.mu.Unlock()
 	return s.decoratePublic(base)
 }
@@ -473,6 +633,10 @@ func (s *Service) CreateJob(ctx context.Context, req CreateRequest) (PublicJob, 
 	}
 
 	s.mu.Lock()
+	if err := s.ensureJobsReadableLocked(); err != nil {
+		s.mu.Unlock()
+		return PublicJob{}, false, httpsrv.ErrHTTP(http.StatusServiceUnavailable, s.jobsLedgerErrorMessageLocked())
+	}
 	cfg := s.cfg
 	if !cfg.connected() {
 		s.mu.Unlock()
@@ -521,54 +685,85 @@ func (s *Service) CreateJob(ctx context.Context, req CreateRequest) (PublicJob, 
 	}
 	// Display name: keep the historical trim/fallback/200-char bound (rune-safe).
 	name = truncateNameRunes(name)
-	key := idempotencyKey(btih, selection, targetDir, wrapFolderName)
+	identity := s.currentServiceIdentityLocked()
+	key := serviceIdempotencyKey(identity, btih, selection, targetDir, wrapFolderName)
+	legacyKey := idempotencyKey(btih, selection, targetDir, wrapFolderName)
 	for _, existing := range s.jobs {
-		if existing.IdempotencyKey == key {
-			public := s.publicLocked(existing)
-			s.mu.Unlock()
-			return public, true, nil
+		if !s.jobOwnedLocked(existing) {
+			continue
 		}
+		if existing.IdempotencyKey != key && existing.IdempotencyKey != legacyKey {
+			continue
+		}
+		if existing.Status == statusCreating {
+			s.mu.Unlock()
+			return PublicJob{}, false, httpsrv.ErrHTTP(http.StatusConflict, "该磁力任务正在确认提交状态，请稍后刷新任务列表")
+		}
+		public := s.publicLocked(existing)
+		s.mu.Unlock()
+		return public, true, nil
+	}
+	now := nowUnix(s.deps.Now)
+	intentID := "pending-" + key[:24]
+	intent := &Job{
+		ID:              intentID,
+		IdempotencyKey:  key,
+		Name:            name,
+		MagnetHash:      magnetHash(magnet),
+		Magnet:          magnet,
+		Status:          statusCreating,
+		TargetDir:       targetDir,
+		Selection:       selection,
+		WrapFolderName:  wrapFolderName,
+		Scrape:          ScrapeState{Status: scrapeNone},
+		ServiceIdentity: identity,
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+	s.jobs[intentID] = intent
+	s.bumpJobGenLocked(intentID)
+	if err := s.saveJobsErrLocked(); err != nil {
+		delete(s.jobs, intentID)
+		s.mu.Unlock()
+		return PublicJob{}, false, httpsrv.ErrHTTP(http.StatusServiceUnavailable, "保存下载任务提交意图失败，未提交光鸭，请检查数据目录后重试")
 	}
 	client := s.client
 	s.mu.Unlock()
 
-	body := map[string]any{
-		"magnet":          magnet,
-		"target_dir":      targetDir,
-		"idempotency_key": key,
-		"name":            name,
-		"auto_download":   true,
-	}
-	if !selection.empty() {
-		body["selection"] = selection
-	}
-	if wrapFolderName != "" {
-		body["wrap_folder_name"] = wrapFolderName
-	}
+	body := buildCreateBody(magnet, selection, key, targetDir, name, wrapFolderName)
 	svcJob, svcDedup, err := client.createJob(ctx, body)
 	if err != nil {
-		return PublicJob{}, false, serviceErrToHTTP(err)
+		svcErr := asServiceError(err)
+		definitive := svcErr.Status >= 400 && svcErr.Status < 500 && svcErr.Status != http.StatusRequestTimeout && svcErr.Status != http.StatusTooManyRequests
+		s.mu.Lock()
+		if definitive {
+			if current := s.jobs[intentID]; current != nil && current.Status == statusCreating {
+				delete(s.jobs, intentID)
+				s.bumpJobGenLocked(intentID)
+			}
+			saveErr := s.saveJobsErrLocked()
+			s.mu.Unlock()
+			if saveErr != nil {
+				return PublicJob{}, false, httpsrv.ErrHTTP(http.StatusServiceUnavailable, "光鸭提交失败且本地提交意图未能清除，请稍后刷新任务列表核对")
+			}
+			return PublicJob{}, false, serviceErrToHTTP(err)
+		}
+		if current := s.jobs[intentID]; current != nil && current.Status == statusCreating {
+			current.PollError = "提交结果未确认，已保留同步待恢复记录"
+			current.UpdatedAt = nowUnix(s.deps.Now)
+			s.saveJobsLocked()
+		}
+		s.mu.Unlock()
+		httpErr := serviceErrToHTTP(err)
+		return PublicJob{}, false, httpsrv.ErrHTTP(httpErr.Status, httpErr.Detail+"；远端结果未确认，已保留同步待恢复记录（对账标识："+key+"）")
 	}
 
-	now := nowUnix(s.deps.Now)
 	s.mu.Lock()
-	job := s.jobs[svcJob.JobID]
-	if job == nil {
-		job = &Job{
-			ID:             svcJob.JobID,
-			IdempotencyKey: key,
-			Name:           name,
-			MagnetHash:     magnetHash(magnet),
-			Scrape:         ScrapeState{Status: scrapeNone},
-			CreatedAt:      now,
-		}
-		s.jobs[job.ID] = job
+	job, saveErr := s.adoptCreatedJobLocked(intentID, key, name, identity, svcJob)
+	if saveErr != nil {
+		s.mu.Unlock()
+		return PublicJob{}, false, httpsrv.ErrHTTP(http.StatusServiceUnavailable, "光鸭已受理作业（对账标识："+svcJob.JobID+"），但本地记录保存失败，状态：同步待恢复，请稍后刷新任务列表核对")
 	}
-	if job.Name == "" {
-		job.Name = name
-	}
-	s.applyServiceJobLocked(job, svcJob)
-	s.saveJobsLocked()
 	public := s.publicLocked(job)
 	jobID := job.ID
 	autoScrape := s.cfg.AutoScrape && job.Status == statusLocalDone
@@ -582,6 +777,182 @@ func (s *Service) CreateJob(ctx context.Context, req CreateRequest) (PublicJob, 
 		s.mu.Unlock()
 	}
 	return public, svcDedup, nil
+}
+
+func buildCreateBody(magnet string, selection Selection, key, targetDir, name, wrapFolderName string) map[string]any {
+	body := map[string]any{
+		"magnet":          magnet,
+		"target_dir":      targetDir,
+		"idempotency_key": key,
+		"name":            name,
+		"auto_download":   true,
+	}
+	if !selection.empty() {
+		body["selection"] = selection
+	}
+	if wrapFolderName != "" {
+		body["wrap_folder_name"] = wrapFolderName
+	}
+	return body
+}
+
+// adoptCreatedJobLocked moves a persisted create intent to the service job id.
+// The final snapshot is persisted before success is reported; if the write
+// fails the intent is restored in memory so a later reconciliation can adopt
+// the same idempotent remote job.
+func (s *Service) adoptCreatedJobLocked(intentID, key, name, identity string, svcJob ServiceJob) (*Job, error) {
+	intent := s.jobs[intentID]
+	now := nowUnix(s.deps.Now)
+	localID := svcJob.JobID
+	existing := s.jobs[localID]
+	if existing != nil && !s.compatibleExistingJobLocked(existing, identity, key) {
+		// A different paired service reused the same remote job id. Keep both
+		// records isolated under a deterministic local id bound to this intent.
+		localID = svcJob.JobID + "@" + key[:12]
+		for existing = s.jobs[localID]; existing != nil && !s.compatibleExistingJobLocked(existing, identity, key); {
+			localID += "x"
+			existing = s.jobs[localID]
+		}
+	}
+	var previous *Job
+	if existing != nil {
+		copied := *existing
+		previous = &copied
+	}
+	job := existing
+	wasNew := job == nil
+	if job == nil {
+		job = &Job{
+			ID:              localID,
+			RemoteID:        svcJob.JobID,
+			IdempotencyKey:  key,
+			Name:            name,
+			Scrape:          ScrapeState{Status: scrapeNone},
+			ServiceIdentity: identity,
+			CreatedAt:       now,
+		}
+		s.jobs[job.ID] = job
+	}
+	if job.RemoteID == "" {
+		job.RemoteID = svcJob.JobID
+	}
+	if job.IdempotencyKey == "" {
+		job.IdempotencyKey = key
+	}
+	if job.Name == "" {
+		job.Name = name
+	}
+	if job.ServiceIdentity == "" {
+		job.ServiceIdentity = identity
+	}
+	if intent != nil {
+		if job.MagnetHash == "" {
+			job.MagnetHash = intent.MagnetHash
+		}
+		if job.CreatedAt == 0 {
+			job.CreatedAt = intent.CreatedAt
+		}
+	}
+	job.Magnet = ""
+	job.Selection = Selection{}
+	job.WrapFolderName = ""
+	s.applyServiceJobLocked(job, svcJob)
+	delete(s.jobs, intentID)
+	if err := s.saveJobsErrLocked(); err != nil {
+		if wasNew {
+			delete(s.jobs, job.ID)
+		} else if previous != nil {
+			restored := *previous
+			s.jobs[localID] = &restored
+		}
+		if intent != nil {
+			s.jobs[intentID] = intent
+		}
+		return nil, err
+	}
+	return job, nil
+}
+
+// reconcileCreatingJob resolves a persisted create intent by re-submitting the
+// exact same idempotency key (Guangyapan deduplicates) and adopting the remote
+// job id. It never creates a second distinct job.
+func (s *Service) reconcileCreatingJob(ctx context.Context, id string) (PublicJob, *httpsrv.HTTPError) {
+	s.mu.Lock()
+	job := s.jobs[id]
+	if job == nil {
+		s.mu.Unlock()
+		return PublicJob{}, httpsrv.ErrHTTP(http.StatusNotFound, "下载作业不存在")
+	}
+	if job.Status != statusCreating {
+		public := s.publicLocked(job)
+		s.mu.Unlock()
+		return public, nil
+	}
+	if err := s.ensureJobsReadableLocked(); err != nil {
+		s.mu.Unlock()
+		return PublicJob{}, httpsrv.ErrHTTP(http.StatusServiceUnavailable, s.jobsLedgerErrorMessageLocked())
+	}
+	cfg := s.cfg
+	if !cfg.connected() {
+		s.mu.Unlock()
+		return PublicJob{}, httpsrv.ErrHTTP(http.StatusForbidden, "请先连接光鸭")
+	}
+	if !cfg.Enabled {
+		s.mu.Unlock()
+		return PublicJob{}, httpsrv.ErrHTTP(http.StatusForbidden, "下载管理已关闭")
+	}
+	if !s.jobOwnedLocked(job) {
+		public := s.publicLocked(job)
+		s.mu.Unlock()
+		return public, httpsrv.ErrHTTP(http.StatusConflict, "该作业不属于当前光鸭服务，无法继续提交")
+	}
+	if s.inflightOpLocked(id) != "" {
+		public := s.publicLocked(job)
+		s.mu.Unlock()
+		return public, nil
+	}
+	s.setInflightLocked(id, "create")
+	client := s.client
+	key := job.IdempotencyKey
+	name := job.Name
+	identity := s.currentServiceIdentityLocked()
+	body := buildCreateBody(job.Magnet, job.Selection, key, job.TargetDir, name, job.WrapFolderName)
+	s.mu.Unlock()
+
+	svcJob, _, err := client.createJob(ctx, body)
+	s.mu.Lock()
+	s.clearInflightLocked(id, "create")
+	current := s.jobs[id]
+	if current == nil || current.Status != statusCreating {
+		s.mu.Unlock()
+		return PublicJob{}, httpsrv.ErrHTTP(http.StatusConflict, "作业记录已变更，无法确认提交结果，请刷新列表核对")
+	}
+	if err != nil {
+		svcErr := asServiceError(err)
+		current.PollError = "同步待恢复：" + svcErr.Message
+		current.UpdatedAt = nowUnix(s.deps.Now)
+		httpErr := serviceErrToHTTP(err)
+		if status := httpErr.Status; status == http.StatusBadRequest || status == http.StatusForbidden {
+			// A definitive rejection means the intent will never succeed.
+			delete(s.jobs, id)
+			s.bumpJobGenLocked(id)
+			s.mu.Unlock()
+			return PublicJob{}, httpErr
+		}
+		s.saveJobsLocked()
+		public := s.publicLocked(current)
+		s.mu.Unlock()
+		return public, httpErr
+	}
+	adopted, saveErr := s.adoptCreatedJobLocked(id, key, name, identity, svcJob)
+	if saveErr != nil {
+		s.mu.Unlock()
+		return PublicJob{}, httpsrv.ErrHTTP(http.StatusServiceUnavailable, "光鸭已受理作业（对账标识："+svcJob.JobID+"），但本地记录保存失败，状态：同步待恢复，请稍后刷新任务列表核对")
+	}
+	public := s.publicLocked(adopted)
+	s.bumpJobGenLocked(adopted.ID)
+	s.mu.Unlock()
+	return public, nil
 }
 
 func (s *Service) applyServiceJobLocked(job *Job, svc ServiceJob) {
@@ -613,31 +984,49 @@ func (s *Service) applyServiceJobLocked(job *Job, svc ServiceJob) {
 // RefreshJob polls the service once for one locally tracked job.
 func (s *Service) RefreshJob(ctx context.Context, id string) (PublicJob, *httpsrv.HTTPError) {
 	s.mu.Lock()
+	if err := s.ensureJobsReadableLocked(); err != nil {
+		s.mu.Unlock()
+		return PublicJob{}, httpsrv.ErrHTTP(http.StatusServiceUnavailable, s.jobsLedgerErrorMessageLocked())
+	}
 	job := s.jobs[id]
 	if job == nil {
 		s.mu.Unlock()
 		return PublicJob{}, httpsrv.ErrHTTP(http.StatusNotFound, "下载作业不存在")
 	}
+	if job.Status == statusCreating {
+		s.mu.Unlock()
+		return s.reconcileCreatingJob(ctx, id)
+	}
+	if !s.jobOwnedLocked(job) {
+		s.mu.Unlock()
+		return PublicJob{}, httpsrv.ErrHTTP(http.StatusConflict, "该作业不属于当前连接的光鸭服务，无法刷新；可清除归档后重新提交")
+	}
 	cfg := s.cfg
 	client := s.client
+	identity := s.currentServiceIdentityLocked()
+	gen := s.currentJobGenLocked(id)
 	active := job.Status != statusLocalDone && job.Status != statusFailed && job.Status != statusCancelled
 	s.mu.Unlock()
 
 	if active && !cfg.connected() {
 		s.mu.Lock()
-		if current := s.jobs[id]; current != nil {
+		if current := s.jobs[id]; current == job && s.currentJobGenLocked(id) == gen {
 			current.PollError = "未连接光鸭，无法刷新作业"
 			current.UpdatedAt = nowUnix(s.deps.Now)
 			s.saveJobsLocked()
+		} else {
+			s.mu.Unlock()
+			return PublicJob{}, httpsrv.ErrHTTP(http.StatusConflict, "作业记录已变更，请刷新任务列表")
 		}
 		s.mu.Unlock()
 		return PublicJob{}, httpsrv.ErrHTTP(http.StatusForbidden, "请先连接光鸭")
 	}
+	remoteID := remoteJobID(job)
 	if active && cfg.Enabled {
-		svc, err := client.getJob(ctx, id)
+		svc, err := client.getJob(ctx, remoteID)
 		if err != nil {
 			s.mu.Lock()
-			if current := s.jobs[id]; current != nil {
+			if current := s.jobs[id]; current == job && s.currentJobGenLocked(id) == gen && s.currentServiceIdentityLocked() == identity {
 				current.PollError = asServiceError(err).Message
 				s.saveJobsLocked()
 			}
@@ -645,12 +1034,32 @@ func (s *Service) RefreshJob(ctx context.Context, id string) (PublicJob, *httpsr
 			return PublicJob{}, serviceErrToHTTP(err)
 		}
 		s.mu.Lock()
-		if current := s.jobs[id]; current != nil {
+		applied := false
+		if current := s.jobs[id]; current == job && s.currentJobGenLocked(id) == gen && s.currentServiceIdentityLocked() == identity && s.inflightOpLocked(id) == "" {
 			s.applyServiceJobLocked(current, svc)
 			current.PollError = ""
-			s.saveJobsLocked()
+			saveErr := s.saveJobsErrLocked()
+			if saveErr != nil {
+				public := s.publicLocked(current)
+				s.mu.Unlock()
+				return public, httpsrv.ErrHTTP(http.StatusServiceUnavailable, "保存下载任务记录失败")
+			}
+			applied = true
 		}
 		s.mu.Unlock()
+		if !applied {
+			// A late GET must never roll back a newer cancel/retry/clear. Return
+			// the current record (or a conflict if it disappeared).
+			s.mu.Lock()
+			current := s.jobs[id]
+			if current == nil {
+				s.mu.Unlock()
+				return PublicJob{}, httpsrv.ErrHTTP(http.StatusConflict, "作业记录已清除或变更，请刷新任务列表核对")
+			}
+			public := s.publicLocked(current)
+			s.mu.Unlock()
+			return public, nil
+		}
 	}
 	s.maybeAutoScrape(ctx, id)
 	s.mu.Lock()
@@ -662,76 +1071,134 @@ func (s *Service) RefreshJob(ctx context.Context, id string) (PublicJob, *httpsr
 	return s.publicLocked(current), nil
 }
 
-// RetryJob proxies a failed job retry to the download service.
+// RetryJob proxies a failed job retry to the download service. The job is
+// marked in-flight before the remote call so record clearing skips it, and the
+// response checks the record generation before applying anything.
 func (s *Service) RetryJob(ctx context.Context, id string) (PublicJob, *httpsrv.HTTPError) {
 	s.mu.Lock()
+	if err := s.ensureJobsReadableLocked(); err != nil {
+		s.mu.Unlock()
+		return PublicJob{}, httpsrv.ErrHTTP(http.StatusServiceUnavailable, s.jobsLedgerErrorMessageLocked())
+	}
 	job := s.jobs[id]
-	cfg := s.cfg
-	client := s.client
-	s.mu.Unlock()
 	if job == nil {
+		s.mu.Unlock()
 		return PublicJob{}, httpsrv.ErrHTTP(http.StatusNotFound, "下载作业不存在")
 	}
+	cfg := s.cfg
 	if !cfg.connected() {
+		s.mu.Unlock()
 		return PublicJob{}, httpsrv.ErrHTTP(http.StatusForbidden, "请先连接光鸭")
 	}
 	if !cfg.Enabled {
+		s.mu.Unlock()
 		return PublicJob{}, httpsrv.ErrHTTP(http.StatusForbidden, "下载管理已关闭")
 	}
-	svc, err := client.retryJob(ctx, id)
+	if !s.jobOwnedLocked(job) {
+		s.mu.Unlock()
+		return PublicJob{}, httpsrv.ErrHTTP(http.StatusConflict, "该作业不属于当前连接的光鸭服务，无法重试；可清除归档后重新提交")
+	}
+	if job.Status == statusCreating {
+		s.mu.Unlock()
+		return PublicJob{}, httpsrv.ErrHTTP(http.StatusConflict, "该作业正在确认提交状态，请稍后刷新任务列表")
+	}
+	if op := s.inflightOpLocked(id); op != "" {
+		s.mu.Unlock()
+		return PublicJob{}, httpsrv.ErrHTTP(http.StatusConflict, "该作业正在处理中（"+op+"），请稍候再试")
+	}
+	identity := s.currentServiceIdentityLocked()
+	gen := s.bumpJobGenLocked(id)
+	s.setInflightLocked(id, "retry")
+	client := s.client
+	s.mu.Unlock()
+
+	svc, err := client.retryJob(ctx, remoteJobID(job))
 	if err != nil {
+		s.mu.Lock()
+		s.clearInflightLocked(id, "retry")
+		s.mu.Unlock()
 		return PublicJob{}, serviceErrToHTTP(err)
 	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.clearInflightLocked(id, "retry")
 	current := s.jobs[id]
-	if current != nil {
-		s.applyServiceJobLocked(current, svc)
-		if current.Scrape.Status == scrapeFailed {
-			current.Scrape = ScrapeState{Status: scrapeNone}
-		}
-		current.PollError = ""
-		s.saveJobsLocked()
+	if current != job || s.currentJobGenLocked(id) != gen || s.currentServiceIdentityLocked() != identity {
+		return PublicJob{}, httpsrv.ErrHTTP(http.StatusConflict, "作业记录已变更或清除，无法确认重试结果，请刷新任务列表核对")
 	}
-	var public PublicJob
-	if current != nil {
-		public = s.publicLocked(current)
+	s.applyServiceJobLocked(current, svc)
+	if current.Scrape.Status == scrapeFailed {
+		current.Scrape = ScrapeState{Status: scrapeNone}
 	}
-	s.mu.Unlock()
-	return public, nil
+	current.PollError = ""
+	s.bumpJobGenLocked(id)
+	if err := s.saveJobsErrLocked(); err != nil {
+		public := s.publicLocked(current)
+		return public, httpsrv.ErrHTTP(http.StatusServiceUnavailable, "保存下载任务记录失败")
+	}
+	return s.publicLocked(current), nil
 }
 
 // CancelJob proxies a cancel request to the download service.
 func (s *Service) CancelJob(ctx context.Context, id string) (PublicJob, *httpsrv.HTTPError) {
 	s.mu.Lock()
+	if err := s.ensureJobsReadableLocked(); err != nil {
+		s.mu.Unlock()
+		return PublicJob{}, httpsrv.ErrHTTP(http.StatusServiceUnavailable, s.jobsLedgerErrorMessageLocked())
+	}
 	job := s.jobs[id]
-	cfg := s.cfg
-	client := s.client
-	s.mu.Unlock()
 	if job == nil {
+		s.mu.Unlock()
 		return PublicJob{}, httpsrv.ErrHTTP(http.StatusNotFound, "下载作业不存在")
 	}
+	cfg := s.cfg
 	if !cfg.connected() {
+		s.mu.Unlock()
 		return PublicJob{}, httpsrv.ErrHTTP(http.StatusForbidden, "请先连接光鸭")
 	}
 	if !cfg.Enabled {
+		s.mu.Unlock()
 		return PublicJob{}, httpsrv.ErrHTTP(http.StatusForbidden, "下载管理已关闭")
 	}
-	svc, err := client.cancelJob(ctx, id)
+	if !s.jobOwnedLocked(job) {
+		s.mu.Unlock()
+		return PublicJob{}, httpsrv.ErrHTTP(http.StatusConflict, "该作业不属于当前连接的光鸭服务，无法取消；可清除归档后重新提交")
+	}
+	if job.Status == statusCreating {
+		s.mu.Unlock()
+		return PublicJob{}, httpsrv.ErrHTTP(http.StatusConflict, "该作业正在确认提交状态，请稍后刷新任务列表")
+	}
+	if op := s.inflightOpLocked(id); op != "" {
+		s.mu.Unlock()
+		return PublicJob{}, httpsrv.ErrHTTP(http.StatusConflict, "该作业正在处理中（"+op+"），请稍候再试")
+	}
+	identity := s.currentServiceIdentityLocked()
+	gen := s.bumpJobGenLocked(id)
+	s.setInflightLocked(id, "cancel")
+	client := s.client
+	s.mu.Unlock()
+
+	svc, err := client.cancelJob(ctx, remoteJobID(job))
 	if err != nil {
+		s.mu.Lock()
+		s.clearInflightLocked(id, "cancel")
+		s.mu.Unlock()
 		return PublicJob{}, serviceErrToHTTP(err)
 	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.clearInflightLocked(id, "cancel")
 	current := s.jobs[id]
-	if current != nil {
-		s.applyServiceJobLocked(current, svc)
-		s.saveJobsLocked()
+	if current != job || s.currentJobGenLocked(id) != gen || s.currentServiceIdentityLocked() != identity {
+		return PublicJob{}, httpsrv.ErrHTTP(http.StatusConflict, "作业记录已变更或清除，无法确认取消结果，请刷新任务列表核对")
 	}
-	var public PublicJob
-	if current != nil {
-		public = s.publicLocked(current)
+	s.applyServiceJobLocked(current, svc)
+	s.bumpJobGenLocked(id)
+	if err := s.saveJobsErrLocked(); err != nil {
+		public := s.publicLocked(current)
+		return public, httpsrv.ErrHTTP(http.StatusServiceUnavailable, "保存下载任务记录失败")
 	}
-	s.mu.Unlock()
-	return public, nil
+	return s.publicLocked(current), nil
 }
 
 // Jobs lists only jobs JavSP itself submitted, newest first.
@@ -780,14 +1247,40 @@ func (s *Service) RefreshActiveJobs(ctx context.Context) []PublicJob {
 	return s.Jobs()
 }
 
+// applyServiceResponseLocked applies a remote job snapshot only when the
+// record instance, generation and service identity are unchanged and no
+// retry/cancel is in flight. It returns false when a late response must be
+// discarded.
+func (s *Service) applyServiceResponseLocked(id string, job *Job, gen uint64, identity string, svc ServiceJob) bool {
+	current := s.jobs[id]
+	if current == nil || current != job || s.currentJobGenLocked(id) != gen || s.currentServiceIdentityLocked() != identity {
+		return false
+	}
+	if s.inflightOpLocked(id) != "" {
+		return false
+	}
+	s.applyServiceJobLocked(current, svc)
+	current.PollError = ""
+	s.saveJobsLocked()
+	return true
+}
+
 func (s *Service) refreshActiveOnce(ctx context.Context) []string {
 	s.mu.Lock()
+	if s.jobsFault != nil {
+		s.mu.Unlock()
+		return nil
+	}
 	cfg := s.cfg
 	client := s.client
+	identity := s.currentServiceIdentityLocked()
 	activeIDs := make([]string, 0)
 	if cfg.Enabled && cfg.connected() {
 		for id, job := range s.jobs {
-			if job.Status != statusLocalDone && job.Status != statusFailed && job.Status != statusCancelled {
+			if job.Status == statusCreating || (job.Status != statusLocalDone && job.Status != statusFailed && job.Status != statusCancelled) {
+				if !s.jobOwnedLocked(job) {
+					continue
+				}
 				activeIDs = append(activeIDs, id)
 			}
 		}
@@ -799,10 +1292,31 @@ func (s *Service) refreshActiveOnce(ctx context.Context) []string {
 	}
 	updated := make([]string, 0, len(activeIDs))
 	for _, id := range activeIDs {
-		svc, err := client.getJob(ctx, id)
+		s.mu.Lock()
+		job := s.jobs[id]
+		if job == nil || !s.jobOwnedLocked(job) {
+			s.mu.Unlock()
+			continue
+		}
+		if job.Status == statusCreating {
+			s.mu.Unlock()
+			if _, httpErr := s.reconcileCreatingJob(ctx, id); httpErr == nil {
+				updated = append(updated, id)
+			}
+			continue
+		}
+		if job.Status == statusLocalDone || job.Status == statusFailed || job.Status == statusCancelled || s.inflightOpLocked(id) != "" {
+			s.mu.Unlock()
+			continue
+		}
+		gen := s.currentJobGenLocked(id)
+		remoteID := remoteJobID(job)
+		s.mu.Unlock()
+		svc, err := client.getJob(ctx, remoteID)
 		if err != nil {
 			s.mu.Lock()
-			if current := s.jobs[id]; current != nil {
+			current := s.jobs[id]
+			if current == job && s.currentJobGenLocked(id) == gen && s.currentServiceIdentityLocked() == identity && s.inflightOpLocked(id) == "" {
 				current.PollError = asServiceError(err).Message
 				current.UpdatedAt = nowUnix(s.deps.Now)
 				s.saveJobsLocked()
@@ -811,10 +1325,7 @@ func (s *Service) refreshActiveOnce(ctx context.Context) []string {
 			continue
 		}
 		s.mu.Lock()
-		if current := s.jobs[id]; current != nil {
-			s.applyServiceJobLocked(current, svc)
-			current.PollError = ""
-			s.saveJobsLocked()
+		if s.applyServiceResponseLocked(id, job, gen, identity, svc) {
 			updated = append(updated, id)
 		}
 		s.mu.Unlock()
@@ -837,22 +1348,25 @@ type ClearResult struct {
 	Jobs    []PublicJob `json:"jobs"`
 }
 
-// clearBlockReason protects active and recovery-sensitive records: only
-// terminal local records without a pending scrape reconciliation may be
-// removed.
-func clearBlockReason(job *Job) string {
-	switch job.Status {
-	case statusLocalDone, statusFailed, statusCancelled:
-	default:
-		return "活动或未结束的下载作业不能清除（当前阶段：" + stageLabel(job.Status, job.Scrape) + "）"
-	}
+// clearBlockReasonLocked protects active and recovery-sensitive records:
+// terminal records without a pending scrape reconciliation may be removed, and
+// records belonging to another (or an unowned) service may be explicitly
+// archived so a service switch does not leave undeletable active rows.
+func (s *Service) clearBlockReasonLocked(job *Job) string {
 	switch job.Scrape.Status {
 	case scrapeSubmitting:
 		return "该作业的刮削提交结果尚未确认，不能清除；请先核对并恢复刮削状态"
 	case scrapeNeedsReview:
 		return "该作业的刮削待核对，不能清除；请先核对并恢复刮削状态"
 	}
-	return ""
+	switch job.Status {
+	case statusLocalDone, statusFailed, statusCancelled:
+		return ""
+	}
+	if s.jobForeignLocked(job) || s.jobUnownedLocked(job) {
+		return ""
+	}
+	return "活动或未结束的下载作业不能清除（当前阶段：" + stageLabel(job.Status, job.Scrape) + "）"
 }
 
 // ClearJob removes exactly one terminal local job record.
@@ -862,16 +1376,25 @@ func (s *Service) ClearJob(id string) (ClearResult, *httpsrv.HTTPError) {
 		return ClearResult{}, httpsrv.ErrHTTP(http.StatusBadRequest, "缺少下载作业 ID")
 	}
 	s.mu.Lock()
+	if err := s.ensureJobsReadableLocked(); err != nil {
+		s.mu.Unlock()
+		return ClearResult{}, httpsrv.ErrHTTP(http.StatusServiceUnavailable, s.jobsLedgerErrorMessageLocked())
+	}
 	job := s.jobs[id]
 	if job == nil {
 		s.mu.Unlock()
 		return ClearResult{}, httpsrv.ErrHTTP(http.StatusNotFound, "下载作业不存在")
 	}
-	if reason := clearBlockReason(job); reason != "" {
+	if op := s.inflightOpLocked(id); op != "" {
+		s.mu.Unlock()
+		return ClearResult{}, httpsrv.ErrHTTP(http.StatusConflict, "该作业正在处理中（"+op+"），暂时不能清除，请稍后再试")
+	}
+	if reason := s.clearBlockReasonLocked(job); reason != "" {
 		s.mu.Unlock()
 		return ClearResult{}, httpsrv.ErrHTTP(http.StatusConflict, reason)
 	}
 	delete(s.jobs, id)
+	s.bumpJobGenLocked(id)
 	if err := s.saveJobsErrLocked(); err != nil {
 		s.jobs[id] = job
 		s.mu.Unlock()
@@ -894,6 +1417,10 @@ func (s *Service) ClearJobs(ids []string) (ClearResult, *httpsrv.HTTPError) {
 		return ClearResult{}, httpsrv.ErrHTTP(http.StatusBadRequest, "一次最多清除 1000 条记录")
 	}
 	s.mu.Lock()
+	if err := s.ensureJobsReadableLocked(); err != nil {
+		s.mu.Unlock()
+		return ClearResult{}, httpsrv.ErrHTTP(http.StatusServiceUnavailable, s.jobsLedgerErrorMessageLocked())
+	}
 	// A nil slice means "all clearable records"; an explicit empty list
 	// ({"ids":[]}) clears nothing instead of unexpectedly clearing everything.
 	explicit := ids != nil
@@ -926,12 +1453,17 @@ func (s *Service) ClearJobs(ids []string) (ClearResult, *httpsrv.HTTPError) {
 			}
 			continue
 		}
-		if reason := clearBlockReason(job); reason != "" {
+		if op := s.inflightOpLocked(id); op != "" {
+			skipped = append(skipped, ClearSkip{ID: id, Reason: "该作业正在处理中（" + op + "），暂时不能清除"})
+			continue
+		}
+		if reason := s.clearBlockReasonLocked(job); reason != "" {
 			skipped = append(skipped, ClearSkip{ID: id, Reason: reason})
 			continue
 		}
 		removed[id] = job
 		delete(s.jobs, id)
+		s.bumpJobGenLocked(id)
 		cleared = append(cleared, id)
 	}
 	if len(cleared) > 0 {
@@ -959,7 +1491,11 @@ func (s *Service) PollOnce(ctx context.Context) {
 	defer s.pollMu.Unlock()
 
 	s.mu.Lock()
-	if !s.cfg.Enabled || !s.cfg.connected() {
+	if s.jobsFault == nil && (!s.cfg.Enabled || !s.cfg.connected()) {
+		s.mu.Unlock()
+		return
+	}
+	if s.jobsFault != nil {
 		s.mu.Unlock()
 		return
 	}
@@ -967,12 +1503,19 @@ func (s *Service) PollOnce(ctx context.Context) {
 	var reconcileIDs []string
 	auto := s.cfg.AutoScrape && s.deps.SubmitScan != nil
 	for id, job := range s.jobs {
+		if !s.jobOwnedLocked(job) {
+			continue
+		}
+		if job.Status == statusCreating {
+			activeIDs = append(activeIDs, id)
+			continue
+		}
 		status := job.Scrape.Status
 		switch job.Status {
 		case statusLocalDone:
 			if status == scrapeSubmitting {
 				reconcileIDs = append(reconcileIDs, id)
-			} else if auto && !job.Legacy && (status == scrapeNone || status == scrapeNeedsReview) {
+			} else if !job.Legacy && (status == scrapeNone || status == scrapeNeedsReview) && (auto || job.Scrape.ManualPending) {
 				reconcileIDs = append(reconcileIDs, id)
 			}
 		case statusFailed, statusCancelled:
@@ -983,21 +1526,45 @@ func (s *Service) PollOnce(ctx context.Context) {
 			activeIDs = append(activeIDs, id)
 		}
 	}
+	sort.Strings(activeIDs)
 	s.mu.Unlock()
 
 	for _, id := range activeIDs {
 		s.mu.Lock()
 		job := s.jobs[id]
-		active := job != nil && job.Status != statusLocalDone && job.Status != statusFailed && job.Status != statusCancelled
-		client := s.client
-		s.mu.Unlock()
-		if !active {
+		if job == nil || !s.jobOwnedLocked(job) {
+			s.mu.Unlock()
 			continue
 		}
-		svc, err := client.getJob(ctx, id)
+		if job.Status == statusCreating {
+			s.mu.Unlock()
+			if _, httpErr := s.reconcileCreatingJob(ctx, id); httpErr == nil {
+				s.mu.Lock()
+				if current := s.jobs[id]; current != nil {
+					status := current.Scrape.Status
+					if current.Status == statusLocalDone && (status == scrapeSubmitting || (auto && !current.Legacy && (status == scrapeNone || status == scrapeNeedsReview))) {
+						reconcileIDs = append(reconcileIDs, id)
+					}
+				}
+				s.mu.Unlock()
+			}
+			continue
+		}
+		active := job.Status != statusLocalDone && job.Status != statusFailed && job.Status != statusCancelled
+		if !active || s.inflightOpLocked(id) != "" {
+			s.mu.Unlock()
+			continue
+		}
+		client := s.client
+		identity := s.currentServiceIdentityLocked()
+		gen := s.currentJobGenLocked(id)
+		remoteID := remoteJobID(job)
+		s.mu.Unlock()
+		svc, err := client.getJob(ctx, remoteID)
 		if err != nil {
 			s.mu.Lock()
-			if current := s.jobs[id]; current != nil {
+			current := s.jobs[id]
+			if current == job && s.currentJobGenLocked(id) == gen && s.currentServiceIdentityLocked() == identity && s.inflightOpLocked(id) == "" {
 				current.PollError = asServiceError(err).Message
 				current.UpdatedAt = nowUnix(s.deps.Now)
 				s.saveJobsLocked()
@@ -1006,17 +1573,16 @@ func (s *Service) PollOnce(ctx context.Context) {
 			continue
 		}
 		s.mu.Lock()
-		if current := s.jobs[id]; current != nil {
-			s.applyServiceJobLocked(current, svc)
-			current.PollError = ""
-			s.saveJobsLocked()
-			status := current.Scrape.Status
-			if current.Status == statusLocalDone {
-				if status == scrapeSubmitting || (auto && !current.Legacy && (status == scrapeNone || status == scrapeNeedsReview)) {
+		if s.applyServiceResponseLocked(id, job, gen, identity, svc) {
+			if current := s.jobs[id]; current != nil {
+				status := current.Scrape.Status
+				if current.Status == statusLocalDone {
+					if status == scrapeSubmitting || (auto && !current.Legacy && (status == scrapeNone || status == scrapeNeedsReview)) {
+						reconcileIDs = append(reconcileIDs, id)
+					}
+				} else if (current.Status == statusFailed || current.Status == statusCancelled) && (status == scrapeSubmitting || status == scrapeNeedsReview) {
 					reconcileIDs = append(reconcileIDs, id)
 				}
-			} else if (current.Status == statusFailed || current.Status == statusCancelled) && (status == scrapeSubmitting || status == scrapeNeedsReview) {
-				reconcileIDs = append(reconcileIDs, id)
 			}
 		}
 		s.mu.Unlock()

@@ -22,6 +22,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -34,6 +35,7 @@ const (
 	configFileName = "download-manager.json"
 	jobsFileName   = "download-manager-jobs.json"
 
+	statusCreating     = "creating"
 	statusCloudPending = "cloud_pending"
 	statusCloudDone    = "cloud_done"
 	statusDownloading  = "downloading"
@@ -77,6 +79,7 @@ type Config struct {
 	ClientID            string `json:"client_id,omitempty"`
 	ClientName          string `json:"client_name,omitempty"`
 	Credential          string `json:"credential,omitempty"`
+	ServiceIdentity     string `json:"service_identity,omitempty"`
 	LinkedLocalDir      string `json:"linked_local_dir,omitempty"`
 	LinkedServiceDir    string `json:"linked_service_dir,omitempty"`
 	AutoScrape          bool   `json:"auto_scrape"`
@@ -98,6 +101,7 @@ func defaultConfig() Config {
 // fields: the linked directory is read-only and derived from existing config.
 type PublicSettings struct {
 	Enabled             bool          `json:"enabled"`
+	LedgerError         string        `json:"ledger_error,omitempty"`
 	ServiceURL          string        `json:"service_url"`
 	Connected           bool          `json:"connected"`
 	ClientID            string        `json:"client_id,omitempty"`
@@ -206,18 +210,25 @@ type serviceEnvelope struct {
 // ScrapeState records the at-most-once scan reconciliation for a job.
 // ExternalRef is the stable job id persisted on the scan task for recovery.
 type ScrapeState struct {
-	Status      string   `json:"status"`
-	TaskID      string   `json:"task_id"`
-	ExternalRef string   `json:"external_ref"`
-	Reused      bool     `json:"reused"`
-	Files       []string `json:"files"`
-	Error       string   `json:"error"`
-	SubmittedAt int64    `json:"submitted_at"`
+	Status string `json:"status"`
+	// ManualPending records an explicit manual scrape request that hit the
+	// file-stability/aria2 gate: it is retried after the gate clears even when
+	// auto_scrape is off.
+	ManualPending bool     `json:"manual_pending,omitempty"`
+	TaskID        string   `json:"task_id"`
+	ExternalRef   string   `json:"external_ref"`
+	Reused        bool     `json:"reused"`
+	Files         []string `json:"files"`
+	Error         string   `json:"error"`
+	SubmittedAt   int64    `json:"submitted_at"`
 }
 
 // Job is the persisted JavSP-side record of a job JavSP submitted itself.
 type Job struct {
-	ID             string        `json:"id"`
+	ID string `json:"id"`
+	// RemoteID is the Guangyapan job id when it differs from the local record
+	// id (two different paired services may reuse the same remote job id).
+	RemoteID       string        `json:"remote_id,omitempty"`
 	IdempotencyKey string        `json:"idempotency_key"`
 	Name           string        `json:"name"`
 	MagnetHash     string        `json:"magnet_hash"`
@@ -232,8 +243,17 @@ type Job struct {
 	Progress       Progress      `json:"progress"`
 	Files          []ServiceFile `json:"files"`
 	Scrape         ScrapeState   `json:"scrape"`
-	CreatedAt      int64         `json:"created_at"`
-	UpdatedAt      int64         `json:"updated_at"`
+	// ServiceIdentity binds this record to the paired service that accepted it.
+	// Empty means an old record whose ownership was never confirmed.
+	ServiceIdentity string `json:"service_identity,omitempty"`
+	// Magnet/Selection/WrapFolderName are only stored while a create intent is
+	// pending reconciliation; they are cleared once the remote job is persisted
+	// and are never exposed in PublicJob.
+	Magnet         string    `json:"magnet,omitempty"`
+	Selection      Selection `json:"selection,omitempty"`
+	WrapFolderName string    `json:"wrap_folder_name,omitempty"`
+	CreatedAt      int64     `json:"created_at"`
+	UpdatedAt      int64     `json:"updated_at"`
 	// Legacy marks a job migrated from the removed manual-token configuration.
 	// It is kept for review and is never auto-scraped or silently dropped.
 	Legacy bool `json:"legacy,omitempty"`
@@ -257,13 +277,14 @@ type PublicFile struct {
 
 // PublicScrape is the browser-facing scrape status.
 type PublicScrape struct {
-	Status      string   `json:"status"`
-	TaskID      string   `json:"task_id"`
-	ExternalRef string   `json:"external_ref"`
-	Reused      bool     `json:"reused"`
-	Files       []string `json:"files"`
-	Error       string   `json:"error"`
-	SubmittedAt int64    `json:"submitted_at"`
+	Status        string   `json:"status"`
+	ManualPending bool     `json:"manual_pending,omitempty"`
+	TaskID        string   `json:"task_id"`
+	ExternalRef   string   `json:"external_ref"`
+	Reused        bool     `json:"reused"`
+	Files         []string `json:"files"`
+	Error         string   `json:"error"`
+	SubmittedAt   int64    `json:"submitted_at"`
 }
 
 // PublicJob is the browser-facing job view (no magnet, no token).
@@ -287,6 +308,11 @@ type PublicJob struct {
 	Scrape      PublicScrape `json:"scrape"`
 	CanScrape   bool         `json:"can_scrape"`
 	Legacy      bool         `json:"legacy,omitempty"`
+	// ServiceMismatch marks a record created by a different paired service;
+	// Unowned marks an old record with no recorded service ownership. Both are
+	// isolated from polling/operations and may be explicitly archived.
+	ServiceMismatch bool `json:"service_mismatch,omitempty"`
+	Unowned         bool `json:"unowned,omitempty"`
 }
 
 func normalizeStatus(value string) string {
@@ -303,6 +329,8 @@ func normalizeStatus(value string) string {
 
 func stageLabel(status string, scrape ScrapeState) string {
 	switch status {
+	case statusCreating:
+		return "提交中，等待光鸭确认（同步待恢复）"
 	case statusCloudPending:
 		return "云端离线中"
 	case statusCloudDone:
@@ -352,16 +380,19 @@ func (s *Service) publicLocked(job *Job) PublicJob {
 		Progress:    job.Progress,
 		Files:       make([]PublicFile, 0, len(job.Files)),
 		Scrape: PublicScrape{
-			Status:      job.Scrape.Status,
-			TaskID:      job.Scrape.TaskID,
-			ExternalRef: job.Scrape.ExternalRef,
-			Reused:      job.Scrape.Reused,
-			Files:       append([]string{}, job.Scrape.Files...),
-			Error:       job.Scrape.Error,
-			SubmittedAt: job.Scrape.SubmittedAt,
+			Status:        job.Scrape.Status,
+			ManualPending: job.Scrape.ManualPending,
+			TaskID:        job.Scrape.TaskID,
+			ExternalRef:   job.Scrape.ExternalRef,
+			Reused:        job.Scrape.Reused,
+			Files:         append([]string{}, job.Scrape.Files...),
+			Error:         job.Scrape.Error,
+			SubmittedAt:   job.Scrape.SubmittedAt,
 		},
-		CanScrape: job.Status == statusLocalDone && job.Scrape.Status != scrapeSubmitted && job.Scrape.Status != scrapeSubmitting,
-		Legacy:    job.Legacy,
+		CanScrape:       job.Status == statusLocalDone && job.Scrape.Status != scrapeSubmitted && job.Scrape.Status != scrapeSubmitting,
+		Legacy:          job.Legacy,
+		ServiceMismatch: s.jobForeignLocked(job),
+		Unowned:         s.jobUnownedLocked(job),
 	}
 	if out.Scrape.Status == "" {
 		out.Scrape.Status = scrapeNone
@@ -621,6 +652,39 @@ func validateWrapFolderName(raw string) (string, error) {
 		return "", errors.New("同名文件夹名称过长（最多 200 个字符）")
 	}
 	return name, nil
+}
+
+// canonicalSelection returns a copy with the indexes and names sorted so the
+// same file set in a different order maps to the same idempotency input.
+func canonicalSelection(sel Selection) Selection {
+	out := Selection{}
+	if len(sel.FileIndexes) > 0 {
+		out.FileIndexes = append([]int{}, sel.FileIndexes...)
+		sort.Ints(out.FileIndexes)
+	} else {
+		out.FileIndexes = []int{}
+	}
+	if len(sel.FileNames) > 0 {
+		out.FileNames = append([]string{}, sel.FileNames...)
+		sort.Strings(out.FileNames)
+	} else {
+		out.FileNames = []string{}
+	}
+	return out
+}
+
+// serviceIdempotencyKey binds a submission to the paired service identity and
+// uses the canonical (sorted) selection set. Older stored keys remain usable
+// through the legacy idempotencyKey helper below.
+func serviceIdempotencyKey(serviceIdentity, btih string, selection Selection, targetDir string, wrapFolder string) string {
+	sel := canonicalSelection(selection)
+	payload, _ := json.Marshal(sel)
+	parts := []string{strings.ToLower(strings.TrimSpace(serviceIdentity)), btih, string(payload), targetDir}
+	if wrapped := strings.TrimSpace(wrapFolder); wrapped != "" {
+		parts = append(parts, "wrap:"+wrapped)
+	}
+	sum := sha256.Sum256([]byte(strings.Join(parts, "|")))
+	return hex.EncodeToString(sum[:])
 }
 
 func idempotencyKey(btih string, selection Selection, targetDir string, wrapFolder string) string {
