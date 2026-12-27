@@ -162,17 +162,20 @@ func ValidateImage(p string) bool {
 	if err != nil || info.IsDir() || info.Size() == 0 {
 		return false
 	}
-	return validateImageOpen(p)
+	return validateImageOpen(p, nil)
 }
 
 // validateImageOpen decodes p. Callers that already hold a non-empty stat for
 // p (listing cache, imageOk) skip the duplicate stat probe.
-func validateImageOpen(p string) bool {
+func validateImageOpen(p string, beforeRead func(*os.File)) bool {
 	f, err := openPath(p)
 	if err != nil {
 		return false
 	}
 	defer f.Close()
+	if beforeRead != nil {
+		beforeRead(f)
+	}
 	ext := strings.ToLower(filepath.Ext(p))
 	if ext == ".webp" {
 		header := make([]byte, 12)
@@ -377,6 +380,7 @@ type Inspector struct {
 	candidateIdentities map[string]bool
 	discovered          map[string]map[string]any
 	batchIndex          bool
+	beforeImageRead     func(*os.File)
 	batchValidations    bool
 	activePaths         map[string]bool
 	activeLoaded        bool
@@ -757,7 +761,7 @@ func (i *Inspector) imageOk(p string) bool {
 		if hasKnown && known.Size == stat.Size && known.MtimeNS == stat.MtimeNS && known.CtimeNS == stat.CtimeNS {
 			value = known.OK
 		} else {
-			value = validateImageOpen(p)
+			value = validateImageOpen(p, i.beforeImageRead)
 			state := FileState{Size: stat.Size, MtimeNS: stat.MtimeNS, CtimeNS: stat.CtimeNS, OK: value}
 			i.mu.Lock()
 			i.fileStates[key] = state
@@ -913,7 +917,7 @@ func (i *Inspector) previewGap(video string, shared *bool, writable *bool, prese
 		hasPresent = false
 		if !isShared {
 			if st := i.stat(target); st != nil && st.Size != 0 {
-				hasPresent = validateImageOpen(target)
+				hasPresent = validateImageOpen(target, i.beforeImageRead)
 			}
 		}
 	}
@@ -1007,7 +1011,7 @@ func (i *Inspector) Classify(ctx context.Context, videoPath string, learn bool) 
 	if !shared {
 		target := filepath.Join(folder, "preview.jpg")
 		if st := i.stat(target); st != nil && st.Size != 0 {
-			present = validateImageOpen(target)
+			present = validateImageOpen(target, i.beforeImageRead)
 		}
 	}
 	preview := i.previewGap(video, &shared, boolPtr(!readonly), &present)

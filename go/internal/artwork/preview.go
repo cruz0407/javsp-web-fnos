@@ -983,11 +983,8 @@ func (s *Service) generatePreviewContext(ctx context.Context, taskID string, ite
 		}, nil
 	}
 	target := s.previewTargetPath(taskID, item, video, source)
-	// Unified targeted release for exactly this task's files: video, final
-	// target, accepted temp frames and the task-owned temp directory. The
-	// deferred cleanup covers every non-success exit (metadata/ffmpeg errors,
-	// zero accepted frames, compose failure, timeout); repeating a path that
-	// was already released is idempotent and roots/in-use checks still apply.
+	// Shared candidates only produce skip markers. RemoveAll remains the
+	// fallback for rejected, unread or undeletable private frames on all exits.
 	release := newTaskRelease(s, taskID, s.previewCacheRoot(), filepath.Dir(target), filepath.Dir(video))
 	release.add(video, target)
 	var tempDir string
@@ -1145,12 +1142,7 @@ func (s *Service) generatePreviewContext(ctx context.Context, taskID string, ite
 				logf(fmt.Sprintf("正在生成影片预览图：%d/%d 帧", len(accepted), total))
 			}
 		}
-		// Targeted page release of only this task's video after every 8-frame
-		// FFmpeg batch, including the last one: pages faulted in by this run
-		// are dropped before the next batch or before compose, so the input's
-		// page cache never accumulates over all 40 frames. Idempotent; the
-		// existing root/in-use checks still apply and other tasks are never
-		// touched.
+		// Preserve batch timing without evicting source video pages.
 		s.ReleaseTaskFiles(taskID, "preview_batch_release", []string{video}, []string{filepath.Dir(video)})
 		if expired || stopped {
 			break
@@ -1188,7 +1180,7 @@ func (s *Service) generatePreviewContext(ctx context.Context, taskID string, ite
 		VideoCodec: stringOf(metadata["video_codec"]), AudioCodec: stringOf(metadata["audio_codec"]),
 		DurationLabel: stringOf(metadata["duration_label"]),
 	}
-	if err := imaging.Compose(collageFrames, header, target, columns); err != nil {
+	if err := s.composePrivateFrames(temp, collageFrames, header, target, columns); err != nil {
 		message := "影片预览图生成失败：" + err.Error()
 		s.previewRecordFailure(taskID, message, source, fingerprint, target)
 		logf(message)
@@ -1218,17 +1210,32 @@ func (s *Service) generatePreviewContext(ctx context.Context, taskID string, ite
 		message += fmt.Sprintf("，%d 段跳过", skipped)
 	}
 	logf(message)
-	// Targeted page release for exactly this task's video, extracted temp
-	// frames, produced collage and any remaining temp files (never the whole
-	// folder/cache).
-	for _, frame := range accepted {
-		release.add(frame.Target)
-	}
 	release.add(dirFiles(tempDir)...)
 	release.release("preview_extraction")
 	finished = true
 	s.touchArtworkVersion(context.Background(), taskID, item)
 	return PreviewResult{Status: "done", FramesDone: len(accepted), FramesTotal: total, Path: target, Columns: columns}, nil
+}
+
+// Each accepted frame has a unique index/attempt name in this job's MkdirTemp
+// directory. Extraction and duplicate detection are done; only Compose reads it.
+func (s *Service) composePrivateFrames(temp string, frames []imaging.CollageFrame, header imaging.HeaderMeta, target string, columns int) error {
+	if os.Getenv("JAVSP_PREVIEW_EARLY_UNLINK") == "0" {
+		return imaging.Compose(frames, header, target, columns)
+	}
+	removed, failed := 0, 0
+	err := imaging.ComposeWithFrameDone(frames, header, target, columns, func(path string) {
+		if temp == "" || filepath.Dir(path) != temp || filepath.Ext(path) != ".jpg" {
+			return
+		}
+		if os.Remove(path) != nil {
+			failed++
+		} else {
+			removed++
+		}
+	})
+	s.LogOperation("preview_frame_cleanup", map[string]any{"frames": removed, "failed": failed})
+	return err
 }
 
 // previewFilmJob is one in-flight local preview generation for a video file.

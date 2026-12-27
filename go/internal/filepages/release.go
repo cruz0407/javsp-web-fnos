@@ -37,6 +37,13 @@ type Options struct {
 	CgroupRoot string
 }
 
+// Skipped reports untrusted candidates without accepting paths or probing files.
+func Skipped(taskID, op string, count int) Report {
+	return Report{TaskID: sanitizeToken(taskID, 80), Op: sanitizeToken(op, 64),
+		TS:        time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
+		Supported: featureSupported(), Reason: "ownership_unverified", Skipped: count}
+}
+
 // Failure is one per-file release error with the path removed.
 type Failure struct {
 	Kind   string `json:"kind"`

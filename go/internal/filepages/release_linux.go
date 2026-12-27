@@ -17,13 +17,16 @@ func featureSupported() bool { return true }
 
 func unsupportedReason() string { return "" }
 
+// Tests replace the syscall so even legacy Release tests cannot evict pages.
+var advise = unix.Fadvise
+
 // fadviseFile is a seam so tests can exercise per-file failure degradation.
 var fadviseFile = func(path string) error {
 	file, err := os.Open(path)
 	if err != nil {
 		return err
 	}
-	fadviseErr := unix.Fadvise(int(file.Fd()), 0, 0, unix.FADV_DONTNEED)
+	fadviseErr := advise(int(file.Fd()), 0, 0, unix.FADV_DONTNEED)
 	closeErr := file.Close()
 	if fadviseErr != nil {
 		return fadviseErr

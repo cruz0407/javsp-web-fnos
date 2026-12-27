@@ -11,8 +11,8 @@ import (
 )
 
 // TestPreviewFortyFramesReleasesVideoPagesPerBatch verifies the preview
-// extraction keeps the 40-frame / 4-column result while performing a targeted
-// page release of only its own video between 8-frame FFmpeg batches, and that
+// extraction keeps the 40-frame / 4-column result without evicting the
+// video between 8-frame FFmpeg batches, and that
 // preview_start/preview_end carry the peak correlation fields.
 func TestPreviewFortyFramesReleasesVideoPagesPerBatch(t *testing.T) {
 	var mu sync.Mutex
@@ -30,6 +30,7 @@ func TestPreviewFortyFramesReleasesVideoPagesPerBatch(t *testing.T) {
 		}
 		events = append(events, event{kind: kind, fields: copied})
 	}
+	t.Setenv("JAVSP_PREVIEW_EARLY_UNLINK", "1")
 	f := newTestFixture(t, func(d *Deps) { d.LogOperation = record })
 	runner := newFakeFFmpegRunner()
 	runner.duration = "300.0" // long enough for the 40-frame cap
@@ -63,6 +64,7 @@ func TestPreviewFortyFramesReleasesVideoPagesPerBatch(t *testing.T) {
 	batchReleases, finalReleases := 0, 0
 	lastBatchIndex, finalIndex := -1, -1
 	var start, end *event
+	cleaned := false
 	for i := range events {
 		item := &events[i]
 		if item.kind == "file_release" {
@@ -70,13 +72,16 @@ func TestPreviewFortyFramesReleasesVideoPagesPerBatch(t *testing.T) {
 			case "preview_batch_release":
 				batchReleases++
 				lastBatchIndex = i
-				if item.fields["attempted"] != 1 {
-					t.Fatalf("batch release must target only this task's video: %+v", item.fields)
+				if item.fields["attempted"] != 0 || item.fields["skipped"] != 1 {
+					t.Fatalf("batch must skip the video: %+v", item.fields)
 				}
 			case "preview_extraction":
 				finalReleases++
 				finalIndex = i
 			}
+		}
+		if item.kind == "preview_frame_cleanup" && item.fields["frames"] == previewMaxFrames {
+			cleaned = true
 		}
 		if item.kind == "preview_start" {
 			start = item
@@ -84,6 +89,9 @@ func TestPreviewFortyFramesReleasesVideoPagesPerBatch(t *testing.T) {
 		if item.kind == "preview_end" {
 			end = item
 		}
+	}
+	if !cleaned {
+		t.Fatal("expected early cleanup of all decoded frames")
 	}
 	if batchReleases != batches {
 		t.Fatalf("preview_batch_release events = %d, want %d (every batch including the last)", batchReleases, batches)

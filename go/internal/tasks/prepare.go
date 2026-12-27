@@ -493,6 +493,7 @@ func PrepareTasks(ctx context.Context, opts PrepareOptions) (*PrepareResult, err
 			Discovered: discovered, BatchIndex: !opts.PlanOnly, BatchValidations: !opts.PlanOnly,
 			StatCache: videoStats,
 		})
+		inspector.beforeImageRead = gapHeaderHint(opts.PlanOnly && opts.SkipScraped, platformHeaderHint, 4096)
 	}
 	if opts.ReviewGuard && !opts.SkipScraped {
 		if err := inspector.GuardGroups(ctx, groups); err != nil {

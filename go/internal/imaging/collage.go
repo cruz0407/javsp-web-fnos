@@ -478,6 +478,12 @@ func drawTimestamp(dst *image.NRGBA, x, y int, timestamp float64, face font.Face
 // frame into its cell (resizing to 320x180 when needed), draw timestamps, and
 // write an atomic JPEG q85.
 func Compose(frames []CollageFrame, meta HeaderMeta, target string, columns int) error {
+	return ComposeWithFrameDone(frames, meta, target, columns, nil)
+}
+
+// ComposeWithFrameDone invokes done synchronously after the last successful
+// decode and close of each path. Only private inputs may be removed.
+func ComposeWithFrameDone(frames []CollageFrame, meta HeaderMeta, target string, columns int, done func(string)) error {
 	frameCount := len(frames)
 	if frameCount == 0 {
 		frameCount = 1
@@ -496,12 +502,22 @@ func Compose(frames []CollageFrame, meta HeaderMeta, target string, columns int)
 	if len(frames) > MaxFrames {
 		frames = frames[:MaxFrames]
 	}
+	var last map[string]int
+	if done != nil {
+		last = make(map[string]int, len(frames))
+		for index, frame := range frames {
+			last[frame.Path] = index
+		}
+	}
 	for index, frame := range frames {
 		x := (index % cols) * FrameWidth
 		y := HeaderHeight + (index/cols)*FrameHeight
 		img, err := DecodeFile(frame.Path)
 		if err != nil {
 			return fmt.Errorf("预览拼图帧无法读取 %s: %w", frame.Path, err)
+		}
+		if done != nil && last[frame.Path] == index {
+			done(frame.Path)
 		}
 		picture := ToRGB(img)
 		if picture.Bounds().Dx() != FrameWidth || picture.Bounds().Dy() != FrameHeight {

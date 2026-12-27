@@ -111,10 +111,10 @@ func TestReleaseTaskFilesReturnsPathFreeReport(t *testing.T) {
 		}
 	})
 	report := f.service.ReleaseTaskFiles("task-1", "image_processing", []string{f.video, f.poster}, []string{f.saveDir})
-	if report.Op != "image_processing" || report.Attempted != 2 {
+	if report.Op != "image_processing" || report.Attempted != 0 || report.Skipped != 2 || report.Released != 0 || report.Bytes != 0 || report.Reason != "ownership_unverified" {
 		t.Fatalf("report = %+v", report)
 	}
-	if captured == nil || captured["operation"] != "image_processing" || captured["attempted"] != 2 {
+	if captured == nil || captured["operation"] != "image_processing" || captured["attempted"] != 0 || captured["skipped"] != 2 {
 		t.Fatalf("captured event = %v", captured)
 	}
 	for key, value := range captured {

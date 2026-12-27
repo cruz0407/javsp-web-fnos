@@ -86,8 +86,8 @@ func TestPreviewMetadataFailureStillReleasesVideo(t *testing.T) {
 	if len(failed) != 1 {
 		t.Fatalf("preview_failed_release events = %d, want 1: %+v", len(failed), events)
 	}
-	if intOf(failed[0].fields["attempted"], 0) < 1 {
-		t.Fatalf("metadata failure must release the video: %+v", failed[0].fields)
+	if intOf(failed[0].fields["skipped"], 0) < 1 {
+		t.Fatalf("metadata failure must skip the video: %+v", failed[0].fields)
 	}
 	if len(releasesByOp(events, "preview_extraction")) != 0 {
 		t.Fatal("failed preview must not emit a success release")
@@ -116,11 +116,11 @@ func TestPreviewNoValidFramesReleasesVideoAndTemp(t *testing.T) {
 	if len(failed) != 1 {
 		t.Fatalf("preview_failed_release events = %d, want 1: %+v", len(failed), events)
 	}
-	if intOf(failed[0].fields["attempted"], 0) < 1 {
-		t.Fatalf("no-frame failure must release the video: %+v", failed[0].fields)
+	if intOf(failed[0].fields["skipped"], 0) < 1 {
+		t.Fatalf("no-frame failure must skip the video: %+v", failed[0].fields)
 	}
 	if got := len(releasesByOp(events, "preview_batch_release")); got == 0 {
-		t.Fatal("batches must still release the video even when all frames are rejected")
+		t.Fatal("batches must still report the skipped video even when all frames are rejected")
 	}
 	if got := len(releasesByOp(events, "preview_extraction")); got != 0 {
 		t.Fatalf("no-frame failure must not emit a success release: %d", got)
@@ -136,6 +136,7 @@ func TestPreviewNoValidFramesReleasesVideoAndTemp(t *testing.T) {
 }
 
 func TestPreviewComposeFailureReleasesLastBatchBeforeCompose(t *testing.T) {
+	t.Setenv("JAVSP_PREVIEW_EARLY_UNLINK", "1")
 	record, snapshot := releaseRecorder()
 	f := newTestFixture(t, func(d *Deps) { d.LogOperation = record })
 	runner := newFakeFFmpegRunner()
@@ -165,9 +166,9 @@ func TestPreviewComposeFailureReleasesLastBatchBeforeCompose(t *testing.T) {
 	if len(failed) != 1 {
 		t.Fatalf("preview_failed_release events = %d, want 1", len(failed))
 	}
-	// The cleanup covers the video plus the 40 accepted temp frames.
-	if got := intOf(failed[0].fields["attempted"], 0); got < previewMaxFrames+1 {
-		t.Fatalf("compose failure cleanup attempted = %d, want >= %d", got, previewMaxFrames+1)
+	// Encode failure follows successful decoding: all private frames are gone.
+	if got := intOf(failed[0].fields["skipped"], 0); got != 2 {
+		t.Fatalf("expected only video and target, got %d candidates", got)
 	}
 	if got := len(releasesByOp(events, "preview_extraction")); got != 0 {
 		t.Fatalf("compose failure must not emit a success release: %d", got)
@@ -180,7 +181,7 @@ func TestPreviewComposeFailureReleasesLastBatchBeforeCompose(t *testing.T) {
 }
 
 func TestStillsFailureReleasesVideoAndSuccessReleasesBatchBeforeInstall(t *testing.T) {
-	// Failure path: all-black video yields no stills, yet the video is released.
+	// Failure path: all-black video yields no stills; video stays untouched.
 	record, snapshot := releaseRecorder()
 	f := newFC2FixtureWithLog(t, func(d *Deps) { d.LogOperation = record })
 	runner := newFakeFFmpegRunner()
@@ -192,14 +193,14 @@ func TestStillsFailureReleasesVideoAndSuccessReleasesBatchBeforeInstall(t *testi
 	}
 	events := snapshot()
 	failed := releasesByOp(events, "stills_failed_release")
-	if len(failed) != 1 || intOf(failed[0].fields["attempted"], 0) < 1 {
+	if len(failed) != 1 || intOf(failed[0].fields["skipped"], 0) < 1 {
 		t.Fatalf("stills_failed_release = %+v", failed)
 	}
 	if got := len(releasesByOp(events, "stills_extraction")); got != 0 {
 		t.Fatalf("failed stills must not emit a success release: %d", got)
 	}
 
-	// Success path: the video is released after extraction, before install,
+	// Success path: the video is skipped after extraction, before install,
 	// and the final stills release still covers video + installed files.
 	record2, snapshot2 := releaseRecorder()
 	g := newFC2FixtureWithLog(t, func(d *Deps) { d.LogOperation = record2 })
@@ -216,7 +217,7 @@ func TestStillsFailureReleasesVideoAndSuccessReleasesBatchBeforeInstall(t *testi
 	if len(final) != 1 {
 		t.Fatalf("stills_extraction events = %d, want 1", len(final))
 	}
-	if intOf(final[0].fields["attempted"], 0) < 2 {
+	if intOf(final[0].fields["skipped"], 0) < 2 {
 		t.Fatalf("final stills release must cover video + stills: %+v", final[0].fields)
 	}
 	if lastEventIndex(events2, "file_release", "stills_batch_release") > eventIndex(events2, "file_release", "stills_extraction") {

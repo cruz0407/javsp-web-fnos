@@ -501,9 +501,7 @@ func (s *Service) generateStillsLocked(task map[string]any, count int, logf func
 			Message: fmt.Sprintf("本地剧照已是最新，共 %d 张，未重复生成", managed),
 		}, nil
 	}
-	// Unified targeted release for this task's video and its own temp/still
-	// files: the deferred cleanup covers probe errors, zero frames, install
-	// failure and timeout instead of only the success path.
+	// Skip shared candidates. Keep private frames until install/rollback ends.
 	release := newTaskRelease(s, taskID, folder, filepath.Dir(video))
 	release.add(video)
 	var tempDir string
@@ -614,9 +612,7 @@ func (s *Service) generateStillsLocked(task map[string]any, count int, logf func
 				logf(fmt.Sprintf("FC2 本地剧照：第 %d 段未找到可用画面，已跳过", index+1))
 			}
 		}
-		// Targeted release of only this task's video after every 8-frame
-		// batch, including the last one, before the next batch or stills
-		// install; idempotent and limited to this task's video.
+		// Preserve batch timing without evicting source video pages.
 		s.ReleaseTaskFiles(taskID, "stills_batch_release", []string{video}, []string{filepath.Dir(video)})
 		if expired {
 			break

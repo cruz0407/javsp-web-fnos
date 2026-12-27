@@ -7,7 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
+
+func init() {
+	advise = func(int, int64, int64, int) error { return nil }
+}
 
 func TestReleaseFadviseFailureDegradesPerFile(t *testing.T) {
 	root := t.TempDir()
@@ -36,11 +42,24 @@ func TestReleaseFadviseFailureDegradesPerFile(t *testing.T) {
 	}
 }
 
-func TestReleaseRealFadviseOnLinux(t *testing.T) {
+func TestLegacyReleaseFadviseParameters(t *testing.T) {
+	original := advise
+	t.Cleanup(func() { advise = original })
+	calls := 0
+	advise = func(fd int, offset, length int64, advice int) error {
+		calls++
+		if fd < 0 || offset != 0 || length != 0 || advice != unix.FADV_DONTNEED {
+			t.Fatal("unexpected legacy advice parameters")
+		}
+		return nil
+	}
+	if skipped := Skipped("", "preview_batch_release", 1); skipped.Skipped != 1 || calls != 0 {
+		t.Fatal("skip must not call fadvise")
+	}
 	root := t.TempDir()
 	file := writeFile(t, filepath.Join(root, "frame.jpg"), writeContent(4096))
 	report := Release(Options{TaskID: "t1", Op: "preview_extraction", Paths: []string{file}, AllowedRoots: []string{root}})
-	if !report.Supported || report.Released != 1 || report.Bytes != 4096 || report.Failed != 0 {
+	if calls != 1 || !report.Supported || report.Released != 1 || report.Bytes != 4096 || report.Failed != 0 {
 		t.Fatalf("linux release = %+v", report)
 	}
 }
