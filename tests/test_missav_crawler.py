@@ -260,6 +260,43 @@ class MissavCrawlerTests(unittest.TestCase):
         with patcher, self.assertRaises(requests.exceptions.ConnectionError):
             missavfix.parse_data(MovieInfo('SAMPLE-001'))
 
+    def test_detail_with_navigation_login_dialog_is_not_a_login_page(self):
+        url = 'https://missav.live/dm123/cn/sample-001'
+        dialog = '<div role="dialog"><form><input type="PASSWORD"></form></div>'
+        body = DETAIL.replace('<body>', '<body><nav><a href="/login">Login</a></nav>' + dialog * 6)
+        movie, calls = self.parse([response(url, body)])
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(movie.title and movie.plot and movie.cover)
+        self.assertFalse(movie.preview_pics)
+
+        # A challenge header still takes precedence over complete detail metadata.
+        calls, patcher = self.fetch([response(url, body, 200, {'cf-mitigated': 'challenge'}),
+                                     challenge('https://missav.ws/cn/sample-001')])
+        with patcher, self.assertRaises(BrowserChallengeError):
+            missavfix.parse_data(MovieInfo('SAMPLE-001'))
+        self.assertEqual(len(calls), 2)
+
+    def test_login_reasons_survive_other_mirror_challenge(self):
+        live = 'https://missav.live/cn/sample-001'
+        ws = 'https://missav.ws/cn/sample-001'
+        dialog_html = '<dialog><input type="password"></dialog>'
+        for path, status, body, reason in (
+            ('/cn/sample-001', 401, DETAIL, 'login_401'),
+            ('/dm123/cn/login', 200, DETAIL, 'login_path'),
+            ('/cn/age-check', 200, DETAIL, 'age_path'),
+            ('/cn/sample-001', 200, dialog_html, 'login_password'),
+            ('/cn/sample-001', 200, DETAIL + '<form><input type="password"></form>', 'login_password'),
+        ):
+            with self.subTest(reason=reason, path=path):
+                outcomes = [response(live, '', 302, {'Location': path})] if path != '/cn/sample-001' else []
+                outcomes.extend([response('https://missav.live' + path, body, status), challenge(ws)])
+                calls, patcher = self.fetch(outcomes)
+                with patcher, self.assertRaises(BrowserChallengeError) as caught:
+                    missavfix.parse_data(MovieInfo('SAMPLE-001'))
+                self.assertIn('missav.live：' + reason, str(caught.exception))
+                self.assertNotIn('sample-001', str(caught.exception))
+                self.assertEqual(calls[-1][0], ws)
+
     def test_login_or_age_page_is_not_parsed_as_a_movie(self):
         login = response('https://missav.live/login', '<html><body><input type="password"></body></html>')
         calls, patcher = self.fetch([login, login])

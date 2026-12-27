@@ -48,8 +48,8 @@ MAX_PLOT_CHARS = 4000
 MAX_TITLE_CHARS = 500
 _NON_FANART_RE = re.compile(
     r'(?:^|[/_.-])(?:poster|thumb|thumbnail|preview|sample|still|small|mini)(?:[/_.-]|$)', re.I)
-_LOGIN_PATHS = ('/login', '/signin', '/sign_in', '/users/sign_in', '/doc/driver-verify',
-                '/age_check', '/age-check', '/age_verification')
+_LOGIN_PATHS = ('/login', '/signin', '/sign_in', '/users/sign_in')
+_AGE_PATHS = ('/doc/driver-verify', '/age_check', '/age-check', '/age_verification', '/age-verification')
 _CODE_TOKEN_RE = re.compile(r'[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)+')
 _CODE_COMPACT_RE = re.compile(r'(?<![A-Za-z0-9])[A-Za-z]{2,10}\d{1,8}(?![A-Za-z0-9])')
 _SITE_SUFFIX_RE = re.compile(r'(?:\s*[-–—|｜:：]\s*|\s+)MissAV(?:\.(?:ws|live))?\s*$', re.I)
@@ -395,11 +395,24 @@ def _challenge_error(challenge_attempts, attempts) -> BrowserChallengeError:
     return BrowserChallengeError('MissAV Cloudflare 验证；请检查 CookieCloud 同步后重试；' + '；'.join(details))
 
 
-def _is_login_page(response, html) -> bool:
+def _login_reason(response, html, requested: str) -> str:
     path = urlsplit(response.url).path.lower().rstrip('/')
-    if any(path == item or path.startswith(item + '/') for item in _LOGIN_PATHS):
-        return True
-    return bool(html is not None and html.xpath("//input[translate(@type,'PASSWORD','password')='password']"))
+    # 同站跳转可能添加镜像和语言前缀，如 /dm123/cn/login。
+    path = re.sub(r'^(?:/dm\d+)?(?:/[a-z]{2}(?:-[a-z]{2})?)?(?=/)', '', path)
+    for paths, reason in ((_LOGIN_PATHS, 'login_path'), (_AGE_PATHS, 'age_path')):
+        if any(path == item or path.startswith(item + '/') for item in paths):
+            return reason
+    fields = html.xpath("//input[translate(@type,'PASSWORD','password')='password']") if html is not None else []
+    if not fields:
+        return ''
+    # 只忽略附属导航或弹窗里的密码框，且须有独立的影片证据；请求 URL 本身不算。
+    ancillary = "ancestor::*[self::nav or self::header or self::dialog or @role='dialog' or @hidden or @aria-hidden='true']"
+    if (all(field.xpath(ancillary) for field in fields)
+            and requested in _title_codes(_title_texts(html))
+            and _canonical_url(html, response.url, requested)
+            and (_extract_plot(html) or _extract_cover(html, response.url))):
+        return ''
+    return 'login_password'
 
 
 def _fetch_detail(requested: str):
@@ -442,8 +455,8 @@ def _fetch_detail(requested: str):
             attempts.append(('challenge', url))
             continue
         if status == 401:
-            credential = CredentialError('[missavfix] 站点要求登录，未作为影片页面解析')
-            attempts.append(('login', url))
+            credential = CredentialError('[missavfix] HTTP 401 站点要求登录，未作为影片页面解析')
+            attempts.append(('login_401', url))
             continue
         if status == 403:
             blocked = SiteBlocked('[missavfix] 站点返回 HTTP 403 拒绝访问')
@@ -458,9 +471,10 @@ def _fetch_detail(requested: str):
             attempts.append(('empty', url))
             continue
         html = resp2html(response)
-        if _is_login_page(response, html):
-            credential = CredentialError('[missavfix] 返回登录或年龄确认页，未作为影片页面解析')
-            attempts.append(('login', url))
+        reason = _login_reason(response, html, requested)
+        if reason:
+            credential = CredentialError(f'[missavfix] 返回登录或年龄确认页（{reason}），未作为影片页面解析')
+            attempts.append((reason, url))
             continue
         try:
             return _parse_page(html, response.url, requested), response
