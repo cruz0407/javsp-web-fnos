@@ -118,6 +118,8 @@ RUN grep -Ev '^(fastapi|uvicorn|pystray|opentelemetry-api|python-multipart)([<>=
 # Use the same trust store for requests, cloudscraper and system HTTPS clients.
 ENV REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 
+# Require this gate before attempting a staged upgrade on a candidate copy.
+LABEL io.javsp.upgrade-maintenance="1"
 # Release identifiers belong to image metadata, not to dependency inputs.
 ARG JAVSP_WEB_RELEASE_LABEL=""
 ARG JAVSP_WEB_RELEASE_COMMIT=""

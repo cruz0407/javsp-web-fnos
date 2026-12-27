@@ -32,6 +32,8 @@ JavSP WEB 基于 [JavSP](https://github.com/Yuukiy/JavSP) 构建，将影片刮�
 
 ## 飞牛同步（fnos-nfo-bridge 集成）
 
+**已有 fnOS 部署升级**：不要重新创建项目或覆盖本机清单。[升级和回滚指南](docs/upgrade-rollback.md) 说明如何在旧服务运行期间按摘要多源预拉、用可信 Release 包断网导入，以及在停写窗口维护验证后再放行。`scripts/fnos-upgrade` 在 Linux 宿主执行；切换需管理员配置本地快照和验收钩子。
+
 可选浏览器备用请求：部署 FlareSolverr 配套容器后，在刮削预设的“网络”中启用、配置服务地址并测试连接。详见 [FlareSolverr 部署与使用](docs/flaresolverr.md)。
 
 镜像内嵌了 [fnos-nfo-bridge](https://github.com/xiaotian89/fnos-nfo-bridge)（MIT）：刮削完成后把 NFO 元数据直接写进
@@ -109,7 +111,7 @@ docker run -d --name javsp-web --restart unless-stopped -p 8090:8090 -v "./data:
 
 打开 `http://服务器地址:8090`。配置与任务保存在 `./data`，程序内的影片路径使用 `/video`。
 
-预览图与本地剧照的 FFmpeg 抽帧默认 `JAVSP_FFMPEG_HWACCEL=auto`：首次抽帧时探测 `ffmpeg -hwaccels`、设备节点和 `-init_hw_device`，只有探测成功才启用硬件解码，否则保持软件解码；硬解失败会自动重试一次软解，不会产生坏图或中断刮削。管理员也可在「系统设置 → FFmpeg 视频处理」中查看检测到的后端/设备、保存 `none`/`auto`/指定后端，并用「验证硬解」按钮做一次真实首帧解码验证；保存后下一次预览/抽帧生效，无需重启，验证失败会提示回退并把已保存的显式策略切回关闭。环境变量作为未保存页面设置时的默认值。Docker 需要透传设备且镜像内驱动可用：VAAPI/QSV 挂载 `/dev/dri`（`--device /dev/dri`），NVIDIA 使用 `--gpus all`；镜像已内置 Intel iHD VAAPI 驱动（`intel-media-va-driver`，Gen8 及以上），透传设备即可直接硬解，未透传时自动回退软件解码。
+预览图与本地剧照的 FFmpeg 抽帧默认 `JAVSP_FFMPEG_HWACCEL=auto`：首次抽帧时探测 `ffmpeg -hwaccels`、设备节点和 `-init_hw_device`，只有探测成功才启用硬件解码，否则保持软件解码；硬解失败会自动重试一次软解，不会产生坏图或中断刮削。管理员也可在「系统设置 → FFmpeg 视频处理」中查看检测到的后端/设备、保存 `none`/`auto`/指定后端，并用「重新探测并验证硬解」按钮做一次真实首帧解码验证；保存后下一次预览/抽帧生效，无需重启。验证失败只报告，不再把已保存策略切回关闭。启动时优先读取持久数据根的 `ffmpeg-settings.json`，其次是合法环境变量，默认 auto；旧 none 需手动改选并保存。Docker 需要透传设备且镜像内驱动可用：VAAPI/QSV 挂载 `/dev/dri`（`--device /dev/dri`），NVIDIA 使用 `--gpus all`；镜像已内置 Intel iHD VAAPI 驱动（`intel-media-va-driver`，Gen8 及以上），透传设备即可直接硬解，未透传时自动回退软件解码。
 
 需要 HTTPS 时，推荐由 Nginx/Caddy 等反向代理终止 TLS，并只信任指定代理来源；也可设置 `JAVSP_WEB_TLS_PORT` 让同一进程同时监听 HTTP 与 HTTPS，或只挂载证书走单端口直连 TLS。登录 Cookie、`X-Forwarded-Proto`/`For`、WebSocket 与端口配置见 [HTTPS 入口配置](docs/https.md)。
 

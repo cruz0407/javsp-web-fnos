@@ -187,6 +187,11 @@ func (a *App) newDiscoveryClient() *discovery.Client {
 // stubs and wires the A2 scheduler ticks. No listener is opened yet; call
 // Handler()/Listeners() or Start().
 func New(opts Options) (*App, error) {
+	maintenance := os.Getenv("JAVSP_UPGRADE_MAINTENANCE") == "1"
+	if maintenance {
+		opts.DisableManager = true
+		opts.DisableScheduler = true
+	}
 	if err := opts.resolve(); err != nil {
 		return nil, err
 	}
@@ -580,6 +585,11 @@ func New(opts Options) (*App, error) {
 	// frozen middleware chain once, so GZip/asset-cache/panic recovery cover
 	// every route exactly like Python's app-level middleware.
 	app.Handler = server.WithMiddleware(outer)
+	if maintenance {
+		// Return before task, fnOS and preview recovery, indexing and timers.
+		app.Handler = maintenanceHandler(app.Handler)
+		return app, nil
+	}
 
 	// A2 startup recovery (py-final server.py:132 recover_interrupted_tasks):
 	// requeue queued/running tasks before serving; terminal/cancelled rows stay

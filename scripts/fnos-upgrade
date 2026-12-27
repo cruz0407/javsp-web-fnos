@@ -33,28 +33,32 @@ def docker(*args, timeout=30, idle=None, missing=False):
     # Keep daemon errors private (they may contain signed blob URLs).
     require(timeout > 0, 'budget exhausted')
     end = monotonic() + timeout
-    with subprocess.Popen(['docker', *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
-        data = bytearray()
+    with subprocess.Popen(['docker', *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+        data, errors = bytearray(), bytearray()
         try:
             with selectors.DefaultSelector() as selector:
-                selector.register(proc.stdout, selectors.EVENT_READ)
-                while True:
+                selector.register(proc.stdout, selectors.EVENT_READ, data)
+                selector.register(proc.stderr, selectors.EVENT_READ, errors)
+                while selector.get_map():
                     left = end - monotonic()
-                    if left <= 0 or not selector.select(min(left, idle or timeout)):
+                    ready = selector.select(min(left, idle or timeout)) if left > 0 else []
+                    if not ready:
                         raise Retry('timeout')
-                    block = os.read(proc.stdout.fileno(), 65536)
-                    if not block:
-                        break
-                    data.extend(block)
-                    if idle:
-                        del data[:-65536]
-                    require(len(data) <= 16 << 20, 'unexpected Docker response size')
+                    for key, _ in ready:
+                        block = os.read(key.fd, 65536)
+                        if not block:
+                            selector.unregister(key.fd)
+                            continue
+                        key.data.extend(block)
+                        if idle or key.data is errors:
+                            del key.data[:-65536]
+                        require(len(data) <= 16 << 20, 'unexpected Docker response size')
             proc.wait(timeout=max(0.1, end - monotonic()))
         except BaseException:
             proc.kill()
             raise
         if proc.returncode:
-            msg = data.lower()
+            msg = (errors + data).lower()
             if missing and (b'no such image' in msg or b'no such object' in msg):
                 return None
             if re.search(rb'401|403|unauthorized|forbidden|denied', msg):
@@ -197,7 +201,9 @@ def release(a):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('action', choices=['plan', 'prepare'])
+    p.add_argument('action', choices=['plan', 'prepare', 'apply', 'promote', 'rollback'])
+    p.add_argument('--site', type=Path, help='approved local project and hook configuration')
+    p.add_argument('--state', type=Path, help='unique restricted backup and transaction directory')
     p.add_argument('--release', type=Path)
     p.add_argument('--version')
     p.add_argument('--file', type=Path)
@@ -208,12 +214,20 @@ def main():
         p.add_argument('--' + name, type=int, default=default)
     a = p.parse_args()
     require(min(a.connect, a.idle, a.budget) > 0, 'timeouts must be positive')
-    release(a)
+    if a.action in ('plan', 'prepare'):
+        release(a)
+    else:
+        from fnos_cutover import run
+        endpoint = docker('context', 'inspect', '--format', '{{.Endpoints.docker.Host}}').decode().strip()
+        require(endpoint.startswith('unix://') and os.getenv('DOCKER_HOST', endpoint) == endpoint,
+                'local Docker socket required')
+        run(a, docker)
 
 
 if __name__ == '__main__':
     os.umask(0o077)
     try:
         main()
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, KeyError, TypeError, IndexError, RuntimeError, subprocess.SubprocessError,
+            tarfile.TarError) as error:
         sys.exit(str(error) if type(error) in (Retry, ValueError) else 'upgrade stopped: ' + type(error).__name__)
