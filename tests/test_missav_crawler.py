@@ -219,6 +219,7 @@ class MissavCrawlerTests(unittest.TestCase):
         message = str(caught.exception)
         self.assertIn('CookieCloud', message)
         self.assertIn('cf_clearance', message)
+        self.assertIn('未提供任务快照', message)
         self.assertNotIn('Just a moment', message)
         self.assertNotIn('challenge', message)
 
@@ -318,6 +319,52 @@ class MissavCrawlerTests(unittest.TestCase):
             missavfix.parse_data(MovieInfo('???'))
         self.assertEqual(calls, [])
 
+    def test_discovery_request_contract_and_mirror_boundary(self):
+        # Same contract as Go TestFetchMoreHTMLRequestsShape (except scoped cookies).
+        self.network.proxy_free['missav'] = 'https://missav.ws'
+        live = 'https://missav.live/cn/sample-001'
+        ws = 'https://missav.ws/cn/sample-001'
+        headers = {
+            'Accept': 'text/html', 'Accept-Language': 'en,ja;q=0.8',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+                          '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            'Accept-Encoding': 'gzip, deflate',
+        }
+        for target in ('https://missav.ws/other', 'http://missav.live/other',
+                       'https://missav.live:8080/other', 'https://outside.test/other'):
+            with self.subTest(target=target), patch.object(missavfix.request, 'timeout', 12):
+                calls, patcher = self.fetch([response(live, '', 302, {'Location': target}), challenge(ws)])
+                with patcher, self.assertRaises(BrowserChallengeError) as caught:
+                    missavfix.parse_data(MovieInfo('SAMPLE-001'))
+                self.assertEqual([url for url, _ in calls], [live, ws])
+                self.assertIn('missav.ws：', str(caught.exception))
+                self.assertIn('missav.live：error', str(caught.exception))
+                self.assertNotIn('/other', str(caught.exception))
+                for _, kwargs in calls:
+                    self.assertEqual(kwargs['headers'], headers)
+                    self.assertEqual(kwargs['timeout'], (4, 8))
+                    self.assertFalse(kwargs['allow_redirects'])
+                    self.assertEqual(kwargs['cookies'], {})
+
+    def test_challenge_header_stops_redirect_and_keeps_explicit_proxy(self):
+        live = 'https://missav.live/cn/sample-001'
+        ws = 'https://missav.ws/cn/sample-001'
+        proxy = {'https': 'http://proxy.invalid'}
+        calls, patcher = self.fetch([response(live, '', 302, {'Location': '/next', 'cf-mitigated': 'challenge'}),
+                                     response(ws, '', 404)])
+        with patcher, patch.object(missavfix.request, 'proxies', proxy), self.assertRaises(BrowserChallengeError):
+            missavfix.parse_data(MovieInfo('SAMPLE-001'))
+        self.assertEqual([url for url, _ in calls], [live, ws])
+        self.assertTrue(all(kwargs['proxies'] == proxy for _, kwargs in calls))
+
+    def test_discovery_hop_limit_and_shorter_configured_timeout(self):
+        url = 'https://missav.live/cn/sample-001'
+        calls, patcher = self.fetch([response(url, '', 302, {'Location': url})] * 5)
+        with patcher, patch.object(missavfix.request, 'timeout', 2), self.assertRaises(WebsiteError):
+            missavfix._request_candidate(url)
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(calls[0][1]['timeout'], (2, 2))
+
     def test_cookiecloud_cookies_are_selected_per_mirror_domain(self):
         with tempfile.TemporaryDirectory() as directory:
             cookie_file = Path(directory) / 'cookies.json'
@@ -340,16 +387,16 @@ class MissavCrawlerTests(unittest.TestCase):
                     proxy_free={'missav': 'https://missav.ws'},
                     flaresolverr_enabled=False, manual_browser_enabled=False))), \
                     patch.dict(os.environ, {'JAVSP_COOKIECLOUD_FILE': str(cookie_file)}):
-                ws_challenge = challenge('https://missav.ws/cn/sample-001')
-                live_detail = response('https://missav.live/cn/sample-001', DETAIL)
-                calls, patcher = self.fetch([ws_challenge, live_detail])
+                live_challenge = challenge('https://missav.live/cn/sample-001')
+                ws_detail = response('https://missav.ws/cn/sample-001', DETAIL)
+                calls, patcher = self.fetch([live_challenge, ws_detail])
                 with patcher:
                     movie = MovieInfo('SAMPLE-001')
                     missavfix.parse_data(movie)
         self.assertEqual([call[0] for call in calls],
-                         ['https://missav.ws/cn/sample-001', 'https://missav.live/cn/sample-001'])
-        ws_cookies = calls[0][1]['cookies']
-        live_cookies = calls[1][1]['cookies']
+                         ['https://missav.live/cn/sample-001', 'https://missav.ws/cn/sample-001'])
+        live_cookies = calls[0][1]['cookies']
+        ws_cookies = calls[1][1]['cookies']
         self.assertEqual(ws_cookies, {
             'cf_clearance': 'synthetic-ws-clearance',
             '__cf_bm': 'synthetic-ws-bm',
@@ -420,8 +467,9 @@ class MissavCrawlerTests(unittest.TestCase):
                           'wrong': {'value': '1', 'domain': 'missav.live'}},
             'sub.missav.ws': {'sub': '1', '__cf_bm': '1'},
         }
-        calls, patcher = self.fetch([response(live, '', 302, {'Location': target}),
-                                     challenge(target), response('https://missav.ws', '', 404)])
+        ws = 'https://missav.ws/cn/sample-001'
+        calls, patcher = self.fetch([response(live, '', 404),
+                                     response(ws, '', 302, {'Location': target}), challenge(target)])
         with tempfile.TemporaryDirectory() as directory, patcher, \
                 patch.object(missavfix.request, 'cookies', {'legacy': '1'}):
             path = Path(directory) / 'snapshot.json'
@@ -429,13 +477,13 @@ class MissavCrawlerTests(unittest.TestCase):
             os.environ['JAVSP_COOKIECLOUD_FILE'] = str(path)
             with self.assertRaises(BrowserChallengeError) as caught:
                 missavfix.parse_data(MovieInfo('SAMPLE-001'))
-        self.assertEqual(calls[1][0], target)
+        self.assertEqual(calls[2][0], target)
         self.assertEqual(calls[0][1]['cookies'], {'cf_clearance': 'synthetic', 'live': '1'})
-        self.assertEqual(calls[1][1]['cookies'], {'ws': '1', 'sub': '1', '__cf_bm': '1'})
-        self.assertEqual(calls[2][1]['cookies'], {'ws': '1'})
+        self.assertEqual(calls[2][1]['cookies'], {'ws': '1', 'sub': '1', '__cf_bm': '1'})
+        self.assertEqual(calls[1][1]['cookies'], {'ws': '1'})
         self.assertIn('sub.missav.ws', str(caught.exception))
         self.assertIn('缺失或已过期', str(caught.exception))
-        self.assertNotIn('missav.live', str(caught.exception))
+        self.assertIn('missav.live：not_found', str(caught.exception))
         self.assertNotIn('synthetic', str(caught.exception))
 
     def test_registration_and_default_selection_boundaries(self):

@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 import unicodedata
 from html import unescape
@@ -36,13 +37,13 @@ logger = logging.getLogger(__name__)
 
 permanent_url = 'https://missav.live'
 base_url = permanent_url
-# 已知入口；优先使用 network.proxy_free.missav（默认 missav.live），其余作镜像回退。
+# 发现页只访问 .live；配置的合法入口与 .ws 作为独立的后备镜像。
 KNOWN_ROOTS = ('https://missav.live', 'https://missav.ws')
 # 只对这些域名（含子域）发送 CookieCloud Cookie 与解析页面。
 ALLOWED_HOSTS = ('missav.live', 'missav.ws')
 # 页面 fanart 只接受这些图片宿主（含子域），避免把未知小图当作 cover。
 IMAGE_HOSTS = ('surrit.com', 'missav.live', 'missav.ws')
-MAX_REDIRECTS = 4
+MAX_HOPS = 4
 MAX_PLOT_CHARS = 4000
 MAX_TITLE_CHARS = 500
 _NON_FANART_RE = re.compile(
@@ -53,10 +54,15 @@ _CODE_TOKEN_RE = re.compile(r'[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)+')
 _CODE_COMPACT_RE = re.compile(r'(?<![A-Za-z0-9])[A-Za-z]{2,10}\d{1,8}(?![A-Za-z0-9])')
 _SITE_SUFFIX_RE = re.compile(r'(?:\s*[-–—|｜:：]\s*|\s+)MissAV(?:\.(?:ws|live))?\s*$', re.I)
 
-# 保持单一 UA；Cloudflare cf_clearance 与 UA/出口 IP 绑定，两个域名共用同一会话头。
+# 与 discovery.Client.FetchMoreHTML 保持一致；详情页另按每跳 URL 选择任务快照。
 request = Request(cookiecloud_only=True)
-request.headers['Accept'] = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
-request.headers['Accept-Language'] = 'zh-CN,zh;q=0.9,zh-TW;q=0.8,en;q=0.6,ja;q=0.5'
+request.headers = {
+    'Accept': 'text/html',
+    'Accept-Language': 'en,ja;q=0.8',
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+                  '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    'Accept-Encoding': 'gzip, deflate',
+}
 
 
 def normalize_code(value) -> str | None:
@@ -99,13 +105,14 @@ def _allowed_image_host(host) -> bool:
 def _origin(value) -> str:
     try:
         parsed = urlsplit(str(value or '').strip())
+        if parsed.scheme != 'https' or parsed.port not in (None, 443) or parsed.username is not None:
+            return ''
     except ValueError:
         return ''
-    if parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username is not None:
+    host = parsed.hostname or ''
+    if not re.fullmatch(r'[a-z0-9.-]+', host) or not _allowed_host(host):
         return ''
-    if not _allowed_host(parsed.hostname):
-        return ''
-    return urlunsplit((parsed.scheme, parsed.netloc, '', '', ''))
+    return urlunsplit(('https', host.rstrip('.'), '', '', ''))
 
 
 def _configured_root() -> str:
@@ -124,7 +131,7 @@ def _configured_root() -> str:
 
 def _candidate_roots() -> list[str]:
     roots: list[str] = []
-    for root in (_configured_root(), *KNOWN_ROOTS):
+    for root in (permanent_url, _configured_root(), *KNOWN_ROOTS):
         origin = _origin(root)
         if origin and origin not in roots:
             roots.append(origin)
@@ -134,21 +141,32 @@ def _candidate_roots() -> list[str]:
 def _request_candidate(url: str):
     """同站重定向手动跟随；跨站重定向在发送 Cookie 前停止。"""
     current = url
-    for _ in range(MAX_REDIRECTS + 1):
-        if not _origin(current):
-            raise WebsiteError('[missavfix] 跳转到非 MissAV 域名，已停止请求以保护 Cookie')
+    site = None
+    for _ in range(MAX_HOPS):
+        origin = _origin(current)
+        if not origin:
+            raise WebsiteError('[missavfix] 跳转到非 MissAV 域名或不安全地址，已停止请求以保护 Cookie')
+        host = urlsplit(origin).hostname or ''
+        if site is None:
+            site = next(root for root in ALLOWED_HOSTS if host == root or host.endswith('.' + root))
+        elif host != site and not host.endswith('.' + site):
+            raise WebsiteError('[missavfix] 不跟随跨镜像跳转，改用独立入口')
         cookies = request_cookies(request_cookie_entries(current))
         response = bounded_request(
             requests.get, current, headers=request.headers, proxies=request.proxies,
-            cookies=cookies, timeout=request.timeout, allow_redirects=False,
+            cookies=cookies, timeout=(min(4, request.timeout), min(8, request.timeout)),
+            allow_redirects=False,
         )
         if not getattr(response, 'url', None):
             response.url = current
-        if response.status_code in (301, 302, 303, 307, 308):
+        if response.status_code in (301, 302, 303, 307, 308) and not is_challenge(response):
             location = response.headers.get('Location')
             if not location:
                 raise WebsiteError(f'[missavfix] 站点返回 HTTP {response.status_code} 但缺少跳转地址')
-            current = urljoin(current, location)
+            try:
+                current = urljoin(current, location)
+            except ValueError:
+                raise WebsiteError('[missavfix] 跳转地址无效') from None
             continue
         return response, urlsplit(current).hostname, bool(cookies.get('cf_clearance'))
     raise WebsiteError('[missavfix] 页面跳转次数过多')
@@ -358,16 +376,22 @@ def _parse_page(html, final_url: str, requested: str) -> dict:
     }
 
 
-def _challenge_error(challenge_attempts) -> BrowserChallengeError:
+def _challenge_error(challenge_attempts, attempts) -> BrowserChallengeError:
     details = []
     for host, clearance in dict.fromkeys(challenge_attempts):
         if not cf_cookie_passthrough_enabled():
             reason = 'JAVSP_CF_COOKIE_PASSTHROUGH 透传已关闭'
         elif clearance:
             reason = '已携带 cf_clearance 仍被挑战，可能已过期或与 UA/出口 IP 不匹配'
+        elif not os.environ.get('JAVSP_COOKIECLOUD_FILE'):
+            reason = '未提供任务快照，未携带 cf_clearance'
         else:
             reason = 'cf_clearance 缺失或已过期，请核对域名与路径匹配'
         details.append(f'{host}：{reason}')
+    # 只列入口和固定分类，不把请求路径、响应或底层异常放进诊断。
+    others = [f'{urlsplit(url).hostname}：{kind}' for kind, url in attempts if kind != 'challenge']
+    if others:
+        details.append('其他入口：' + '、'.join(others))
     return BrowserChallengeError('MissAV Cloudflare 验证；请检查 CookieCloud 同步后重试；' + '；'.join(details))
 
 
@@ -463,7 +487,7 @@ def _fetch_detail(requested: str):
     if wrong_code is not None:
         raise wrong_code
     if challenge_attempts:
-        raise _challenge_error(challenge_attempts)
+        raise _challenge_error(challenge_attempts, attempts)
     if blocked is not None:
         raise blocked
     if credential is not None:
