@@ -17,6 +17,55 @@ python3 scripts/fnos-upgrade prepare --release release.json --pin "$TRUSTED_SHA2
 
 硬解保存到数据根 `ffmpeg-settings.json`，合法文件（包括关闭）优先于合法环境，再默认 auto。损坏或未知 schema 先备份人工处理。冷启动先验证首帧再打开设置页；重探不保存，验证失败不会改写已选策略。设备缺失须恢复宿主映射，旧 none 需手动选择并保存。
 
+### 正式版本及断网导入
+
+发布者须先给 `fnos-release` 环境配置审批人、保护 `v*` 标签，确认再分发许可和范围，再开启仓库变量 `FNOS_RELEASE_APPROVED=true`。仅 push 正式版本触发；作业按已测试 ID 核对发布摘要，导出唯一版本标签的 gzip `docker save`，在 GitHub Release 长期发布包、`release.json` 和 `SHA256SUMS`。可选环境密钥 `FNOS_RELEASE_SIGNING_KEY` 为 OpenSSL dgst SHA256 支持的 PEM（例如 RSA），签名资产 `release.json.sig`；密钥托管、轮换和公钥带外分发待业主决定。没有密钥时不会生成签名，必须由独立可信渠道确认 release.json 的完整 SHA256。**同站哈希只能防传输损坏**。配置 `JAVSP_RELEASE_PUBLIC_KEY` 或 `--key` 后强制验签，缺签名或错误均拒绝，不降级为仅校验哈希。
+
+```sh
+# 在受限、可写且空间充足的工作目录，保留 scripts 下配套模块
+python3 scripts/fnos-upgrade prepare --version "$VERSION" --pin "$TRUSTED_SHA256"
+# 或 PC 下载元数据、包、签名（若启用）后走局域网，离线端不请求 Release/registry
+python3 scripts/fnos-upgrade prepare --release release.json --file "$ARCHIVE" --pin "$TRUSTED_SHA256"
+```
+
+`--version` 先取可信元数据，按层在线优先，源耗尽才下载整包。中断后重跑，强 ETag、Range 和 Content-Range 一致才续传，否则完整重下（异常 206 需再重跑）；冲突文件先人工隔离。Docker 根目录须在本机可读。load 前验证清单、平台、包大小/哈希、空间及归档唯一 tag，load 后核实 ID/完整 revision。归档哈希不是镜像摘要。未发布的版本不能如此下载，仍可用管理员核准的本地最小清单做预拉。
+
+### 受控切换（试用，先在隔离主机演练）
+
+只支持当前 SQLite 任务库、单实例、本地 Linux Docker socket、同一 Compose v2（支持 `config --hash`）、GNU cp/sync、独立普通目录 bind；不支持数据根是挂载点、内含软链/嵌套挂载、匿名卷、定制启动命令或 pull_policy。必须有宿主执行授权和唯一管理者。无合规钩子则**只用 prepare**。用前备份现有项目并验证可恢复；不要把配置、备份和状态放在项目源码或任一容器挂载内。以下为虚构站点 JSON，实际须列全 bind、devices 和原清单，`image`/`id` 填本次可信 prepare 输出。无硬解要求时明确 `require_hardware: false`，设备列表依旧必须与现场一致。
+
+```json
+{
+  "project": "example", "service": "javsp-web-fnos",
+  "files": ["/example/project/compose.yml"], "env_files": ["/example/project/.env"],
+  "data": "/example/data", "hook": "/example/admin/attest",
+  "mounts": {"/app/data": ["/example/data", true], "/video": ["/example/media", true],
+             "/trim/db": ["/example/db", true], "/trim/img": ["/example/img", true]},
+  "devices": [["/dev/dri/renderD128", "/dev/dri/renderD128", "rwm"], ["/dev/fuse", "/dev/fuse", "rwm"]],
+  "image": "填 verified 本地标签", "id": "填 sha256:配置ID",
+  "require_hardware": true, "backend": "vaapi", "device": "/dev/dri/renderD128"
+}
+```
+
+宿主管理员提供受限可执行钩子 `hook 阶段 状态目录 容器ID`（无容器时最后一个参数为空），限时 30 分钟，失败非零退出，stdout 只返回 JSON，以下字段必须按核验结果为布尔真。**不能用固定返回成功的脚本**。切换期始终保持宿主入口和外部写入冻结，包括失败时；钩子不能自动解冻。
+
+* `freeze`：关闭入口、自动更新及任务/同步，排空并确认其他写入者已停；核实所有额外挂载/服务 env_file/外置插件的备份、ACL、磁盘和停机预算。返回 `ingress_closed,writers_idle,mounts_approved,space_ok`。记录旧版摘要，不调用旧版硬解验证。
+* `snapshot`：旧容器已停，同点快照媒体、飞牛数据库和图目录，并校验恢复点。返回 `media,database,pictures,consistent,restorable`。恢复凭据及引用由宿主管理，升级器不代替快照系统。
+* `verify`：在候选容器内登录，先 POST `/api/ffmpeg/verify` 空对象而不是打开设置页，对比期望策略、库/任务和预设摘要，返回 `login,library,presets,tasks,cold_policy`，严格模式还要 `hardware` 真和 `backend,device` 匹配。可将 `scripts/fnos_probe.py` 的代码通过 `docker exec -i 容器ID python3 -c` 传入旧/新容器，stdin 由本机密钥服务在内存提供含 `login` 对象的 JSON，禁止写入参数、日志、站点清单或备份。freeze 时不传 `baseline`，输出摘要（预设 ID、概览和任务首 50 个 ID/状态及可用总数）；verify 时传 `baseline` 为这些摘要加 `mode` 期望值，直接返回核验 JSON。摘要不是全库一致性证明。
+
+```sh
+# STATE 为此次专用、尚不存在的绝对目录，父目录仅管理员可用
+python3 scripts/fnos-upgrade apply --site "$SITE" --state "$STATE"
+# ready 后二选一：确认放行，或回到旧版
+python3 scripts/fnos-upgrade promote --site "$SITE" --state "$STATE"
+# 或（不在 promote 后运行）：
+python3 scripts/fnos-upgrade rollback --site "$SITE" --state "$STATE"
+```
+
+apply 持项目目录锁，核对 Compose 哈希、设备与挂载、禁拉能力及镜像；停旧服务后复制完整 data 含 WAL，校验权限/属主/哈希、SQLite integrity 和外键，保留原目录 `.old-*`，候选副本换入同一绝对路径。仅测试清单额外设置维护环境，Go 跳过任务恢复和调度，只放行容器内健康与受认证验收路由。容器 healthy、8090 和内部桥默认 8095 `/health` 连续三次成功再验收。失败自动尝试恢复；中断后检查 `journal.json` 和实际容器，放行前用同一参数 rollback，不重跑 apply。若输入漂移或恢复失败，保持冻结，人工检查。备份与渲染清单包含敏感信息，严禁外传。
+
+promote 在启动可写版**之前**记 `released`；此后即使异常也可能已有写入，禁止自动覆盖，立即冻结、保存增量、按下文对账。live 或 restored 验收健康后，把 `live.json` 或 `old.json` 作为原项目最后一份 `-f` 持续使用（下次升级也加入 files），再人工恢复外部服务。勿用裸原清单重建，勿自动 prune、删旧目录或删除仍引用的状态文件。
+
 ## 隔离演练
 
 从 Git 仓库根目录执行。Docker 模式在回环地址使用动态端口，媒体夹具只读，实例的数据目录各自独立。脚本只创建和挂载临时目录，无需飞牛、下载器或媒体服务器凭据。
@@ -119,7 +168,7 @@ printf '%s\n' "$BACKUP"
 ### 切换
 
 1. 将经过验证的 `image: ghcr.io/cruz0407/javsp-web-fnos@sha256:…` 固定在候选 Compose 文件。核对 `docker image inspect` 的架构、配置 ID、`RepoDigests` 和 OCI revision。容器自更新或补丁层状态也须与候选一致。
-2. 从停写备份解包新数据目录，保持 `/app/data`、`/video` 等既有容器路径。候选切换时仅挂载获准的目录。核对 `docker compose -f "$CANDIDATE_COMPOSE" config` 后，以 `docker compose -f "$CANDIDATE_COMPOSE" up -d --no-build` 启动候选。先确认 `/health`、旧 `/`、`/next` 和登录，再核对库、旧预设、配置、历史任务、图片及图搜状态。
+2. 从停写备份解包新数据目录，保持 `/app/data`、`/video` 等既有容器路径。候选切换时仅挂载获准的目录。核对 `docker compose -f "$CANDIDATE_COMPOSE" config` 后，以 `docker compose -f "$CANDIDATE_COMPOSE" up -d --no-build --pull never --no-deps "$SERVICE"` 启动候选。先确认 `/health`、旧 `/`、`/next` 和登录，再核对库、旧预设、配置、历史任务、图片及图搜状态。
 3. 写入启用前完成只读核对，记录数据库和媒体清单与旧实例的差异。用代表性影片核对整理、NFO、封面、剧照和飞牛直达。试运行同步后逐步恢复下载联动、整理计划、飞牛定时和刮削后同步。记录首个实际写入任务及修改路径，保留回滚窗口内的任务和文件变更表。
 
 ### 回滚和迁移期间新增写入的处理
