@@ -148,6 +148,45 @@ jobs:
           print("go-utls fingerprint OK:", tls["ja3"])
           PY
 
+  regression:
+    name: Production Python fixtures and frontend tests
+    permissions:
+      contents: read
+    # Match go-prod, including manual verification builds on other branches.
+    if: >-
+      github.ref == 'refs/heads/main' ||
+      startsWith(github.ref, 'refs/tags/v') ||
+      github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            tests/requirements.txt
+      - name: Run offline Python fixtures
+        env:
+          PYTHONPATH: .:vendor/JavSP
+        run: |
+          python -m pip install pytest httpx -r requirements.txt \
+            -r tests/requirements.txt
+          python -m pytest -q tests/test_missav*.py \
+            tests/test_movie_copy.py tests/test_cookiecloud_only.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Frontend typecheck and unit tests
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend run typecheck
+          npm --prefix frontend test
+
   go-prod:
     # Item 189 P20: main (and v* tags) publish the Go production image built
     # from Dockerfile.go under the historical production tag convention
@@ -160,7 +199,7 @@ jobs:
     outputs:
       digest: ${{ steps.published.outputs.digest }}
       tested: ${{ steps.published.outputs.tested }}
-    needs: go
+    needs: [go, regression]
     if: >-
       github.ref == 'refs/heads/main' ||
       startsWith(github.ref, 'refs/tags/v') ||
@@ -204,6 +243,8 @@ jobs:
             type=raw,value=latest,enable={{is_default_branch}}
             type=ref,event=tag
             type=sha
+
+      - uses: docker/setup-buildx-action@v3
 
       - name: Build Go production image
         uses: docker/build-push-action@v6
@@ -391,6 +432,24 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
           docker exec -i go-prod-smoke python3 - <<'PY'
           import json, pathlib, sqlite3
+          import requests
+
+          # Synthetic data only. Never log the session or responses.
+          with requests.Session() as client:
+              client.trust_env = False
+              base = 'http://127.0.0.1:8090/api'
+              options = dict(timeout=15, allow_redirects=False)
+              fixture = {'username': 'admin', 'password': 'admin'}
+              login = client.post(base + '/auth/login', json=fixture, **options)
+              if login.status_code != 200 or login.json()['role'] != 'admin':
+                  raise SystemExit('fixture login failed')
+              page = client.get(base + '/tasks?view=all&limit=50', **options)
+              if page.status_code != 200 or not any(
+                  row['id'] == 'preview-real' for row in page.json()['items']
+              ):
+                  raise SystemExit('migrated task missing from task API')
+          print('Fixture login and task API OK')
+
           data = pathlib.Path('/app/data')
           tasks = json.loads((data / 'tasks.json').read_text(encoding='utf-8'))
           assert any(t['id'] == 'preview-real' for t in tasks), tasks

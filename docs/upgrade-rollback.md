@@ -2,6 +2,8 @@
 
 此文档包含合成样本演练和正式切换步骤。正式切换由 NAS 管理员在预约窗口执行。GitHub Actions 构建并发布镜像，NAS 上的部署独立执行。
 
+生产镜像由 `Dockerfile.go` 构建。源码验证按 [README](../README.md#本地构建-go-生产镜像仅隔离验证) 在隔离环境运行，不使用指向旧 `Dockerfile` 的 `docker-compose.build.yml` 覆盖原项目。升级保留原 Compose 和环境文件：旧服务运行时用 [scripts/fnos-upgrade](../scripts/fnos-upgrade) 完成 `plan` 和 `prepare`，确认旧镜像可回退；停写后完成一致备份、校验和恢复验证，再切换。以下命令从仓库根目录执行，其他工作目录请改用脚本实际路径。
+
 ## fnOS 原项目预拉（Linux 宿主，Python 3.10+、Docker CLI、Buildx、Compose v2）
 
 先在原项目目录核对项目名、服务名、所有 `-f` 和 `--env-file`、绝对数据源、媒体/飞牛库/图目录、8090/8091、网络、restart、组权限、浏览器和懒加载环境。保留既有 `/dev/dri/renderD128`、`/dev/fuse`，无设备不新增，不开 privileged。新装示例不是迁移文件。勿复制 inspect 原文或凭据到工单。确认宿主使用本地 daemon，镜像站只用各自的授权，不要配置全局 mirror 或共享上游凭据。
