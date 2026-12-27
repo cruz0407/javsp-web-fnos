@@ -1,6 +1,7 @@
 """CookieCloud cookie bridge for a single JavSP worker process."""
 import json
 import os
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -96,6 +97,45 @@ def cookie_entries_for_url(url):
     result = {}
     for _, cookies in sorted(matches, key=lambda item: len(item[0])):
         result.update({name: dict(entry) for name, entry in cookies.items()})
+    return result
+
+
+def cf_cookie_passthrough_enabled():
+    return os.environ.get('JAVSP_CF_COOKIE_PASSTHROUGH', '1').strip().lower() not in ('0', 'false', 'off', 'no')
+
+
+def request_cookie_entries(url):
+    """Select snapshot metadata for one HTTP hop, not a redirect chain."""
+    target = urlsplit(url)
+    host, path = target.hostname or '', target.path or '/'
+    now = time.time()
+    result = {}
+    for name, entry in cookie_entries_for_url(url).items():
+        domain = entry['domain'].lower().lstrip('.')
+        if not domain or not (host == domain or host.endswith('.' + domain)):
+            continue
+        scope = entry['path']
+        if path != scope and not path.startswith(scope.rstrip('/') + '/'):
+            continue
+        if entry['secure'] and target.scheme != 'https':
+            continue
+        if entry['expires'] is not None and not entry['expires'] > now:
+            continue
+        key = name.lower()
+        if key == '_cfuvid' or key.startswith('__cf_chl'):
+            continue
+        if key in ('cf_clearance', '__cf_bm') and not cf_cookie_passthrough_enabled():
+            continue
+        result[name] = entry
+    return result
+
+
+def request_cookies(entries, defaults=None):
+    # Script defaults are not a source of CF credentials, even when passthrough is on.
+    result = {name: value for name, value in (defaults or {}).items()
+              if name.lower() not in ('_cfuvid', 'cf_clearance', '__cf_bm')
+              and not name.lower().startswith('__cf_chl')}
+    result.update({name: entry['value'] for name, entry in entries.items()})
     return result
 
 

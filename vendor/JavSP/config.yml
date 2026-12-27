@@ -92,10 +92,10 @@ crawler:
   ai_enabled: false
   ai_fallback_only: true
   # 要使用的爬虫列表（汇总数据时从前到后进行）
-  # airavfix、javlibfix、missavfix 可单独选用；其余可用来源见 Web 的爬虫目录。
+  # JavLibrary 仅在其他来源均未成功时最后执行；airavfix、missavfix 可单独选用。
   # avsox 的搜索页 2026-12 实测只剩跳转壳页，保留脚本供旧预设和自定义源使用，不再进入新默认。
   selection:
-    normal: [jabusfix, javdbfix, javlib, jav321fix, mgstage, prestige]
+    normal: [jabusfix, javdbfix, jav321fix, mgstage, prestige, javlibfix]
     fc2: [fc2, javdbfix, javmenu, fc2ppvdb]
     cid: [fanza]
     getchu: [dl_getchu]

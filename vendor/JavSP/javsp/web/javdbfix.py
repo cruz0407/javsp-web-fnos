@@ -4,9 +4,10 @@ import re
 from urllib.parse import urljoin, urlsplit, urlunsplit, urlencode
 
 from javsp.web.base import Request, resp2html
-from javsp.cookiecloud import cookies_for_url
+from lxml.etree import ParserError
+from requests.exceptions import RequestException
 from javsp.web.exceptions import (
-    CrawlerError, CredentialError, MovieDuplicateError, MovieNotFoundError,
+    CredentialError, MovieDuplicateError, MovieNotFoundError,
     SiteBlocked, SitePermissionError, WebsiteError,
 )
 from javsp.config import Cfg, CrawlerID
@@ -27,16 +28,13 @@ def select_base_url():
     if (
         parsed.scheme not in ('http', 'https')
         or not parsed.hostname
+        or parsed.username is not None
     ):
         return permanent_url
     return configured.rstrip('/')
 
 
 base_url = select_base_url()
-request = Request(use_scraper=True)
-request.headers['Accept-Language'] = (
-    'zh-CN,zh;q=0.9,zh-TW;q=0.8,en-US;q=0.7,en;q=0.6,ja;q=0.5'
-)
 
 
 def class_xpath(tag, name):
@@ -55,19 +53,16 @@ def first(node, expression):
     return values[0] if values else None
 
 
-def require(node, expression, field, url):
+def require(node, expression, field):
     value = first(node, expression)
     if value is None:
-        title = ' '.join(node.xpath('//title/text()'))
-        raise WebsiteError(
-            f'[javdbfix-v3] 缺少{field}，url={url}，页面标题={title!r}'
-        )
+        raise WebsiteError(f'[javdbfix-v3] 缺少{field}')
     return value
 
 
 def create_request(previous=None):
-    """沿用 JavBus 的 scraper 与重建会话思路，保留原有网络设置。"""
-    req = Request(use_scraper=True)
+    """重建请求时保留网络设置，不沿用上一镜像的 Cookie。"""
+    req = Request(cookiecloud_only=True)
     if previous is not None:
         req.headers.update(previous.headers)
         req.proxies = previous.proxies
@@ -78,14 +73,17 @@ def create_request(previous=None):
     return req
 
 
+request = create_request()
+
+
 def candidate_urls(url):
     parsed = urlsplit(url)
     configured = str(Cfg().network.proxy_free[CrawlerID.javdb] or '').strip()
-    roots = [base_url, configured, permanent_url, 'https://javdb.com']
+    roots = [base_url, configured, permanent_url]
     result = [url]
     for root in roots:
         target = urlsplit(root or '')
-        if target.scheme != 'https' or not target.hostname:
+        if target.scheme != 'https' or not target.hostname or target.username is not None:
             continue
         candidate = urlunsplit((target.scheme, target.netloc, parsed.path, parsed.query, ''))
         if candidate not in result:
@@ -94,67 +92,53 @@ def candidate_urls(url):
 
 
 def get_html_wrapper(url):
-    """JavBus 风格的镜像回退与会话重建，使用 Docker 内置 CookieCloud。"""
-    global request, base_url
+    """每个入口最多两次；挑战、登录、权限和限流错误不切换入口。"""
+    global base_url
     url = urljoin(base_url.rstrip('/') + '/', url)
     failures = []
     for candidate in candidate_urls(url):
         # 每个域名至多两次请求：初次访问、一次全新会话。
-        request = create_request(request)
-        for attempt in range(2):
-            if attempt:
-                request = create_request(request)
+        for _ in range(2):
+            req = create_request(request)
             try:
-                response = request.get(candidate, delay_raise=True)
-            except Exception as exc:
-                failures.append(f'{candidate}: 请求异常({type(exc).__name__})')
-                logger.debug('JavDB 请求异常', exc_info=True)
-                break
-            cookie_names = sorted(cookies_for_url(candidate))
-            if response.status_code == 429:
-                raise SiteBlocked(
-                    f'[javdbfix-v3] JavDB: HTTP 429 请求频率限制，'
-                    f'停止重试；url={response.url}'
-                )
-            html = None
-            title = ''
-            if response.content.strip():
-                try:
-                    html = resp2html(response)
-                    title = ' '.join(html.xpath('//title/text()'))[:200]
-                except Exception as exc:
-                    failures.append(f'{candidate}: 页面解析异常({type(exc).__name__})')
-                    break
-            challenge = (
-                response.status_code in (403, 503)
-                or response.headers.get('cf-mitigated', '').lower() == 'challenge'
-                or title.lower().strip().startswith(('just a moment', 'attention required', 'redirecting'))
-            )
-            if challenge:
-                failures.append(
-                    f'{candidate}: 第{attempt + 1}次 HTTP {response.status_code}；'
-                    f'cf-mitigated={response.headers.get("cf-mitigated", "")}；'
-                    f'页面标题={title!r}；Cookie名称={cookie_names}'
-                )
+                response = req.get(candidate, delay_raise=True)
+            except RequestException as exc:
+                failures.append(type(exc).__name__)
                 continue
+            status = response.status_code
+            if status == 429:
+                raise SiteBlocked('JavDB: HTTP 429 请求频率限制，停止重试')
+            if status == 403:
+                raise SiteBlocked('JavDB: HTTP 403 请求被拒绝')
+            if status == 401:
+                raise CredentialError('JavDB: HTTP 401，请检查该域名 CookieCloud 同步')
+            if status in (500, 502, 503, 504):
+                failures.append(f'HTTP {status}')
+                continue
+            if not 200 <= status < 300:
+                raise WebsiteError(f'JavDB: HTTP {status}')
             path = urlsplit(response.url).path.lower()
             if path.rstrip('/') == '/login' or path.startswith('/login/'):
-                raise CredentialError(
-                    f'JavDB: 返回登录页，请检查该域名 CookieCloud 同步；url={response.url}'
-                )
+                raise CredentialError('JavDB: 返回登录页，请检查该域名 CookieCloud 同步')
             if path.rstrip('/').split('/')[-1] in ('pay', 'payments', 'subscribe'):
-                raise SitePermissionError(f'JavDB: 返回权限页面，url={response.url}')
-            if response.status_code >= 400:
-                raise WebsiteError(f'JavDB: HTTP {response.status_code}，url={response.url}')
-            if html is None:
-                raise WebsiteError(f'JavDB: 收到空响应，url={response.url}')
+                raise SitePermissionError('JavDB: 返回权限页面')
+            if not response.content.strip():
+                failures.append('空响应')
+                continue
+            try:
+                html = resp2html(response)
+            except (ParserError, ValueError) as exc:
+                raise WebsiteError(f'JavDB: 页面解析异常({type(exc).__name__})') from None
+            if html.xpath('string(//title)').strip().lower().startswith('redirecting'):
+                failures.append('镜像停放页')
+                continue
             if html.xpath("//form[contains(@action, '/login')]//input[@type='password']"):
-                raise CredentialError(f'JavDB: 返回登录表单，url={response.url}')
+                raise CredentialError('JavDB: 返回登录表单，请检查 CookieCloud 同步')
             final = urlsplit(response.url)
             base_url = urlunsplit((final.scheme, final.netloc, '', '', ''))
             return html
-    raise SiteBlocked(
-        '[javdbfix-v3] scraper、重建会话和候选镜像均未取得页面。详情：'
+    raise WebsiteError(
+        '[javdbfix-v3] 入口与镜像均未取得页面：'
         + ' | '.join(failures)
     )
 
@@ -237,10 +221,7 @@ def parse_data(movie: MovieInfo):
     if not matches:
         listing = html.xpath(class_xpath('*', 'movie-list'))
         if not listing and not found_ids:
-            title = ' '.join(html.xpath('//title/text()'))
-            raise WebsiteError(
-                f'[javdbfix-v3] 缺少搜索结果区域，url={search_url}，页面标题={title!r}'
-            )
+            raise WebsiteError('[javdbfix-v3] 缺少搜索结果区域')
         raise MovieNotFoundError(__name__, movie.dvdid, found_ids)
     if len(matches) > 1:
         raise MovieDuplicateError(__name__, movie.dvdid, len(matches))
@@ -252,12 +233,12 @@ def parse_data(movie: MovieInfo):
         parse_card(movie, box, new_url)
         return
 
-    container = require(detail, class_xpath('div', 'video-detail'), '详情区域', new_url)
-    info = require(container, class_xpath('*', 'movie-panel-info'), '影片信息区域', new_url)
-    title_node = require(container, class_xpath('*', 'current-title'), '影片标题', new_url)
+    container = require(detail, class_xpath('div', 'video-detail'), '详情区域')
+    info = require(container, class_xpath('*', 'movie-panel-info'), '影片信息区域')
+    title_node = require(container, class_xpath('*', 'current-title'), '影片标题')
     title = text(title_node)
     if not title:
-        raise WebsiteError(f'[javdbfix-v3] 影片标题为空，url={new_url}')
+        raise WebsiteError('[javdbfix-v3] 影片标题为空')
     dvdid = field_text(info, ('番號', '番号', '識別碼')) or movie.dvdid
     movie.dvdid = dvdid
     parsed = urlsplit(new_url)

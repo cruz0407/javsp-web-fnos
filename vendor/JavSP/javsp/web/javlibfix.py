@@ -1,8 +1,4 @@
-"""JavLibrary v4：配套公共 FlareSolverr、CookieCloud 与 NAS 人工验证。
-
-需使用已更新的 javsp-web-fnos。在实际使用的预设“网络”开启 FlareSolverr，
-按需开启人工接管。无需在脚本内另填服务地址或复制 Cookie。
-"""
+"""JavLibrary 最后兜底：先用 CookieCloud，明确挑战时可交给任务人工窗口。"""
 import logging
 from urllib.parse import urlencode, urlsplit, urlunsplit
 
@@ -10,15 +6,14 @@ import requests
 
 from javsp.config import Cfg, CrawlerID
 from javsp.datatype import MovieInfo
-from javsp.flaresolverr import is_challenge
 from javsp.web._javlib_detail import parse_detail, select_detail_url
 from javsp.web.base import Request, resp2html
-from javsp.web.exceptions import CrawlerError, CredentialError, BrowserChallengeError, SiteBlocked, SitePermissionError, WebsiteError
+from javsp.web.exceptions import CrawlerError, CredentialError, SiteBlocked, SitePermissionError, WebsiteError
 
 logger = logging.getLogger(__name__)
 permanent_url = 'https://www.javlibrary.com'
 base_url = permanent_url
-request = Request(use_scraper=True)
+request = Request(manual_on_challenge=True)
 request.headers['Accept-Language'] = 'zh-TW,zh;q=0.9,zh-CN;q=0.8,en;q=0.5'
 
 
@@ -39,24 +34,17 @@ def candidate_urls(url):
 
 
 def get_page(url):
-    """公共 Request 负责自动/人工验证、域名 Cookie 和有限等待预算。"""
+    """公共 Request 按域选择 CookieCloud 快照并限制等待时间。"""
     global base_url
     failures = []
     for candidate in candidate_urls(url):
         try:
             response = request.get(candidate, delay_raise=True)
-        except BrowserChallengeError as exc:
-            failures.append(f'{urlsplit(candidate).hostname}: {exc}')
-            continue
-        except (CredentialError, SitePermissionError, SiteBlocked, WebsiteError):
-            raise  # 不吞掉取消、站点权限或非挑战类故障
         except requests.RequestException as exc:
             failures.append(f'{urlsplit(candidate).hostname}: {type(exc).__name__}')
             continue
         if response.status_code == 429:
             raise SiteBlocked('[javlibfix-v4] HTTP 429，站点限流，停止重试')
-        if is_challenge(response):
-            raise SiteBlocked('[javlibfix-v4] 仍返回 CF 挑战，请检查测试预设的 FlareSolverr 或人工接管设置')
         if not 200 <= response.status_code < 300:
             raise WebsiteError(f'[javlibfix-v4] 网站返回 HTTP {response.status_code}')
         if not response.content.strip():
