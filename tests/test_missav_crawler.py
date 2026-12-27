@@ -58,7 +58,8 @@ class MissavCrawlerTests(unittest.TestCase):
         )
         self.config = SimpleNamespace(network=self.network)
         self.enterContext(patch.object(missavfix, 'Cfg', return_value=self.config))
-        self.enterContext(patch.object(missavfix, 'manual_page', return_value=None))
+        self.enterContext(patch('javsp.flaresolverr.manual_solve', side_effect=AssertionError))
+        self.enterContext(patch('javsp.flaresolverr.solve', side_effect=AssertionError))
         self.enterContext(patch.dict(os.environ, {}, clear=False))
         os.environ.pop('JAVSP_COOKIECLOUD_FILE', None)
         os.environ.pop('JAVSP_CF_COOKIE_PASSTHROUGH', None)
@@ -401,24 +402,41 @@ class MissavCrawlerTests(unittest.TestCase):
         self.assertNotIn('synthetic-stale', message)
         self.assertNotIn('Just a moment', message)
 
-    def test_browser_fallback_is_only_used_after_cookiecloud_and_mirrors_when_enabled(self):
-        self.network.flaresolverr_enabled = True
-        first = challenge('https://missav.live/cn/sample-001')
-        second = challenge('https://missav.ws/cn/sample-001')
-        solved = response('https://missav.live/cn/sample-001', DETAIL)
-        calls, patcher = self.fetch([first, second])
-        with patcher, patch.object(missavfix, 'browser_fallback', return_value=solved) as fallback:
-            movie = MovieInfo('SAMPLE-001')
-            missavfix.parse_data(movie)
-        fallback.assert_called_once()
-        self.assertEqual(fallback.call_args.args[1], 'https://missav.live/cn/sample-001')
-        self.assertEqual(movie.title, 'Synthetic title')
-        self.network.flaresolverr_enabled = False
-        calls, patcher = self.fetch([first, second])
-        with patcher, patch.object(missavfix, 'browser_fallback') as fallback, \
-                self.assertRaises(BrowserChallengeError):
-            missavfix.parse_data(MovieInfo('SAMPLE-001'))
-        fallback.assert_not_called()
+    def test_challenge_never_uses_browser_even_when_enabled(self):
+        self.network.manual_browser_enabled = self.network.flaresolverr_enabled = True
+        os.environ['JAVSP_CF_COOKIE_PASSTHROUGH'] = '0'
+        with patch.object(missavfix, 'manual_page', create=True, side_effect=AssertionError), \
+                patch.object(missavfix, 'browser_fallback', create=True, side_effect=AssertionError), \
+                self.assertRaisesRegex(BrowserChallengeError, '透传已关闭'):
+            self.parse([challenge(root) for root in missavfix.KNOWN_ROOTS])
+
+    def test_redirect_uses_only_scoped_snapshot_and_final_host_for_challenge(self):
+        live = 'https://missav.live/cn/sample-001'
+        target = 'https://sub.missav.ws/cn/sample-001'
+        snapshot = {
+            'missav.live': {'cf_clearance': 'synthetic', 'live': '1'},
+            'missav.ws': {'ws': '1', 'cf_clearance': {'value': 'synthetic', 'expires': 1},
+                          'other': {'value': '1', 'path': '/elsewhere'},
+                          'wrong': {'value': '1', 'domain': 'missav.live'}},
+            'sub.missav.ws': {'sub': '1', '__cf_bm': '1'},
+        }
+        calls, patcher = self.fetch([response(live, '', 302, {'Location': target}),
+                                     challenge(target), response('https://missav.ws', '', 404)])
+        with tempfile.TemporaryDirectory() as directory, patcher, \
+                patch.object(missavfix.request, 'cookies', {'legacy': '1'}):
+            path = Path(directory) / 'snapshot.json'
+            path.write_text(json.dumps(snapshot), encoding='utf-8')
+            os.environ['JAVSP_COOKIECLOUD_FILE'] = str(path)
+            with self.assertRaises(BrowserChallengeError) as caught:
+                missavfix.parse_data(MovieInfo('SAMPLE-001'))
+        self.assertEqual(calls[1][0], target)
+        self.assertEqual(calls[0][1]['cookies'], {'cf_clearance': 'synthetic', 'live': '1'})
+        self.assertEqual(calls[1][1]['cookies'], {'ws': '1', 'sub': '1', '__cf_bm': '1'})
+        self.assertEqual(calls[2][1]['cookies'], {'ws': '1'})
+        self.assertIn('sub.missav.ws', str(caught.exception))
+        self.assertIn('缺失或已过期', str(caught.exception))
+        self.assertNotIn('missav.live', str(caught.exception))
+        self.assertNotIn('synthetic', str(caught.exception))
 
     def test_registration_and_default_selection_boundaries(self):
         self.assertIn('missavfix', built_in_paths())

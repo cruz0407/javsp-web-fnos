@@ -79,7 +79,8 @@ class MissavCopyChainTests(unittest.TestCase):
         )
         self.config = SimpleNamespace(network=self.network)
         self.enterContext(patch.object(missavfix, 'Cfg', return_value=self.config))
-        self.enterContext(patch.object(missavfix, 'manual_page', return_value=None))
+        self.enterContext(patch('javsp.flaresolverr.manual_solve', side_effect=AssertionError))
+        self.enterContext(patch('javsp.flaresolverr.solve', side_effect=AssertionError))
         self.enterContext(patch.object(missavfix, 'IMAGE_HOSTS', ('img.example.test',)))
         self.enterContext(patch.dict(os.environ, {}, clear=False))
         os.environ.pop('JAVSP_COOKIECLOUD_FILE', None)
@@ -181,16 +182,23 @@ class MissavCopyChainTests(unittest.TestCase):
                 self.assertEqual(caught.exception.attempts[0]['result'], 'timeout')
 
     def test_blocked_missav_attempt_is_classified(self):
+        self.network.manual_browser_enabled = True
+
         def fake_response_with_header(method, url, **kwargs):
+            self.assertEqual(kwargs['cookies'], {'cf_clearance': 'synthetic'})
             reply = response(url, '<html>Just a moment...</html>', 403)
             reply.headers['cf-mitigated'] = 'challenge'
             return reply
 
-        with patch.object(missavfix, 'bounded_request', side_effect=fake_response_with_header), \
+        entries = {'cf_clearance': {'value': 'synthetic'}}
+        with patch.object(missavfix, 'request_cookie_entries', return_value=entries), \
+                patch.object(missavfix, 'bounded_request', side_effect=fake_response_with_header), \
                 self.assertRaises(movie_copy.CopyError) as caught:
             movie_copy.fetch_copy('SAMPLE-001', network={}, crawlers=['missavfix'], config={})
         self.assertEqual(caught.exception.attempts[0]['result'], 'blocked')
         self.assertIn('CookieCloud', str(caught.exception))
+        self.assertIn('出口 IP', str(caught.exception))
+        self.assertNotIn('synthetic', str(caught.exception))
 
 
 if __name__ == '__main__':

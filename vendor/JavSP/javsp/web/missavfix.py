@@ -3,15 +3,12 @@
 可选修复版来源，默认不进入任何刮削/文案预设。站点只提供封面横图与简介，
 不提供剧照：本模块从不写入 ``preview_pics`` / ``preview_pic_groups``。
 
-Cloudflare 挑战优先使用项目现有 CookieCloud 注入（按请求域名匹配
-``missav.live`` / ``missav.ws`` 及其子域），不绕过验证；没有有效 Cookie 时
-按镜像（.ws / .live）回退，仍失败则交给现有 FlareSolverr/人工验证语义
-（仅当预设显式开启），最后如实报错。错误信息不含 Cookie 值或原始 HTML。
+每跳仅从任务 CookieCloud 快照按域注入（missav.live / missav.ws 及其子域）。
+遇挑战按镜像回退，仍失败则脱敏提示同步，不调用人工验证或 FlareSolverr。
 """
 from __future__ import annotations
 
 import logging
-import os
 import re
 import unicodedata
 from html import unescape
@@ -20,12 +17,11 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 import requests
 
 from javsp.config import Cfg, CrawlerID
-from javsp.cookiecloud import cookie_entries_for_url
+from javsp.cookiecloud import cf_cookie_passthrough_enabled, request_cookie_entries, request_cookies
 from javsp.datatype import MovieInfo
-from javsp.flaresolverr import fallback as browser_fallback
-from javsp.flaresolverr import is_challenge, manual_page
+from javsp.flaresolverr import is_challenge
 from javsp.network_budget import bounded_request
-from javsp.web.base import Request, _browser_cookies, resp2html
+from javsp.web.base import Request, resp2html
 from javsp.web.exceptions import (
     BrowserChallengeError,
     CredentialError,
@@ -49,7 +45,6 @@ IMAGE_HOSTS = ('surrit.com', 'missav.live', 'missav.ws')
 MAX_REDIRECTS = 4
 MAX_PLOT_CHARS = 4000
 MAX_TITLE_CHARS = 500
-_CF_COOKIE_NAMES = frozenset(('cf_clearance', '__cf_bm'))
 _NON_FANART_RE = re.compile(
     r'(?:^|[/_.-])(?:poster|thumb|thumbnail|preview|sample|still|small|mini)(?:[/_.-]|$)', re.I)
 _LOGIN_PATHS = ('/login', '/signin', '/sign_in', '/users/sign_in', '/doc/driver-verify',
@@ -59,7 +54,7 @@ _CODE_COMPACT_RE = re.compile(r'(?<![A-Za-z0-9])[A-Za-z]{2,10}\d{1,8}(?![A-Za-z0
 _SITE_SUFFIX_RE = re.compile(r'(?:\s*[-–—|｜:：]\s*|\s+)MissAV(?:\.(?:ws|live))?\s*$', re.I)
 
 # 保持单一 UA；Cloudflare cf_clearance 与 UA/出口 IP 绑定，两个域名共用同一会话头。
-request = Request()
+request = Request(cookiecloud_only=True)
 request.headers['Accept'] = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
 request.headers['Accept-Language'] = 'zh-CN,zh;q=0.9,zh-TW;q=0.8,en;q=0.6,ja;q=0.5'
 
@@ -101,10 +96,6 @@ def _allowed_image_host(host) -> bool:
     return any(host == root or host.endswith('.' + root) for root in IMAGE_HOSTS)
 
 
-def _cf_cookie_passthrough_enabled() -> bool:
-    return os.environ.get('JAVSP_CF_COOKIE_PASSTHROUGH', '1').strip().lower() not in ('0', 'false', 'off', 'no')
-
-
 def _origin(value) -> str:
     try:
         parsed = urlsplit(str(value or '').strip())
@@ -140,68 +131,26 @@ def _candidate_roots() -> list[str]:
     return roots
 
 
-def _cookiecloud_cookies(url: str) -> dict[str, str]:
-    """CookieCloud cookies for one URL, matching discovery's safe filtering.
-
-    Always drops in-progress challenge cookies (``_cfuvid`` / ``__cf_chl*``);
-    keeps ``cf_clearance`` / ``__cf_bm`` only while
-    ``JAVSP_CF_COOKIE_PASSTHROUGH`` is enabled (default). Host matching is done
-    by ``cookie_entries_for_url`` so ``missav.ws`` never receives
-    ``missav.live`` cookies and vice versa.
-    """
-    result: dict[str, str] = {}
-    for name, entry in cookie_entries_for_url(url).items():
-        lowered = str(name).lower()
-        if lowered == '_cfuvid' or lowered.startswith('__cf_chl'):
-            continue
-        if lowered in _CF_COOKIE_NAMES and not _cf_cookie_passthrough_enabled():
-            continue
-        value = entry.get('value') if isinstance(entry, dict) else entry
-        if value is None:
-            continue
-        result[str(name)] = str(value)
-    return result
-
-
-def _network():
-    try:
-        return Cfg().network
-    except Exception:  # noqa: BLE001 - tests and standalone usage may not load config
-        return None
-
-
 def _request_candidate(url: str):
     """同站重定向手动跟随；跨站重定向在发送 Cookie 前停止。"""
     current = url
-    network = _network()
     for _ in range(MAX_REDIRECTS + 1):
-        parsed = urlsplit(current)
-        if parsed.scheme not in ('http', 'https') or not _allowed_host(parsed.hostname):
+        if not _origin(current):
             raise WebsiteError('[missavfix] 跳转到非 MissAV 域名，已停止请求以保护 Cookie')
-        manual = None
-        if network is not None:
-            manual = manual_page(current, network, _browser_cookies(current, request.cookies))
-        if manual is not None:
-            response = manual
-        else:
-            cookies = {**_cookiecloud_cookies(current), **request.cookies}
-            response = bounded_request(
-                requests.get, current, headers=request.headers, proxies=request.proxies,
-                cookies=cookies, timeout=request.timeout, allow_redirects=False,
-            )
+        cookies = request_cookies(request_cookie_entries(current))
+        response = bounded_request(
+            requests.get, current, headers=request.headers, proxies=request.proxies,
+            cookies=cookies, timeout=request.timeout, allow_redirects=False,
+        )
         if not getattr(response, 'url', None):
             response.url = current
         if response.status_code in (301, 302, 303, 307, 308):
             location = response.headers.get('Location')
             if not location:
                 raise WebsiteError(f'[missavfix] 站点返回 HTTP {response.status_code} 但缺少跳转地址')
-            target = urljoin(current, location)
-            target_parsed = urlsplit(target)
-            if target_parsed.scheme not in ('http', 'https') or not _allowed_host(target_parsed.hostname):
-                raise WebsiteError('[missavfix] 跳转到非 MissAV 域名，已停止请求以保护 Cookie')
-            current = target
+            current = urljoin(current, location)
             continue
-        return response
+        return response, urlsplit(current).hostname, bool(cookies.get('cf_clearance'))
     raise WebsiteError('[missavfix] 页面跳转次数过多')
 
 
@@ -410,17 +359,16 @@ def _parse_page(html, final_url: str, requested: str) -> dict:
 
 
 def _challenge_error(challenge_attempts) -> BrowserChallengeError:
-    hosts = sorted({urlsplit(url).hostname or '' for url, _, _ in challenge_attempts if url})
-    names = '、'.join(hosts) or 'missav.live、missav.ws'
-    if any(clearance for _, _, clearance in challenge_attempts):
-        return BrowserChallengeError(
-            f'MissAV 返回 Cloudflare 人机验证；已携带 CookieCloud 中 {names} 的 Cookie，'
-            '但未通过验证，cf_clearance 可能已过期或与当前出口 IP/UA 不匹配，请更新 CookieCloud 后重试'
-        )
-    return BrowserChallengeError(
-        f'MissAV 要求 Cloudflare 人机验证；CookieCloud 未提供 {names} 的有效 cf_clearance/__cf_bm'
-        '（或 JAVSP_CF_COOKIE_PASSTHROUGH 已关闭），请同步或更新 CookieCloud 后重试'
-    )
+    details = []
+    for host, clearance in dict.fromkeys(challenge_attempts):
+        if not cf_cookie_passthrough_enabled():
+            reason = 'JAVSP_CF_COOKIE_PASSTHROUGH 透传已关闭'
+        elif clearance:
+            reason = '已携带 cf_clearance 仍被挑战，可能已过期或与 UA/出口 IP 不匹配'
+        else:
+            reason = 'cf_clearance 缺失或已过期，请核对域名与路径匹配'
+        details.append(f'{host}：{reason}')
+    return BrowserChallengeError('MissAV Cloudflare 验证；请检查 CookieCloud 同步后重试；' + '；'.join(details))
 
 
 def _is_login_page(response, html) -> bool:
@@ -445,7 +393,7 @@ def _fetch_detail(requested: str):
     for root in roots:
         url = f'{root}/cn/{_slug(requested)}'
         try:
-            response = _request_candidate(url)
+            response, host, clearance = _request_candidate(url)
         except requests.Timeout as exc:
             last_timeout = exc
             attempts.append(('timeout', url))
@@ -466,8 +414,7 @@ def _fetch_detail(requested: str):
         if status == 429:
             raise SiteBlocked('[missavfix] HTTP 429 请求频率限制，已停止重试')
         if is_challenge(response):
-            clearance = bool(set(_cookiecloud_cookies(url)) & _CF_COOKIE_NAMES)
-            challenge_attempts.append((url, response, clearance))
+            challenge_attempts.append((host, clearance))
             attempts.append(('challenge', url))
             continue
         if status == 401:
@@ -516,17 +463,6 @@ def _fetch_detail(requested: str):
     if wrong_code is not None:
         raise wrong_code
     if challenge_attempts:
-        network = _network()
-        if network is not None and (
-            getattr(network, 'flaresolverr_enabled', False) is True
-            or getattr(network, 'manual_browser_enabled', False) is True
-        ):
-            url, response, _ = challenge_attempts[0]
-            solved = browser_fallback(response, url, network, _browser_cookies(url, request.cookies))
-            if solved is not None and not is_challenge(solved) and 200 <= solved.status_code < 300:
-                html = resp2html(solved)
-                return _parse_page(html, solved.url, requested), solved
-            raise _challenge_error(challenge_attempts)
         raise _challenge_error(challenge_attempts)
     if blocked is not None:
         raise blocked
