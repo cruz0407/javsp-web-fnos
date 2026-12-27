@@ -7,25 +7,27 @@ Only neutral mock identifiers and synthetic HTML are used.
 from __future__ import annotations
 
 import ast
-from datetime import timedelta
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
 import os
-from pathlib import Path
 import sys
 import threading
 import time
-from types import SimpleNamespace
 import unittest
+from datetime import timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import import_module
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 import requests
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'vendor/JavSP'))
-from javsp import flaresolverr, progress
-from javsp.web import exceptions
+flaresolverr = import_module('javsp.flaresolverr')
+exceptions = import_module('javsp.web.exceptions')
 
 
 class FakeMovieInfo:
@@ -55,7 +57,7 @@ class ManualEndpoint:
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *args):
+            def log_message(self, format, *args):
                 pass
 
             def _reply(self, payload):
@@ -149,21 +151,22 @@ class DeferralTests(unittest.TestCase):
             self.enterContext(patch.dict(sys.modules, loaded))
         else:
             modules.update(loaded)
-        namespace = dict(
-            Movie=object, MovieInfo=FakeMovieInfo, List=list, threading=threading,
-            time=time, sys=sys, requests=requests, tqdm=type('UnusedTqdm', (), {}),
-            logger=logging.getLogger('manual-deferral-test'), logging=logging,
-            Cfg=lambda cfg=config: cfg,
-            progress_event=lambda stage, **fields: events.append({'stage': stage, **fields}),
-            progress_enabled=lambda: False,
-            fallback_media_type_id=lambda: 'normal',
-            is_cid_media_type=lambda value: value == 'cid',
-        )
+        namespace: dict[str, Any] = {
+            'Movie': object, 'MovieInfo': FakeMovieInfo, 'List': list, 'threading': threading,
+            'time': time, 'sys': sys, 'requests': requests, 'tqdm': type('UnusedTqdm', (), {}),
+            'logger': logging.getLogger('manual-deferral-test'), 'logging': logging,
+            'Cfg': lambda: config,
+            'progress_event': lambda stage, **fields: events.append({'stage': stage, **fields}),
+            'progress_enabled': lambda: False,
+            'fallback_media_type_id': lambda: 'normal',
+            'is_cid_media_type': lambda value: value == 'cid',
+        }
         namespace.update({name: getattr(exceptions, name) for name in exceptions.__all__})
         tree = ast.parse((ROOT / 'vendor/JavSP/javsp/__main__.py').read_text(encoding='utf-8'))
         function = next(node for node in tree.body
                         if isinstance(node, ast.FunctionDef) and node.name == 'parallel_crawler')
-        exec(compile(ast.Module(body=[function], type_ignores=[]), 'parallel_crawler', 'exec'), namespace)
+        # Only the checked-in dispatcher is loaded; importing the entire CLI starts application setup.
+        exec(compile(ast.Module(body=[function], type_ignores=[]), 'parallel_crawler', 'exec'), namespace)  # noqa: S102
         return namespace['parallel_crawler'], events
 
     def network(self):
@@ -203,9 +206,8 @@ class DeferralTests(unittest.TestCase):
         result = {}
         worker = threading.Thread(target=lambda: result.update(crawl(self.movie())))
         worker.start()
-        self.assertTrue(entered.wait(2))
         self.assertTrue(other_started.wait(2))
-        time.sleep(.15)
+        self.assertFalse(entered.wait(.15))
         self.assertEqual(self.endpoint.fetches, [], 'manual verification must stay deferred')
         self.assertTrue(worker.is_alive(), 'JavLibrary must wait for the other source decision')
         release.set()
@@ -216,7 +218,7 @@ class DeferralTests(unittest.TestCase):
         self.assertEqual(self.endpoint.fetches, [], 'no browser session may be requested')
         statuses = [(event.get('status'), event.get('reason', ''))
                     for event in self.crawler_events(events)]
-        self.assertIn(('skipped', '其他来源已成功，未创建 JavLibrary 人工验证'), statuses)
+        self.assertIn(('skipped', '其他来源已成功，跳过 JavLibrary 兜底'), statuses)
 
     def test_late_successful_source_after_a_failure_skips_manual_verification(self):
         entered = threading.Event()
@@ -238,8 +240,7 @@ class DeferralTests(unittest.TestCase):
         result = {}
         worker = threading.Thread(target=lambda: result.update(crawl(self.movie())))
         worker.start()
-        self.assertTrue(entered.wait(2))
-        time.sleep(.15)
+        self.assertFalse(entered.wait(.15))
         self.assertEqual(self.endpoint.fetches, [])
         release.set()
         worker.join(3)
@@ -265,8 +266,7 @@ class DeferralTests(unittest.TestCase):
         result = {}
         worker = threading.Thread(target=lambda: result.update(crawl(self.movie())))
         worker.start()
-        self.assertTrue(entered.wait(2))
-        time.sleep(.15)
+        self.assertFalse(entered.wait(.15))
         self.assertEqual(self.endpoint.fetches, [], 'manual verification must wait for all sources')
         release.set()
         worker.join(3)
@@ -321,17 +321,22 @@ class DeferralTests(unittest.TestCase):
         self.assertEqual(result['javlibfix'].title, 'manual ABC-123')
         self.assertEqual(len(self.endpoint.fetches), 1)
 
-    def test_unverified_javlibrary_result_keeps_priority_and_never_requests_manual(self):
+    def test_no_javlibrary_parser_runs_after_success_even_for_old_presets(self):
+        calls = []
+
         def javlib(info):
+            calls.append('started')
             info.title = 'javlib plain result'
 
         def other(info):
             info.title = 'other plain result'
 
-        crawl, _ = self.load_crawler({'javlibfix': javlib, 'other': other})
-        result = crawl(self.movie())
-        self.assertEqual(list(result), ['javlibfix', 'other'])
-        self.assertEqual(result['javlibfix'].title, 'javlib plain result')
+        for name in ('javlibfix', 'javlib'):
+            crawl, events = self.load_crawler({name: javlib, 'other': other})
+            result = crawl(self.movie())
+            self.assertEqual(list(result), ['other'])
+            self.assertEqual([e['status'] for e in self.crawler_events(events, name)], ['skipped'])
+        self.assertEqual(calls, [])
         self.assertEqual(self.endpoint.fetches, [])
 
     def test_repeated_movies_in_one_task_use_independent_deferral_gates(self):
@@ -372,7 +377,7 @@ class DeferralTests(unittest.TestCase):
             info.url = response.url
 
         def other_a(info):
-            entered_a.wait(2)
+            entered_a.wait(.1)
             info.title = 'round A success'
 
         def other_b(info):
@@ -432,8 +437,58 @@ class DeferralTests(unittest.TestCase):
                    if event.get('status') == 'skipped']
         self.assertTrue(all('抓取时间已用完' in reason for reason in skipped))
 
+    def test_skipped_and_unavailable_sources_do_not_block_last_source(self):
+        def ordinary(info):
+            raise AssertionError('health-skipped source must not run')
+
+        def library(info):
+            info.title = 'fallback'
+
+        crawl, events = self.load_crawler({'javlibfix': library, 'ordinary': ordinary},
+            selection={'normal': ['javlibfix', 'missing', 'ordinary']})
+        with patch.dict(os.environ, JAVSP_WEB_SKIP_SOURCES='["ordinary"]'):
+            self.assertEqual(list(crawl(self.movie())), ['javlibfix'])
+        self.assertEqual([e['status'] for e in self.crawler_events(events, 'ordinary')], ['skipped'])
+
+    def test_real_javlibfix_uses_snapshot_then_task_window_only_after_failure(self):
+        base = import_module('javsp.web.base')
+        javlibfix = import_module('javsp.web.javlibfix')
+        network = self.network()
+        network.flaresolverr_enabled = True
+        network.proxy_free = {}
+        cfg = SimpleNamespace(network=network)
+        challenge = requests.Response()
+        challenge.status_code = 403
+        challenge.headers['cf-mitigated'] = 'challenge'
+        challenge._content = b'fixture'
+
+        def other(info):
+            self.endpoint.other_failed.set()
+            raise exceptions.WebsiteError('fixture')
+
+        def library(info):
+            response, _ = javlibfix.get_page('https://library.example.test/mock')
+            info.title = 'fixture'
+            info.url = response.url
+
+        crawl, _ = self.load_crawler({'javlibfix': library, 'other': other})
+        with patch.object(base, 'Cfg', return_value=cfg), patch.object(javlibfix, 'Cfg', return_value=cfg), \
+                patch.object(javlibfix.request, 'timeout', 1), \
+                patch.object(javlibfix, 'base_url', 'https://library.example.test'), \
+                patch.object(base, 'bounded_request', return_value=challenge) as direct, \
+                patch.object(flaresolverr, 'solve') as solver, patch.dict(os.environ, JAVSP_COOKIECLOUD_FILE=''):
+            result = crawl(self.movie())
+            self.assertEqual(list(result), ['javlibfix'])
+            self.assertEqual(len(self.endpoint.fetches), 1)
+            self.assertTrue(self.endpoint.fetches[0]['after_failure'])
+            self.endpoint.error = '人工验证已取消'
+            self.assertEqual(crawl(self.movie()), {})
+            self.assertEqual(len(self.endpoint.fetches), 2)
+            self.assertEqual(direct.call_count, 2)
+            solver.assert_not_called()
+
     def test_task_scope_cancellation_removes_waiting_manual_session_and_jobs(self):
-        from javsp_web.browser_manager import BrowserManager
+        BrowserManager = import_module('javsp_web.browser_manager').BrowserManager
 
         class ChallengeDriver:
             def __init__(self):

@@ -3,15 +3,14 @@ import logging
 from urllib.parse import urlencode, urlsplit
 
 
-from javsp.web.base import Request, read_proxy, resp2html
+from javsp.web.base import Request, resp2html
 from javsp.web._javlib_detail import parse_detail, select_detail_url
-from javsp.web.proxyfree import get_proxy_free_url
 from javsp.config import Cfg, CrawlerID
 from javsp.datatype import  MovieInfo
 
 
 # 初始化Request实例
-request = Request(use_scraper=True)
+request = Request(cookiecloud_only=True)
 
 logger = logging.getLogger(__name__)
 permanent_url = 'https://www.javlibrary.com'
@@ -19,29 +18,11 @@ base_url = ''
 
 
 def init_network_cfg():
-    """设置合适的代理模式和base_url"""
-    request.timeout = 5
-    proxy_free_url = get_proxy_free_url('javlib')
-    urls = [str(Cfg().network.proxy_free[CrawlerID.javlib]), permanent_url]
-    if proxy_free_url and proxy_free_url not in urls:
-        urls.insert(1, proxy_free_url)
-    # 使用代理容易触发IUAM保护，先尝试不使用代理访问
-    proxy_cfgs = [{}, read_proxy()] if Cfg().network.proxy_server else [{}]
-    for proxies in proxy_cfgs:
-        request.proxies = proxies
-        for url in urls:
-            if proxies == {} and url == permanent_url:
-                continue
-            try:
-                resp = request.get(url, delay_raise=True)
-                if resp.status_code == 200:
-                    request.timeout = Cfg().network.timeout.seconds
-                    return url
-            except Exception as e:
-                logger.debug(f"Fail to connect to '{url}': {e}")
-    logger.warning('无法绕开JavLib的反爬机制')
-    request.timeout = Cfg().network.timeout.seconds
-    return permanent_url
+    """旧预设仍可选择 javlib；不再预探测多个入口或切换代理。"""
+    network = Cfg().network
+    if network.proxy_server:
+        return permanent_url
+    return str(network.proxy_free.get(CrawlerID.javlib) or permanent_url)
 
 
 # TODO: 发现JavLibrary支持使用cid搜索，会直接跳转到对应的影片页面，也许可以利用这个功能来做cid到dvdid的转换
@@ -50,7 +31,6 @@ def parse_data(movie: MovieInfo):
     global base_url
     if not base_url:
         base_url = init_network_cfg()
-        logger.debug(f"JavLib网络配置: {base_url}, proxy={request.proxies}")
     requested = movie.dvdid.strip()
     url = base_url.rstrip('/') + '/cn/vl_searchbyid.php?' + urlencode({'keyword': requested})
     resp = request.get(url)

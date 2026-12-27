@@ -3,7 +3,11 @@ import os
 import threading
 import time
 import unittest
+from importlib import import_module
 from unittest.mock import patch
+
+bm = import_module('javsp_web.browser_manager')
+vnc = import_module('javsp_web.vnc_proxy')
 
 
 class Driver:
@@ -20,11 +24,10 @@ class Driver:
 
 class ManualBrowserTests(unittest.TestCase):
     def setUp(self):
-        from javsp_web.browser_manager import BrowserManager
         self.drivers=[]
         def create(proxy):
             driver=Driver();self.drivers.append(driver);return driver
-        self.manager=BrowserManager(driver_factory=create, desktop_lock=threading.Lock())
+        self.manager=bm.BrowserManager(driver_factory=create, desktop_lock=threading.Lock())
         self.addCleanup(self.manager.shutdown)
         self.env=self.manager.register_scope('test')
         self.token=self.env['JAVSP_MANUAL_BROWSER_TOKEN']
@@ -131,7 +134,10 @@ class ManualBrowserTests(unittest.TestCase):
         worker.start()
         try:
             deadline=time.monotonic()+2
-            while time.monotonic()<deadline and not self.manager.status():time.sleep(.01)
+            # An opening session can be published before the driver exists or navigates.
+            while time.monotonic() < deadline and not any(s['status'] == 'waiting' for s in self.manager.status()):
+                time.sleep(.01)
+            self.assertTrue(any(s['status'] == 'waiting' for s in self.manager.status()))
             self.drivers[0].current_url='https://other.test/login';self.drivers[0].page_source='<html><title>Other</title></html>'
             worker.join(2)
             self.assertFalse(worker.is_alive());self.assertEqual(result,[]);self.assertIn('其他网站',errors[0])
@@ -265,8 +271,7 @@ class ManualBrowserTests(unittest.TestCase):
         self.assertIn('Film metadata',self.manager.fetch(fresh['JAVSP_MANUAL_BROWSER_TOKEN'],'https://site.test/',2,{},'')['response'])
 
     def test_disabled_browser_environment_fails_closed_and_releases_desktop(self):
-        from javsp_web.browser_manager import BrowserManager, create_driver
-        manager=BrowserManager(driver_factory=create_driver,desktop_lock=threading.Lock())
+        manager=bm.BrowserManager(driver_factory=bm.create_driver,desktop_lock=threading.Lock())
         self.addCleanup(manager.shutdown)
         env=manager.register_scope('disabled')
         with patch.dict(os.environ,{'JAVSP_GOOGLE_BROWSER_VNC':'0'}):
@@ -279,7 +284,6 @@ class ManualBrowserTests(unittest.TestCase):
     def test_first_manual_verification_waits_for_late_x11_display_then_starts(self):
         from pathlib import Path
         import shutil, tempfile
-        from javsp_web import browser_manager as bm
         tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, tmp, True)
         manager = bm.BrowserManager(driver_factory=self.manager.driver_factory, desktop_lock=threading.Lock())
         self.addCleanup(manager.shutdown)
@@ -298,7 +302,6 @@ class ManualBrowserTests(unittest.TestCase):
     def test_missing_x11_display_reports_browser_start_error(self):
         from pathlib import Path
         import shutil, tempfile
-        from javsp_web import browser_manager as bm
         tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, tmp, True)
         manager = bm.BrowserManager(driver_factory=self.manager.driver_factory, desktop_lock=threading.Lock())
         self.addCleanup(manager.shutdown)
@@ -347,7 +350,7 @@ class _FakeWebSocket:
 
 class DesktopHubTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        from javsp_web.vnc_proxy import DesktopHub
+        DesktopHub = vnc.DesktopHub
         self.hub=DesktopHub();self.events=[];self.gate=asyncio.Event();self.writers=[]
     async def asyncTearDown(self):
         self.gate.set();self.hub.revoke()
@@ -361,7 +364,7 @@ class DesktopHubTests(unittest.IsolatedAsyncioTestCase):
             if time.monotonic()>deadline:self.fail('condition not reached')
             await asyncio.sleep(.01)
     def _start(self,ws,allowed):
-        from javsp_web.vnc_proxy import forward_vnc
+        forward_vnc = vnc.forward_vnc
         return asyncio.create_task(forward_vnc(ws,allowed,ws.name,desktop_hub=self.hub))
 
     async def test_reconnect_and_session_switch_close_previous_stream_before_connecting(self):

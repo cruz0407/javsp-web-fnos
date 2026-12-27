@@ -10,8 +10,8 @@ from unittest.mock import patch
 
 import requests
 import yaml
-from lxml import html
 
+html = import_module('lxml.html')
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'vendor/JavSP'))
 sources = import_module('javsp.crawler_sources')
@@ -44,8 +44,9 @@ class OfficialCrawlerTests(unittest.TestCase):
         self.assertTrue(names <= built_ins.keys())
         defaults = yaml.safe_load((ROOT / 'vendor/JavSP/config.yml').read_text(encoding='utf-8'))
         active = set().union(*defaults['crawler']['selection'].values())
-        self.assertTrue({'jabusfix', 'javdbfix', 'jav321fix', 'javlib'} <= active)
-        self.assertFalse(active & {'airavfix', 'javlibfix', 'javbus', 'javdb', 'jav321', 'airav'})
+        self.assertTrue({'jabusfix', 'javdbfix', 'jav321fix', 'javlibfix'} <= active)
+        self.assertEqual(defaults['crawler']['selection']['normal'][-1], 'javlibfix')
+        self.assertFalse(active & {'airavfix', 'javlib', 'javbus', 'javdb', 'jav321', 'airav'})
         # avsox 搜索页已失效，不再进入新默认；脚本仍保留供旧预设与自定义源使用。
         self.assertNotIn('avsox', active)
         self.assertIn('avsox', built_ins)

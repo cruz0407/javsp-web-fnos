@@ -1,4 +1,4 @@
-"""JavLibrary：使用公共 CookieCloud 请求入口，遇挑战停止。"""
+"""JavLibrary 最后兜底：先用 CookieCloud，明确挑战时可交给任务人工窗口。"""
 import logging
 from urllib.parse import urlencode, urlsplit, urlunsplit
 
@@ -13,7 +13,7 @@ from javsp.web.exceptions import CrawlerError, CredentialError, SiteBlocked, Sit
 logger = logging.getLogger(__name__)
 permanent_url = 'https://www.javlibrary.com'
 base_url = permanent_url
-request = Request(cookiecloud_only=True)
+request = Request(manual_on_challenge=True)
 request.headers['Accept-Language'] = 'zh-TW,zh;q=0.9,zh-CN;q=0.8,en;q=0.5'
 
 

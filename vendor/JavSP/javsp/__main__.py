@@ -72,7 +72,7 @@ def resolve_alias(name):
 
 def import_crawlers():
     """Migrate a task snapshot before importing any crawler modules."""
-    from javsp.crawler_sources import built_in_paths, custom_directory, custom_paths, load_crawler, migrate_selection
+    from javsp.crawler_sources import built_in_paths, crawler_site, custom_directory, custom_paths, load_crawler, migrate_selection
 
     disabled = set(json.loads(os.environ.get('JAVSP_WEB_DISABLED_BUILT_INS', '[]')))
     config = Cfg().crawler
@@ -94,7 +94,8 @@ def import_crawlers():
                     logger.debug('Unable to load crawler %s', name, exc_info=True)
             if loaded[name]:
                 valid.append(name)
-        config.selection[group] = valid
+        # Reorder only this worker's snapshot; never rewrite a saved preset.
+        config.selection[group] = sorted(valid, key=lambda name: crawler_site(name) == 'javlib')
     for warning in warnings:
         logger.warning(warning)
         progress_event('notice', message=warning)
@@ -206,11 +207,19 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
         mark_crawler_complete(key)
 
     def run_worker(parser, info, retry, key):
-        from contextlib import nullcontext
-        from javsp.flaresolverr import defer_manual_verification
-        gate = defer_manual_verification(authorize_manual) if key in javlib_keys else nullcontext()
-        with event_scope.bind(), gate:
+        from javsp.web.exceptions import ManualVerificationDeferred
+        with event_scope.bind():
             try:
+                # Gate the parser itself, not just a possible browser handoff.
+                if key in javlib_keys:
+                    try:
+                        await_library_turn()
+                    except ManualVerificationDeferred as exc:
+                        if event_scope.accepting():
+                            progress_event('crawler', name=threading.current_thread().name,
+                                           status='skipped', reason=str(exc))
+                            mark_crawler_complete(key)
+                        return
                 with network_deadline(max(0.0, deadline - time.monotonic())):
                     wrapper(parser, info, retry, key)
             except requests.exceptions.Timeout:
@@ -245,9 +254,9 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
     crawler_total = len(all_info)
     thread_pool = []
     custom = custom_paths(custom_directory())
-    # JavLibrary manual verification waits until every other enabled source
-    # has finished without a usable result. The gate belongs to this round.
+    # CID fallback expansion may append more ordinary sources after JavLibrary.
     javlib_keys = {key for key in all_info if crawler_site(key) == 'javlib'}
+    all_info = dict(sorted(all_info.items(), key=lambda item: item[0] in javlib_keys))
     other_pending = {key for key in all_info if key not in javlib_keys}
     other_success = False
     manual_condition = threading.Condition()
@@ -262,12 +271,12 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
                 other_success = True
             manual_condition.notify_all()
 
-    def authorize_manual():
+    def await_library_turn():
         from javsp.web.exceptions import ManualVerificationDeferred
         with manual_condition:
             while True:
                 if other_success:
-                    raise ManualVerificationDeferred('其他来源已成功，未创建 JavLibrary 人工验证')
+                    raise ManualVerificationDeferred('其他来源已成功，跳过 JavLibrary 兜底')
                 if not other_pending:
                     return
                 if not event_scope.accepting():

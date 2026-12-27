@@ -104,15 +104,12 @@ def cf_cookie_passthrough_enabled():
     return os.environ.get('JAVSP_CF_COOKIE_PASSTHROUGH', '1').strip().lower() not in ('0', 'false', 'off', 'no')
 
 
-def request_cookies(url, defaults=None):
-    """Select snapshot values for one HTTP hop, not a redirect chain."""
+def request_cookie_entries(url):
+    """Select snapshot metadata for one HTTP hop, not a redirect chain."""
     target = urlsplit(url)
     host, path = target.hostname or '', target.path or '/'
     now = time.time()
-    # Script defaults are not a source of CF credentials, even when passthrough is on.
-    result = {name: value for name, value in (defaults or {}).items()
-              if name.lower() not in ('_cfuvid', 'cf_clearance', '__cf_bm')
-              and not name.lower().startswith('__cf_chl')}
+    result = {}
     for name, entry in cookie_entries_for_url(url).items():
         domain = entry['domain'].lower().lstrip('.')
         if not domain or not (host == domain or host.endswith('.' + domain)):
@@ -129,7 +126,16 @@ def request_cookies(url, defaults=None):
             continue
         if key in ('cf_clearance', '__cf_bm') and not cf_cookie_passthrough_enabled():
             continue
-        result[name] = entry['value']
+        result[name] = entry
+    return result
+
+
+def request_cookies(entries, defaults=None):
+    # Script defaults are not a source of CF credentials, even when passthrough is on.
+    result = {name: value for name, value in (defaults or {}).items()
+              if name.lower() not in ('_cfuvid', 'cf_clearance', '__cf_bm')
+              and not name.lower().startswith('__cf_chl')}
+    result.update({name: entry['value'] for name, entry in entries.items()})
     return result
 
 

@@ -17,7 +17,8 @@ from requests.models import Response
 
 from javsp.config import Cfg
 from javsp.artwork_validation import validate_image, check_response_artwork
-from javsp.cookiecloud import cookie_entries_for_url, cookies_for_url, request_cookies, cf_cookie_passthrough_enabled
+from javsp.cookiecloud import (cookie_entries_for_url, cookies_for_url, request_cookie_entries,
+                               request_cookies, cf_cookie_passthrough_enabled)
 from javsp.flaresolverr import fallback as browser_fallback, manual_page, is_challenge
 from javsp.progress import enabled as progress_enabled
 from javsp.network_budget import bounded_request, network_deadline, check_deadline, request_timeout, response_chunks
@@ -56,15 +57,18 @@ def read_proxy():
 # 处理网络请求的类，它带有默认的属性，但是也可以在各个抓取器模块里进行进行定制
 class Request():
     """作为网络请求出口并支持各个模块定制功能"""
-    def __init__(self, use_scraper=False, *, cookiecloud_only=False) -> None:
-        self.cookiecloud_only = cookiecloud_only
+    def __init__(self, use_scraper=False, *, cookiecloud_only=False, manual_on_challenge=False) -> None:
+        if cookiecloud_only and manual_on_challenge:
+            raise ValueError('CookieCloud-only 不允许人工验证')
+        self.manual_on_challenge = manual_on_challenge
+        self._use_snapshot = cookiecloud_only or manual_on_challenge
         # 必须使用copy()，否则各个模块对headers的修改都将会指向本模块中定义的headers变量，导致只有最后一个对headers的修改生效
         self.headers = headers.copy()
         self.cookies = {}
 
         self.proxies = read_proxy()
         self.timeout = Cfg().network.timeout.total_seconds()
-        if cookiecloud_only or not use_scraper:
+        if self._use_snapshot or not use_scraper:
             self.scraper = None
             self.__get = requests.get
             self.__post = requests.post
@@ -101,12 +105,18 @@ class Request():
                 if target.scheme not in ('http', 'https') or not target.hostname or target.username is not None:
                     raise WebsiteError('无效的站点地址')
                 defaults = self.cookies if target[:2] == origin else {}
-                snapshot = request_cookies(url, defaults)
+                entries = request_cookie_entries(url)
+                snapshot = request_cookies(entries, defaults)
                 response = bounded_request(
                     method, url, headers=self.headers, proxies=self.proxies,
                     cookies=snapshot, timeout=self.timeout,
                     allow_redirects=False, **({'data': data} if data is not None else {}))
                 if is_challenge(response):
+                    # Only JavLibrary opts in. Never invoke the legacy solve/fallback chain.
+                    if self.manual_on_challenge and method == requests.get:
+                        network = Cfg().network
+                        if getattr(network, 'manual_browser_enabled', False) is True:
+                            break
                     if not cf_cookie_passthrough_enabled():
                         reason = 'CF Cookie 透传已禁用'
                     elif not snapshot.get('cf_clearance'):
@@ -123,10 +133,19 @@ class Request():
                     method, data = requests.get, None
                 elif data is not None and urlsplit(url)[:2] != origin:
                     raise WebsiteError('拒绝跨站重发请求数据')
-        raise WebsiteError('站点重定向次数过多')
+            else:
+                raise WebsiteError('站点重定向次数过多')
+
+        # The operator window has its own timeout under the outer scrape deadline,
+        # not the short HTTP redirect budget. No retry on cancellation or timeout.
+        from javsp.flaresolverr import manual_solve
+        try:
+            return manual_solve(url, network, entries)
+        except requests.Timeout:
+            raise WebsiteError('人工验证等待超时') from None
 
     def get(self, url, delay_raise=False):
-        if self.cookiecloud_only:
+        if self._use_snapshot:
             return self._snapshot_request(self.__get, url, delay_raise)
         cookies = {**cookies_for_url(url), **self.cookies}
         browser_cookies = _browser_cookies(url, self.cookies)
@@ -143,7 +162,7 @@ class Request():
         return r
 
     def post(self, url, data, delay_raise=False):
-        if self.cookiecloud_only:
+        if self._use_snapshot:
             return self._snapshot_request(self.__post, url, delay_raise, data)
         cookies = {**cookies_for_url(url), **self.cookies}
         r = bounded_request(self.__post, url,
@@ -157,7 +176,7 @@ class Request():
         return r
 
     def head(self, url, delay_raise=True):
-        if self.cookiecloud_only:
+        if self._use_snapshot:
             return self._snapshot_request(self.__head, url, delay_raise)
         cookies = {**cookies_for_url(url), **self.cookies}
         r = bounded_request(self.__head, url,

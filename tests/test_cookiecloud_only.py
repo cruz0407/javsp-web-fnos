@@ -72,7 +72,7 @@ class CookieOnlyTests(unittest.TestCase):
     def test_challenge_never_enters_browser_or_returns_page(self):
         network = base.Cfg().network.model_copy(update={'manual_browser_enabled': True, 'flaresolverr_enabled': False})
         with patch.object(base, 'Cfg', return_value=SimpleNamespace(network=network)):
-            for name in ('javlibfix', 'jabusfix', 'javdbfix', 'jav321fix', 'airavfix'):
+            for name in ('javlib', 'jabusfix', 'javdbfix', 'jav321fix', 'airavfix'):
                 with self.subTest(name=name):
                     req = load_crawler(name).request
                     self.fetch.return_value = page(403, '<title>Just a moment</title>cloudflare private')
@@ -83,6 +83,33 @@ class CookieOnlyTests(unittest.TestCase):
         self.fetch.return_value.headers['cf-mitigated'] = 'challenge'
         with self.assertRaisesRegex(SiteBlocked, '缺失|过期'):
             req.post('https://missing.test', {})
+
+    def test_javlibfix_no_window_if_disabled_or_no_challenge(self):
+        req = load_crawler('javlibfix').request
+        manual = self.enterContext(patch('javsp.flaresolverr.manual_solve'))
+        network = base.Cfg().network.model_copy(update={'manual_browser_enabled': True, 'flaresolverr_enabled': True})
+        with patch.object(base, 'Cfg', return_value=SimpleNamespace(network=network)):
+            for status in (200, 403, 429, 503):
+                self.fetch.return_value = page(status)
+                self.assertEqual(req.get(URL, delay_raise=True).status_code, status)
+        with patch.object(base, 'Cfg', return_value=SimpleNamespace(network=SimpleNamespace(manual_browser_enabled=False))):
+            self.fetch.return_value = page(403, '<title>Just a moment</title>cloudflare')
+            with self.assertRaisesRegex(SiteBlocked, 'CookieCloud'):
+                req.get(URL)
+        manual.assert_not_called()
+
+    def test_javlibfix_window_receives_only_scoped_snapshot_metadata(self):
+        req = load_crawler('javlibfix').request
+        manual = self.enterContext(patch('javsp.flaresolverr.manual_solve', return_value=page()))
+        network = base.Cfg().network.model_copy(update={'manual_browser_enabled': True, 'flaresolverr_enabled': True})
+        self.fetch.return_value = page(403, '<title>Just a moment</title>cloudflare')
+        with patch.object(base, 'Cfg', return_value=SimpleNamespace(network=network)):
+            req.get(URL)
+        self.fetch.assert_called_once()
+        manual.assert_called_once()
+        entries = manual.call_args.args[2]
+        self.assertEqual(set(entries), set(self.fetch.call_args.kwargs['cookies']))
+        self.assertEqual(entries['cf_clearance']['domain'], 'example.test')
 
     def test_enabled_legacy_services_are_not_used_either(self):
         network = base.Cfg().network.model_copy(update={'manual_browser_enabled': True, 'flaresolverr_enabled': True})
