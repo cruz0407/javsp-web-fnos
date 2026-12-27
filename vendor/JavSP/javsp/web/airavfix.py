@@ -19,7 +19,7 @@ from javsp.web.parsing import artwork_url
 
 
 # 新站无 Cloudflare 挑战，实测单次响应 <1.5s；保留 20 秒下限容忍偶发慢响应。
-request = Request()
+request = Request(cookiecloud_only=True)
 request.headers['Accept-Language'] = 'zh-TW,zh;q=0.9'
 request.timeout = max(20, Cfg().network.timeout.total_seconds())
 
@@ -41,9 +41,9 @@ def _fetch(url, dvdid):
     if response.status_code == 404:
         raise MovieNotFoundError(__name__, dvdid)
     if response.status_code in (401, 403, 429):
-        raise SiteBlocked(f'airav: 请求被拒绝，status={response.status_code}, url={response.url}')
+        raise SiteBlocked(f'airav: 请求被拒绝，status={response.status_code}')
     if response.status_code >= 400:
-        raise WebsiteError(f'airav: 非预期状态码 {response.status_code}，url={response.url}')
+        raise WebsiteError(f'airav: 非预期状态码 {response.status_code}')
     return resp2html(response)
 
 

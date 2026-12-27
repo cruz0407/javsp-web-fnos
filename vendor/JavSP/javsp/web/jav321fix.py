@@ -6,13 +6,19 @@ from urllib.parse import urljoin, urlsplit
 from requests.exceptions import RequestException
 from urllib3.exceptions import HTTPError as Urllib3HTTPError
 
-from javsp.web.base import get_html, post_html
-from javsp.web.exceptions import CrawlerError, MovieNotFoundError
+from javsp.web.base import Request, parse_post_html
+from javsp.web.exceptions import CrawlerError, MovieNotFoundError, SiteBlocked
 from javsp.datatype import MovieInfo
 from javsp.artwork_validation import candidate_url
 
 logger = logging.getLogger(__name__)
 base_url = 'https://www.jav321.com'
+request = Request(cookiecloud_only=True)
+get_html = request.get_html
+
+
+def post_html(url, data):
+    return parse_post_html(request.post(url, data), url)
 
 
 def artwork_candidates(html, cid):
@@ -61,8 +67,10 @@ def find_detail(requested_id):
         if '/search' in paths and not dvdid:
             raise MovieNotFoundError(__name__, requested_id)
         raise ValueError(f'jav321 {requested_id}：搜索响应中没有匹配的影片详情')
+    except SiteBlocked:
+        raise
     except (OSError, RequestException, Urllib3HTTPError, CrawlerError, ValueError) as search_error:
-        failures = [f"POST /search：{type(search_error).__name__}: {search_error}"]
+        failures = [f"POST /search：{type(search_error).__name__}"]
         match = re.fullmatch(r'([a-z0-9]+)[-_]([0-9]{1,8})', requested_id, re.IGNORECASE)
         if match:
             prefix, number = match.groups()
@@ -71,15 +79,17 @@ def find_detail(requested_id):
                 url = f'{base_url}/video/{cid}'
                 try:
                     html = get_html(url)
+                except SiteBlocked:
+                    raise
                 except (OSError, RequestException, Urllib3HTTPError, CrawlerError) as detail_error:
-                    failures.append(f"GET /video/{cid}：{type(detail_error).__name__}: {detail_error}")
+                    failures.append(f"GET 详情：{type(detail_error).__name__}")
                     continue
                 title, info, dvdid = detail_fields(html)
                 if title and dvdid.casefold() == requested_id.casefold():
                     return html, url, cid, title, info, dvdid
-                failures.append(f"GET /video/{cid}：缺少标题或品番不匹配")
+                failures.append('GET 详情：缺少标题或品番不匹配')
         if any(isinstance(search_error, cls) for cls in (OSError, RequestException, Urllib3HTTPError)) or len(failures) > 1:
-            raise ValueError(f"jav321 {requested_id} 抓取失败（" + "；".join(failures) + "）") from search_error
+            raise ValueError('jav321 抓取失败（' + '；'.join(failures) + '）') from None
         raise
 
 

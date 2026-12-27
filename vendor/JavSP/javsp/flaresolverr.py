@@ -10,6 +10,7 @@ from urllib.parse import urlsplit, urlunsplit
 import requests
 
 from javsp.network_budget import bounded_request, remaining_seconds, network_deadline, deadline_sleep
+from javsp.cookiecloud import cf_cookie_passthrough_enabled
 from javsp.web.exceptions import SiteBlocked, BrowserChallengeError, WebsiteError, CredentialError, SitePermissionError
 
 logger = logging.getLogger(__name__)
@@ -163,10 +164,6 @@ def _service_call(method, endpoint, challenge_errors=False, service='flaresolver
         raise WebsiteError(failure_message) from None
 
 
-def _cf_cookie_passthrough_enabled():
-    return os.environ.get('JAVSP_CF_COOKIE_PASSTHROUGH', '1').strip().lower() not in ('0', 'false', 'off', 'no')
-
-
 def _payload_cookies(url, cookies):
     """Bind cookies to the original host; only CookieCloud metadata carries clearance."""
     target = urlsplit(url)
@@ -178,7 +175,7 @@ def _payload_cookies(url, cookies):
         if lowered == '_cfuvid' or lowered.startswith('__cf_chl'):
             continue
         if lowered in ('cf_clearance', '__cf_bm'):
-            if metadata is None or not _cf_cookie_passthrough_enabled():
+            if metadata is None or not cf_cookie_passthrough_enabled():
                 continue
         item = {'name': str(name), 'value': value, 'domain': target.hostname, 'path': '/'}
         if metadata is not None:

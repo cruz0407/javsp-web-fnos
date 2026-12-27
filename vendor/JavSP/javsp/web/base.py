@@ -6,6 +6,7 @@ import tempfile
 import logging
 import requests
 import contextlib
+from urllib.parse import urljoin, urlsplit
 import cloudscraper
 import lxml.html
 from tqdm import tqdm
@@ -16,8 +17,8 @@ from requests.models import Response
 
 from javsp.config import Cfg
 from javsp.artwork_validation import validate_image, check_response_artwork
-from javsp.cookiecloud import cookie_entries_for_url, cookies_for_url
-from javsp.flaresolverr import fallback as browser_fallback, manual_page
+from javsp.cookiecloud import cookie_entries_for_url, cookies_for_url, request_cookies, cf_cookie_passthrough_enabled
+from javsp.flaresolverr import fallback as browser_fallback, manual_page, is_challenge
 from javsp.progress import enabled as progress_enabled
 from javsp.network_budget import bounded_request, network_deadline, check_deadline, request_timeout, response_chunks
 from javsp.web.exceptions import *
@@ -55,14 +56,15 @@ def read_proxy():
 # 处理网络请求的类，它带有默认的属性，但是也可以在各个抓取器模块里进行进行定制
 class Request():
     """作为网络请求出口并支持各个模块定制功能"""
-    def __init__(self, use_scraper=False) -> None:
+    def __init__(self, use_scraper=False, *, cookiecloud_only=False) -> None:
+        self.cookiecloud_only = cookiecloud_only
         # 必须使用copy()，否则各个模块对headers的修改都将会指向本模块中定义的headers变量，导致只有最后一个对headers的修改生效
         self.headers = headers.copy()
         self.cookies = {}
 
         self.proxies = read_proxy()
         self.timeout = Cfg().network.timeout.total_seconds()
-        if not use_scraper:
+        if cookiecloud_only or not use_scraper:
             self.scraper = None
             self.__get = requests.get
             self.__post = requests.post
@@ -90,7 +92,42 @@ class Request():
                     return requests.post(*args, **kw)
         return wrapper
 
+    def _snapshot_request(self, method, url, delay_raise, data=None):
+        # A flat requests cookie dict otherwise follows redirects to unrelated hosts.
+        origin = urlsplit(url)[:2]
+        with network_deadline(self.timeout):
+            for _ in range(6):
+                target = urlsplit(url)
+                if target.scheme not in ('http', 'https') or not target.hostname or target.username is not None:
+                    raise WebsiteError('无效的站点地址')
+                defaults = self.cookies if target[:2] == origin else {}
+                snapshot = request_cookies(url, defaults)
+                response = bounded_request(
+                    method, url, headers=self.headers, proxies=self.proxies,
+                    cookies=snapshot, timeout=self.timeout,
+                    allow_redirects=False, **({'data': data} if data is not None else {}))
+                if is_challenge(response):
+                    if not cf_cookie_passthrough_enabled():
+                        reason = 'CF Cookie 透传已禁用'
+                    elif not snapshot.get('cf_clearance'):
+                        reason = '该域验证 Cookie 缺失或已过期'
+                    else:
+                        reason = '该域验证 Cookie 未获接受，请核对有效期、UA 和出口 IP'
+                    raise SiteBlocked(f'CF 挑战：{reason}；请检查 CookieCloud 同步')
+                if not response.is_redirect:
+                    if not delay_raise:
+                        response.raise_for_status()
+                    return response
+                url = urljoin(url, response.headers['Location'])
+                if response.status_code in (301, 302, 303) and method != requests.head:
+                    method, data = requests.get, None
+                elif data is not None and urlsplit(url)[:2] != origin:
+                    raise WebsiteError('拒绝跨站重发请求数据')
+        raise WebsiteError('站点重定向次数过多')
+
     def get(self, url, delay_raise=False):
+        if self.cookiecloud_only:
+            return self._snapshot_request(self.__get, url, delay_raise)
         cookies = {**cookies_for_url(url), **self.cookies}
         browser_cookies = _browser_cookies(url, self.cookies)
         manual = manual_page(url, Cfg().network, browser_cookies)
@@ -106,6 +143,8 @@ class Request():
         return r
 
     def post(self, url, data, delay_raise=False):
+        if self.cookiecloud_only:
+            return self._snapshot_request(self.__post, url, delay_raise, data)
         cookies = {**cookies_for_url(url), **self.cookies}
         r = bounded_request(self.__post, url,
                       data=data,
@@ -118,6 +157,8 @@ class Request():
         return r
 
     def head(self, url, delay_raise=True):
+        if self.cookiecloud_only:
+            return self._snapshot_request(self.__head, url, delay_raise)
         cookies = {**cookies_for_url(url), **self.cookies}
         r = bounded_request(self.__head, url,
                       headers=self.headers,
@@ -205,6 +246,10 @@ def resp2html(resp, encoding='utf-8') -> lxml.html.HtmlComment:
 def post_html(url, data, encoding='utf-8', cookies={}):
     """使用post方法访问指定网页并返回经lxml解析后的document"""
     resp = request_post(url, data, cookies=cookies)
+    return parse_post_html(resp, url, encoding)
+
+
+def parse_post_html(resp, url, encoding='utf-8'):
     text = get_resp_text(resp, encoding=encoding)
     html = lxml.html.fromstring(text)
     # jav321提供ed2k形式的资源链接，其中的非ASCII字符可能导致转换失败，因此要先进行处理

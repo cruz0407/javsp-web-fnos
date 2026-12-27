@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import unittest
+from importlib import import_module
 from pathlib import Path
 from unittest.mock import patch
 
@@ -13,9 +14,11 @@ from lxml import html
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'vendor/JavSP'))
-from javsp.crawler_sources import built_in_paths, load_crawler, migrate_selection
-from javsp.datatype import MovieInfo
-from javsp.web.exceptions import CredentialError, MovieNotFoundError, SiteBlocked
+sources = import_module('javsp.crawler_sources')
+built_in_paths, load_crawler, migrate_selection = sources.built_in_paths, sources.load_crawler, sources.migrate_selection
+MovieInfo = import_module('javsp.datatype').MovieInfo
+errors = import_module('javsp.web.exceptions')
+CredentialError, MovieNotFoundError, SiteBlocked = errors.CredentialError, errors.MovieNotFoundError, errors.SiteBlocked
 
 
 FIXTURES = ROOT / 'tests/fixtures/site-adapt'
@@ -87,9 +90,7 @@ class OfficialCrawlerTests(unittest.TestCase):
         self.assertEqual([call.args[0] for call in fetch.call_args_list],
                          [host + '/abc-001', host + '/search/abc-001', host + '/ABC-001'])
         self.assertEqual((movie.dvdid, movie.title), ('ABC-001', 'Example title'))
-        self.assertEqual(mod.create_request().cookies, {'dv': '1'})
-        self.assertEqual(mod.create_request({'age': 'confirmed'}).cookies,
-                         {'dv': '1', 'age': 'confirmed'})
+        self.assertEqual(mod.request.cookies, {'dv': '1'})
 
     def test_jabusfix_search_matches_number_without_separator(self):
         mod = load_crawler('jabusfix')
@@ -132,29 +133,19 @@ class OfficialCrawlerTests(unittest.TestCase):
             with self.subTest(final_url=final_url), patch.dict(os.environ), \
                     patch.object(mod.request, 'get', return_value=response(final_url, page)) as fetch:
                 os.environ.pop('LOCALAPPDATA', None)
-                with self.assertRaisesRegex(CredentialError, '未找到可用'):
+                with self.assertRaisesRegex(CredentialError, 'CookieCloud'):
                     mod.parse_data(MovieInfo('ABC-001'))
                 fetch.assert_called_once_with(url, delay_raise=True)
 
-    def test_jabusfix_retries_with_filtered_browser_cookie_pool(self):
+    def test_jabusfix_verification_stops_without_browser_cookie_pool(self):
         mod = load_crawler('jabusfix')
-        url = mod.base_url.rstrip('/') + '/ABC-001'
-        signed_in = {'age': 'confirmed'}
-        rejected = {'age': 'rejected'}
-        entries = [{'site': 'www.javbus.com', 'cookies': signed_in},
-                   {'site': 'javbus.com', 'cookies': rejected},
-                   {'site': 'unrelated.test', 'cookies': {'session': 'foreign'}}]
-        responses = [response(mod.permanent_url + '/doc/driver-verify', '<html>verify</html>'),
-                     response(mod.permanent_url + '/login', '<html>login</html>'),
-                     response(url, '<html><head><title>Movie</title></head></html>')]
-        with patch.object(mod, 'request', mod.create_request()), \
-                patch.object(mod, 'get_browsers_cookies', return_value=entries), \
-                patch('javsp.web.base.bounded_request', side_effect=responses) as fetch:
-            _, final_url = mod.get_html_wrapper(url, 'ABC-001')
-        self.assertEqual(final_url, url)
-        self.assertEqual([call.args[1] for call in fetch.call_args_list], [url, url, url])
-        self.assertEqual([call.kwargs['cookies'] for call in fetch.call_args_list],
-                         [{'dv': '1'}, {'dv': '1', **rejected}, {'dv': '1', **signed_in}])
+        verify = response(mod.permanent_url + '/doc/driver-verify', '<html>verify</html>')
+        with patch('javsp.chromium.get_browsers_cookies') as profiles, \
+                patch('javsp.web.base.bounded_request', return_value=verify) as fetch, \
+                self.assertRaisesRegex(CredentialError, 'CookieCloud'):
+            mod.get_html_wrapper(mod.permanent_url, 'fixture')
+        profiles.assert_not_called()
+        fetch.assert_called_once()
 
     def test_jabusfix_selects_cookiecloud_cookies_for_each_mirror_host(self):
         mod = load_crawler('jabusfix')
@@ -164,7 +155,7 @@ class OfficialCrawlerTests(unittest.TestCase):
             cookies.write_text(json.dumps({'mirror.example.test': {'scope': 'mirror'},
                                            'javbus.com': {'scope': 'official'}}), encoding='utf-8')
             with patch.dict(os.environ, JAVSP_COOKIECLOUD_FILE=str(cookies)), \
-                    patch.object(mod, 'base_url', mirror), patch.object(mod, 'request', mod.create_request()), \
+                    patch.object(mod, 'base_url', mirror), \
                     patch('javsp.web.base.bounded_request', side_effect=[requests.exceptions.SSLError('TLS fixture'),
                         response(official + '/ABC-001', '<html><head><title>Movie</title></head></html>')]) as fetch:
                 _, final_url = mod.get_html_wrapper(mirror + '/ABC-001', 'ABC-001')
@@ -174,7 +165,8 @@ class OfficialCrawlerTests(unittest.TestCase):
                           (official + '/ABC-001', {'scope': 'official', 'dv': '1'})])
 
     def test_legacy_snapshot_mirror_defaults_preserve_configured_mirrors(self):
-        from javsp.config import Cfg, CrawlerID
+        config = import_module('javsp.config')
+        Cfg, CrawlerID = config.Cfg, config.CrawlerID
 
         payload = yaml.safe_load((ROOT / 'vendor/JavSP/config.yml').read_text(encoding='utf-8'))
         payload['network']['proxy_free'] = {'javlib': 'https://library.example.test'}
@@ -330,9 +322,9 @@ class Fc2CrawlerTests(unittest.TestCase):
         page = ('<html><head><title>お探しの商品が見つかりませんでした | '
                 'FC2コンテンツマーケット</title></head><body></body></html>')
         movie = MovieInfo('FC2-2526023')
-        with patch.object(mod, 'request_get', return_value=response(url, page)) as fetch:
-            with self.assertRaises(MovieNotFoundError):
-                mod.parse_data(movie)
+        with patch.object(mod, 'request_get', return_value=response(url, page)) as fetch, \
+                self.assertRaises(MovieNotFoundError):
+            mod.parse_data(movie)
         self.assertEqual(fetch.call_args.args[0], url)
         self.assertEqual((movie.title, movie.cover), (None, None))
 
