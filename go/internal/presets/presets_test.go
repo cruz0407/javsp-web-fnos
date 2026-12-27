@@ -534,6 +534,40 @@ func TestCreateUpdateDeletePreset(t *testing.T) {
 	}
 }
 
+func TestDefaultPresetYAMLTimeoutReload(t *testing.T) {
+	f := newFixture(t)
+	for _, tc := range []struct{ content, flare, manual string }{
+		{"other:\n  interactive: false\n", "60", "180"},
+		{"network:\n  manual_browser_timeout: 30\n", "60", "30"},
+		{"network:\n  flaresolverr_timeout: '45'\n  manual_browser_timeout: '240'\n", "45", "240"},
+	} {
+		resp, body := f.do(http.MethodPut, "/api/presets/default", map[string]any{"name": "test", "mode": "yaml", "content": tc.content})
+		if resp.StatusCode != 200 {
+			t.Fatalf("save YAML %q: %d %s", tc.content, resp.StatusCode, body)
+		}
+		got := f.service.publicPreset(f.service.store.GetPreset("default"))
+		if got.String("mode") != "yaml" || got.String("content") != tc.content ||
+			pyStr(pathOf(t, got, "form_values", "network", "flaresolverr_timeout")) != tc.flare ||
+			pyStr(pathOf(t, got, "form_values", "network", "manual_browser_timeout")) != tc.manual {
+			t.Fatal("YAML source or effective timeouts changed after reload")
+		}
+		snapshot, err := tasks.LoadPresetConfigData(f.dataDir, f.vendor, "default")
+		if err != nil {
+			t.Fatal(err)
+		}
+		network := tasks.MapValue(snapshot.Config["network"])
+		if pyStr(network["flaresolverr_timeout"]) != tc.flare || pyStr(network["manual_browser_timeout"]) != tc.manual {
+			t.Fatal("task snapshot differs from the reloaded editor")
+		}
+	}
+	for _, bad := range []string{"null", "''", "29", "301", "60.5", "true", "PT60S"} {
+		resp, body := f.do(http.MethodPut, "/api/presets/default", map[string]any{"name": "test", "mode": "yaml", "content": "network:\n  manual_browser_timeout: " + bad})
+		if resp.StatusCode != 400 || !strings.Contains(body, "人工验证等待秒数") {
+			t.Errorf("invalid manual timeout %s: %d", bad, resp.StatusCode)
+		}
+	}
+}
+
 func TestCreatePresetValidationAndCopywritingRule(t *testing.T) {
 	f := newFixture(t)
 	response, text := f.do(http.MethodPost, "/api/presets", map[string]any{

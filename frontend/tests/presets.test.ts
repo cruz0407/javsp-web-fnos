@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   canSyncPresetDraft, cloneValues, collectUnknownPaths, copyChain, formForApi, getPath, labelForPath, mediaTypeIds, renameCategoryInValues,
-  saveDraftOutcome, selectionValues, setPath, validatePreset,
+  preparePresetSave, saveDraftOutcome, selectionValues, setPath, validatePreset,
 } from '../src/features/presets/model.ts';
 
 function presetValues(): Record<string, any> {
@@ -72,6 +72,37 @@ void test('unknown-key detection reports unknown fields at their owning path wit
     'scanner.media_types.0.future_rule', 'translator.engine.future_engine_key',
     'translator.translation_engines.0.future_engine_key',
   ]);
+});
+
+void test('config.yml saves the current YAML, not stale form timeouts, and can switch back', async () => {
+  const options = { name: ' test ', taskConcurrency: '2' };
+  const values = presetValues();
+  const converted = formForApi(values);
+  assert.equal(getPath(converted, 'network.flaresolverr_timeout'), 20);
+  assert.equal(getPath(converted, 'network.manual_browser_timeout'), 180);
+  const yaml = "network:\n  flaresolverr_timeout: '45'\n";
+  setPath(converted, 'network.flaresolverr_timeout', '45');
+  values.network.manual_browser_timeout = '';
+  const saved = await preparePresetSave('yaml', values, yaml, options, async content => {
+    assert.equal(content, yaml);
+    return converted;
+  });
+  assert.deepEqual(saved.issues, []);
+  assert.deepEqual(saved.body, { name: 'test', task_concurrency: 2, mode: 'yaml', content: yaml });
+  const back = await preparePresetSave('form', converted, yaml, options, async () => assert.fail());
+  assert.deepEqual(back.body, { name: 'test', task_concurrency: 2, mode: 'form', content: '', form: converted });
+  await assert.rejects(preparePresetSave('yaml', values, yaml, options, async () => { throw new Error('invalid YAML'); }), /invalid YAML/);
+});
+
+void test('browser timeouts accept decimal integers only and enforce both ranges', () => {
+  const values = presetValues();
+  for (const [key, min, max] of [['flaresolverr_timeout', 5, 60], ['manual_browser_timeout', 30, 300]] as const) {
+    for (const value of [min, String(max), min - 1, max + 1, 40.5, '', null, true, [45], 'PT45S', '0x2d', '4e1']) {
+      values.network[key] = value;
+      const issues = validatePreset(values, { name: 'test', taskConcurrency: 1 });
+      assert.equal(issues.some(issue => issue.path === `network.${key}`), value !== min && value !== String(max), `${key}: ${value}`);
+    }
+  }
 });
 
 void test('preset validation catches ranges, durations, media rules, and engine credentials', () => {

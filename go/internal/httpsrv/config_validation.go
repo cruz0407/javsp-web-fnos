@@ -308,20 +308,11 @@ func (c *configErrorCollector) intField(parent *OrderedMap, key string, path []a
 		c.add("int_type", append(path, key), "", nil)
 		return
 	}
-	var number int
-	switch t := value.(type) {
-	case int:
-		number = t
-	case int64:
-		number = int(t)
-	case float64:
-		if t != float64(int(t)) {
-			c.add("int_from_float", append(path, key), "", nil)
-			return
-		}
-		number = int(t)
-	default:
-		c.add("int_type", append(path, key), "", nil)
+	// Ordered JSON keeps numeric literals as pyjson.Number; YAML yields native
+	// numbers or quoted decimal strings. Keep booleans invalid (unlike PyIntFromAny).
+	number, issue, ok := PyIntFromAny(value)
+	if !ok {
+		c.add(issue.Type, append(path, key), "", nil)
 		return
 	}
 	if min != nil && number < *min {

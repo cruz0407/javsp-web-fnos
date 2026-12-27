@@ -10,7 +10,7 @@ import {
 } from './fields';
 import {
   TABS, asRecord, canSyncPresetDraft, cloneValues, collectUnknownPaths, formForApi, getPath, labelForPath, mediaTypes,
-  saveDraftOutcome, selectionValues, setPath, sameValues, validatePreset,
+  preparePresetSave, saveDraftOutcome, selectionValues, setPath, sameValues,
 } from './model';
 import type { FormValues, Issue, SourceOption } from './model';
 import './preset-editor.css';
@@ -264,12 +264,7 @@ export function Presets({ canManage }: { canManage: boolean }) {
 
   async function save() {
     if (!editable || busy) return;
-    const found = validatePreset(values, { name, taskConcurrency: concurrency });
-    setIssues(found);
-    if (found.length) {
-      setNotice([{ kind: 'error', text: `请修正 ${found.length} 项后再保存。` }]);
-      return;
-    }
+    setIssues([]);
     if (mode === 'yaml' && !yaml.trim()) {
       setNotice([{ kind: 'error', text: 'YAML 内容不能为空' }]);
       return;
@@ -279,13 +274,15 @@ export function Presets({ canManage }: { canManage: boolean }) {
     setBusy(true);
     setNotice([]);
     try {
-      if (mode === 'yaml') {
-        await request('/api/presets/convert', { method: 'POST', data: { mode: 'yaml', content: yaml } });
+      const { issues: found, body } = await preparePresetSave(mode, values, yaml, { name, taskConcurrency: concurrency }, async content => {
+        const result = await request<{ form: FormValues }>('/api/presets/convert', { method: 'POST', data: { mode: 'yaml', content } });
+        return result.form;
+      });
+      if (!body) {
+        setIssues(found);
+        setNotice([{ kind: 'error', text: `请修正 ${found.length} 项后再保存。` }]);
+        return;
       }
-      const taskConcurrency = Math.max(1, Math.min(32, Number(concurrency) || 1));
-      const body = mode === 'yaml'
-        ? { name: name.trim(), mode: 'yaml', content: yaml, task_concurrency: taskConcurrency }
-        : { name: name.trim(), mode: 'form', content: '', form: formForApi(values), task_concurrency: taskConcurrency };
       const saved = await request<Preset>(editing ? `${presetsPath}/${encodeURIComponent(preset!.id)}` : presetsPath, {
         method: editing ? 'PUT' : 'POST', data: body,
       });
@@ -317,7 +314,7 @@ export function Presets({ canManage }: { canManage: boolean }) {
       setSelected(saved.id);
       setIssues([]);
       setName(saved.name);
-      setConcurrency(saved.task_concurrency ?? taskConcurrency);
+      setConcurrency(saved.task_concurrency ?? body.task_concurrency);
       setMode(saved.mode === 'yaml' ? 'yaml' : 'form');
       setYaml(saved.content ?? '');
       const savedValues = cloneValues(saved.form_values ?? saved.form ?? values);

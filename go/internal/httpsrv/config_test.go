@@ -302,6 +302,49 @@ func TestConfigHTTPErrorContract(t *testing.T) {
 	}
 }
 
+func TestPresetTimeoutConversion(t *testing.T) {
+	store := NewMemoryUserStore()
+	_, _ = store.UpsertUser("admin", "pw", "admin")
+	srv := New(Deps{Users: store, DataDir: t.TempDir(), WebDir: writeTestWeb(t), VendorConfigPath: vendorConfigPath(t)})
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	client := ts.Client()
+	adminCookie := map[string]string{"Cookie": HTTP_SESSION_COOKIE + "=" + newTestSession(ts.URL, store, "admin")}
+	// The editor posts JSON numbers, not native Go ints, when switching to YAML.
+	for _, network := range []map[string]any{
+		{"flaresolverr_timeout": 60, "manual_browser_timeout": 180},
+		{"flaresolverr_timeout": "5", "manual_browser_timeout": "300"},
+		{},
+	} {
+		resp, body := doJSON(t, client, "POST", ts.URL+"/api/presets/convert",
+			map[string]any{"mode": "form", "form": map[string]any{"network": network}}, adminCookie)
+		if resp.StatusCode != 200 {
+			t.Fatalf("form to YAML: %d %s", resp.StatusCode, parseDetail(t, body))
+		}
+		result, _ := ParseJSON(body)
+		resp, body = doJSON(t, client, "POST", ts.URL+"/api/presets/convert",
+			map[string]any{"mode": "yaml", "content": result.(*OrderedMap).String("content")}, adminCookie)
+		if resp.StatusCode != 200 {
+			t.Fatalf("YAML to form: %d %s", resp.StatusCode, parseDetail(t, body))
+		}
+		result, _ = ParseJSON(body)
+		form := mustGet(result.(*OrderedMap), "form").(*OrderedMap)
+		got := mustGet(form, "network").(*OrderedMap)
+		for key, want := range network {
+			if formatNumberValue(mustGet(got, key)) != formatNumberValue(want) {
+				t.Errorf("%s changed on conversion", key)
+			}
+		}
+	}
+	for _, bad := range []any{true, 4, 61, 5.5, "PT10S", "x"} {
+		resp, body := doJSON(t, client, "POST", ts.URL+"/api/presets/convert",
+			map[string]any{"mode": "form", "form": map[string]any{"network": map[string]any{"flaresolverr_timeout": bad}}}, adminCookie)
+		if resp.StatusCode != 400 || !strings.Contains(parseDetail(t, body), "浏览器等待秒数") {
+			t.Errorf("invalid timeout %v: %d", bad, resp.StatusCode)
+		}
+	}
+}
+
 func parseDetail(t *testing.T, body []byte) string {
 	t.Helper()
 	parsed, err := ParseJSON(body)

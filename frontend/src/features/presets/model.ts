@@ -361,7 +361,7 @@ function hasText(value: unknown): boolean {
 }
 
 function integerIssue(value: unknown, min?: number, max?: number): string | undefined {
-  if (value === '' || value === null || value === undefined) return '请输入整数';
+  if (typeof value !== 'number' && (typeof value !== 'string' || !/^[+-]?\d+$/.test(value.trim()))) return '请输入整数';
   const number = typeof value === 'number' ? value : Number(value);
   if (!Number.isInteger(number)) return '请输入整数';
   if (min !== undefined && number < min) return `不能小于 ${min}`;
@@ -614,6 +614,21 @@ export function formForApi(values: FormValues): FormValues {
     setPath(form, 'copywriting.copy_crawlers', copyNames(value));
   }
   return form;
+}
+
+export async function preparePresetSave(
+  mode: 'form' | 'yaml', values: FormValues, yaml: string, options: ValidateOptions,
+  convertYaml: (content: string) => Promise<FormValues>,
+) {
+  // The hidden form is a snapshot from before the user edited the YAML.
+  const current = mode === 'yaml' ? await convertYaml(yaml) : values;
+  const issues = validatePreset(current, options);
+  if (issues.length) return { issues, body: null };
+  const common = { name: options.name.trim(), task_concurrency: Number(options.taskConcurrency) };
+  const body = mode === 'yaml'
+    ? { ...common, mode, content: yaml }
+    : { ...common, mode, content: '', form: formForApi(current) };
+  return { issues, body };
 }
 
 /** Whether a preset load/refetch may replace the editor draft. */
