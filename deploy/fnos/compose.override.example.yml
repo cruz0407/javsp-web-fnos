@@ -1,0 +1,4 @@
+# Pass after the existing project files. Never replace the NAS Compose file.
+services:
+  javsp-web-fnos:
+    image: ${JAVSP_VERIFIED_IMAGE:?use the local tag from prepare}

@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Linux host tool. No Docker socket or credentials inside the web application."""
+import argparse
+import hashlib
+import json
+import os
+import re
+import selectors
+import subprocess
+import sys
+from pathlib import Path
+from time import monotonic, sleep
+
+REPO = 'cruz0407/javsp-web-fnos'
+PLATFORM = 'linux/amd64'
+VERSION = r'v[0-9][A-Za-z0-9_.-]{0,63}'
+
+
+class Retry(RuntimeError):
+    pass
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def docker(*args, timeout=30, idle=None, missing=False):
+    # Keep daemon errors private (they may contain signed blob URLs).
+    require(timeout > 0, 'budget exhausted')
+    end = monotonic() + timeout
+    with subprocess.Popen(['docker', *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
+        data = bytearray()
+        try:
+            with selectors.DefaultSelector() as selector:
+                selector.register(proc.stdout, selectors.EVENT_READ)
+                while True:
+                    left = end - monotonic()
+                    if left <= 0 or not selector.select(min(left, idle or timeout)):
+                        raise Retry('timeout')
+                    block = os.read(proc.stdout.fileno(), 65536)
+                    if not block:
+                        break
+                    data.extend(block)
+                    if idle:
+                        del data[:-65536]
+                    require(len(data) <= 16 << 20, 'unexpected Docker response size')
+            proc.wait(timeout=max(0.1, end - monotonic()))
+        except BaseException:
+            proc.kill()
+            raise
+        if proc.returncode:
+            msg = data.lower()
+            if missing and (b'no such image' in msg or b'no such object' in msg):
+                return None
+            if re.search(rb'401|403|unauthorized|forbidden|denied', msg):
+                raise ValueError('authorization required; skipping registry')
+            if re.search(rb'digest mismatch|verification failed|checksum', msg):
+                raise ValueError('integrity error; quarantining source')
+            raise Retry('Docker operation failed')
+        return bytes(data)
+
+
+def inspect(ref):
+    raw = docker('image', 'inspect', ref, missing=True)
+    return json.loads(raw)[0] if raw else None
+
+
+def verify_image(info, m):
+    require(info and info['Id'] == m['config'] and info['Os'] + '/' + info['Architecture'] == PLATFORM
+            and (info['Config'].get('Labels') or {}).get('org.opencontainers.image.revision') == m['revision'],
+            'image identity, platform or revision mismatch')
+
+
+def validate(m):
+    require(type(m['schema']) is int and m['schema'] == 1 and m['platform'] == PLATFORM, 'unsupported release')
+    require(re.fullmatch(VERSION, m['version']) and re.fullmatch('[a-f0-9]{40}', m['revision']), 'invalid version/revision')
+    for key in ('index', 'manifest', 'config'):
+        require(re.fullmatch('sha256:[a-f0-9]{64}', m[key]), 'invalid digest')
+    return m
+
+
+def tag(m):
+    return 'javsp-local:' + m['version'] + '-' + m['revision']
+
+
+def bind(m):
+    verify_image(inspect(m['config']), m)
+    if not inspect(tag(m)):
+        docker('tag', m['config'], tag(m))
+    verify_image(inspect(tag(m)), m)
+    print('verified:', tag(m), m['config'])
+
+
+def manifest(repo, digest, timeout):
+    b = docker('buildx', 'imagetools', 'inspect', '--raw', repo + '@' + digest, timeout=timeout)
+    require(any('sha256:' + hashlib.sha256(raw).hexdigest() == digest for raw in (b, b.removesuffix(b'\n'))),
+            'manifest digest mismatch; quarantining source')
+    return json.loads(b)
+
+
+def online(m, mirror, connect, idle, budget):
+    start = monotonic()
+    end = start + budget
+    sources = ['ghcr.io/' + REPO, 'ghcr.nju.edu.cn/' + REPO]
+    if mirror:
+        require(re.fullmatch(r'[a-z0-9][a-z0-9.-]+\.[a-z0-9-]+(?::[0-9]+)?(?:/[a-z0-9][a-z0-9._-]*)+', mirror), 'invalid registry/repository')
+        sources.append(mirror)
+    for repo in sources:
+        for attempt in range(2):
+            local = inspect(m['config'])
+            if local:
+                verify_image(local, m)
+                return True
+            if monotonic() >= end:
+                return False
+            print(f'{repo}: manifest attempt {attempt+1} (+{monotonic()-start:.0f}s)', flush=True)
+            try:
+                root = manifest(repo, m['index'], min(connect, end-monotonic()))
+                if m['index'] != m['manifest']:
+                    matches = [x['digest'] for x in root.get('manifests', [])
+                               if x.get('platform', {}).get('os') == 'linux' and x['platform'].get('architecture') == 'amd64']
+                    require(matches == [m['manifest']], 'platform descriptor mismatch')
+                    root = manifest(repo, m['manifest'], min(connect, end-monotonic()))
+                require(root.get('config', {}).get('digest') == m['config'], 'config mismatch')
+                print('pulling pinned amd64 image', flush=True)
+                docker('pull', '--platform', PLATFORM, repo + '@' + m['manifest'], timeout=end-monotonic(), idle=idle)
+                verify_image(inspect(m['config']), m)
+                return True
+            except (Retry, subprocess.TimeoutExpired):
+                print('timeout or registry error; checking local state', file=sys.stderr)
+                if not attempt:
+                    sleep(min(2, max(0, end-monotonic())))
+            except (ValueError, KeyError, TypeError) as exc:
+                print(str(exc) if type(exc) is ValueError else 'invalid metadata', file=sys.stderr)
+                break
+    return False
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('action', choices=['plan', 'prepare'])
+    p.add_argument('--release', type=Path, required=True)
+    p.add_argument('--pin', required=True, help='independently trusted release.json SHA256')
+    p.add_argument('--mirror', help='approved registry/repository; no tag or credentials')
+    for name, default in [('connect', 10), ('idle', 120), ('budget', 1800)]:
+        p.add_argument('--' + name, type=int, default=default)
+    a = p.parse_args()
+    require(min(a.connect, a.idle, a.budget) > 0, 'timeouts must be positive')
+    data = a.release.read_bytes()
+    require(hashlib.sha256(data).hexdigest() == a.pin, 'release hash mismatch')
+    m = validate(json.loads(data))
+    print(tag(m), PLATFORM, m['index'], m['manifest'], m['config'])
+    if a.action == 'prepare':
+        require(online(m, a.mirror, a.connect, a.idle, a.budget), 'sources exhausted; use offline package')
+        bind(m)
+
+
+if __name__ == '__main__':
+    os.umask(0o077)
+    try:
+        main()
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as error:
+        sys.exit(str(error) if type(error) in (Retry, ValueError) else 'upgrade stopped: ' + type(error).__name__)

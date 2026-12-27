@@ -1,4 +1,6 @@
-# 飞牛同步（内嵌 fnos-nfo-bridge）版 docker-compose
+# 仅供新装。升级请保留现有项目与清单，用 deploy/fnos/compose.override.example.yml 只换 image。
+# 首次启动前把 ./data 改为固定绝对路径；保留现有端口、网络、组、环境、restart 和设备。
+# 已授权 FUSE 的用户保留 /dev/fuse；无核显不新增设备。详见 docs/upgrade-rollback.md。
 # 镜像由 .github/workflows/docker-fnos.yml 构建并推送到 ghcr.io/<你的用户名>/javsp-web-fnos:latest
 services:
   javsp-web-fnos:

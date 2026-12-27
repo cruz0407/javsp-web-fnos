@@ -2,6 +2,21 @@
 
 此文档包含合成样本演练和正式切换步骤。正式切换由 NAS 管理员在预约窗口执行。GitHub Actions 构建并发布镜像，NAS 上的部署独立执行。
 
+## fnOS 原项目预拉（Linux 宿主，Python 3.10+、Docker CLI、Buildx、Compose v2）
+
+先在原项目目录核对项目名、服务名、所有 `-f` 和 `--env-file`、绝对数据源、媒体/飞牛库/图目录、8090/8091、网络、restart、组权限、浏览器和懒加载环境。保留既有 `/dev/dri/renderD128`、`/dev/fuse`，无设备不新增，不开 privileged。新装示例不是迁移文件。勿复制 inspect 原文或凭据到工单。确认宿主使用本地 daemon，镜像站只用各自的授权，不要配置全局 mirror 或共享上游凭据。
+
+由管理员独立核准 `release.json` 的 SHA256；最小字段 `schema: 1`、`version: v…`、`platform: linux/amd64`、`revision`（完整 40 位）、`index`、`manifest`、`config`（三者含 sha256: 前缀，单清单时前两者相同）。
+
+```sh
+python3 scripts/fnos-upgrade plan --release release.json --pin "$TRUSTED_SHA256"
+python3 scripts/fnos-upgrade prepare --release release.json --pin "$TRUSTED_SHA256"
+```
+
+已存在相同 ID 优先复用；再试 GHCR、南大及可选 `--mirror 域名/仓库`，不退回 latest。`--connect 10 --idle 120 --budget 1800` 秒分别限制单次清单请求、pull 输出静默和在线阶段；CLI 非终端输出可能只报层事件，慢链路请增大 idle，取消客户端不能保证 daemon 同步取消。准备失败旧服务照常运行。将打印的 local tag 作为 `JAVSP_VERIFIED_IMAGE`，在项目外复制 override 示例并对齐原服务名，用原参数追加 `-f` 后 `config` 对比，只允许 image 改变。先按下文停写备份，切换必须 `up -d --no-deps --pull never --no-build 服务名`。保留旧 ID、清单和原数据，不 prune。
+
+硬解保存到数据根 `ffmpeg-settings.json`，合法文件（包括关闭）优先于合法环境，再默认 auto。损坏或未知 schema 先备份人工处理。冷启动先验证首帧再打开设置页；重探不保存，验证失败不会改写已选策略。设备缺失须恢复宿主映射，旧 none 需手动选择并保存。
+
 ## 隔离演练
 
 从 Git 仓库根目录执行。Docker 模式在回环地址使用动态端口，媒体夹具只读，实例的数据目录各自独立。脚本只创建和挂载临时目录，无需飞牛、下载器或媒体服务器凭据。
