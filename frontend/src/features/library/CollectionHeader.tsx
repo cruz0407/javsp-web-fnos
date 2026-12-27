@@ -47,6 +47,6 @@ export function CollectionHeader({ by, group, active = true }: {
       <h1>{name}</h1>
       <p className="collection-meta"><span>{countText}</span>{producer && <span className="collection-producer">制作商 · {producer}</span>}</p>
     </div>
-    <Link className="button" to="/library">返回影片库</Link>
+    <Link className="button" to={by === 'actress' ? `/library?${new URLSearchParams({ by })}` : '/library'}>返回影片库</Link>
   </header>;
 }
