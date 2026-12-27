@@ -157,6 +157,9 @@ jobs:
     # push step refuses latest unless the ref is refs/heads/main, so a
     # dispatched verification build can never move the production latest.
     name: Go production image (Dockerfile.go)
+    outputs:
+      digest: ${{ steps.published.outputs.digest }}
+      tested: ${{ steps.published.outputs.tested }}
     needs: go
     if: >-
       github.ref == 'refs/heads/main' ||
@@ -435,6 +438,7 @@ jobs:
           done <<< "$TAGS"
 
       - name: Record Go production digest and size
+        id: published
         env:
           TAGS: ${{ steps.meta.outputs.tags }}
         run: |
@@ -447,6 +451,7 @@ jobs:
             echo "- image size (linux/amd64): ${size} bytes"
             echo
           } | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "tested=$(docker image inspect "$IMAGE" --format '{{.Id}}')" >> "$GITHUB_OUTPUT"
           : > go-prod-digest.txt
           while IFS= read -r tag; do
             [ -n "$tag" ] || continue
@@ -455,6 +460,9 @@ jobs:
             echo "- tag: \`${tag}\`" | tee -a "$GITHUB_STEP_SUMMARY"
             echo "- digest: \`${digest}\`" | tee -a "$GITHUB_STEP_SUMMARY"
             printf '%s\n' "${tag}@${digest}" >> go-prod-digest.txt
+            if [[ "$tag" == *":${GITHUB_REF_NAME}" ]]; then
+              echo "digest=$digest" >> "$GITHUB_OUTPUT"
+            fi
           done <<< "$TAGS"
           {
             echo
@@ -471,6 +479,42 @@ jobs:
           name: go-prod-image
           path: go-prod-digest.txt
           if-no-files-found: error
+
+  offline-release:
+    needs: go-prod
+    if: >-
+      github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') &&
+      vars.FNOS_RELEASE_APPROVED == 'true'
+    environment: fnos-release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Export tested config without rebuilding
+        env:
+          ROOT_DIGEST: ${{ needs.go-prod.outputs.digest }}
+          TESTED_ID: ${{ needs.go-prod.outputs.tested }}
+        run: python3 scripts/fnos_release.py
+      - name: Sign when configured and publish release assets
+        env:
+          SIGNING_KEY: ${{ secrets.FNOS_RELEASE_SIGNING_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          assets=(javsp-*-amd64.tar.gz release.json SHA256SUMS)
+          if [[ -n "$SIGNING_KEY" ]]; then
+            openssl dgst -sha256 -sign <(printf '%s' "$SIGNING_KEY") \
+              -out release.json.sig release.json
+            assets+=(release.json.sig)
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes "${assets[@]}"
 
   go-preview:
     # Go runtime preview image (item 189 · B7). Only the dev branch push

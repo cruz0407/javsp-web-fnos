@@ -8,6 +8,10 @@ import re
 import selectors
 import subprocess
 import sys
+import shutil
+import tarfile
+import urllib.request
+from fnos_release import authenticate, resume, sha
 from pathlib import Path
 from time import monotonic, sleep
 
@@ -137,23 +141,74 @@ def online(m, mirror, connect, idle, budget):
     return False
 
 
+def space(size):
+    root = docker('info', '--format', '{{.DockerRootDir}}').decode().strip()
+    require(root and shutil.disk_usage(root).free > size + (512 << 20), 'insufficient Docker space')
+
+
+def load(pkg, m):
+    require(pkg.stat().st_size == m['size'] and sha(pkg) == m['sha256'], 'archive size/hash mismatch')
+    space(m['unpack'])
+    with tarfile.open(pkg, 'r:gz') as archive:
+        entries = json.load(archive.extractfile('manifest.json'))
+        require(len(entries) == 1 and entries[0]['RepoTags'] == [tag(m)], 'unexpected archive tags')
+    existing = inspect(tag(m))
+    if existing:
+        verify_image(existing, m)
+    else:
+        docker('load', '-i', str(pkg), timeout=1800)
+        verify_image(inspect(tag(m)), m)
+
+
+def release(a):
+    require(a.release or a.version, 'specify --release or --version')
+    require(not a.version or re.fullmatch(VERSION, a.version), 'invalid version')
+    require(not a.file or a.release, 'offline import needs local --release')
+    base = f'https://github.com/{REPO}/releases/download/{a.version}/'
+    def read(name):
+        if a.release:
+            return (a.release if name == 'release.json' else a.release.with_name(name)).read_bytes()
+        with urllib.request.urlopen(base + name, timeout=a.connect) as r:
+            return r.read(1 << 20)
+    data = read('release.json')
+    authenticate(data, a.pin, a.key, read('release.json.sig') if a.key else None)
+    m = validate(json.loads(data))
+    require(not a.version or m['version'] == a.version, 'unexpected release version')
+    require(m.get('minimum_tool', 1) == 1, 'upgrade tool too old')
+    print(tag(m), PLATFORM, m['index'], m['manifest'], m['config'])
+    if a.action == 'plan':
+        return
+    existing = inspect(tag(m))
+    if existing:
+        verify_image(existing, m)
+    if a.file or not online(m, a.mirror, a.connect, a.idle, a.budget):
+        require(m.get('size', 0) > 0 and m.get('unpack', 0) > 0 and re.fullmatch('[a-f0-9]{64}', m.get('sha256', '')),
+                'offline metadata required')
+        pkg = a.file
+        if not pkg:
+            require(a.version, 'sources exhausted; specify --version or --file')
+            name = f'javsp-{a.version}-amd64.tar.gz'
+            require(shutil.disk_usage('.').free > m['size'], 'insufficient download space')
+            print('trying offline Release archive', flush=True)
+            pkg = resume(base + name, Path(name), m['size'], m['sha256'])
+        load(pkg, m)
+    bind(m)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('action', choices=['plan', 'prepare'])
-    p.add_argument('--release', type=Path, required=True)
-    p.add_argument('--pin', required=True, help='independently trusted release.json SHA256')
+    p.add_argument('--release', type=Path)
+    p.add_argument('--version')
+    p.add_argument('--file', type=Path)
+    p.add_argument('--key', default=os.getenv('JAVSP_RELEASE_PUBLIC_KEY'))
+    p.add_argument('--pin', help='independently trusted release.json SHA256')
     p.add_argument('--mirror', help='approved registry/repository; no tag or credentials')
     for name, default in [('connect', 10), ('idle', 120), ('budget', 1800)]:
         p.add_argument('--' + name, type=int, default=default)
     a = p.parse_args()
     require(min(a.connect, a.idle, a.budget) > 0, 'timeouts must be positive')
-    data = a.release.read_bytes()
-    require(hashlib.sha256(data).hexdigest() == a.pin, 'release hash mismatch')
-    m = validate(json.loads(data))
-    print(tag(m), PLATFORM, m['index'], m['manifest'], m['config'])
-    if a.action == 'prepare':
-        require(online(m, a.mirror, a.connect, a.idle, a.budget), 'sources exhausted; use offline package')
-        bind(m)
+    release(a)
 
 
 if __name__ == '__main__':
