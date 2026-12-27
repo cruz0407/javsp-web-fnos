@@ -965,7 +965,9 @@ func (a *App) sidecarEnv(task tasks.Task) (map[string]string, error) {
 	if len(healthEnv.SkipReasons) > 0 {
 		env["JAVSP_WEB_SKIP_REASONS"] = tasks.MarshalJSONEnv(healthEnv.SkipReasons, false)
 	}
-	if value := strings.TrimSpace(os.Getenv("JAVSP_FFMPEG_HWACCEL")); value != "" {
+	if a.Artwork != nil {
+		env["JAVSP_FFMPEG_HWACCEL"] = a.Artwork.FFmpegMode()
+	} else if value := strings.TrimSpace(os.Getenv("JAVSP_FFMPEG_HWACCEL")); value != "" {
 		env["JAVSP_FFMPEG_HWACCEL"] = value
 	}
 	return env, nil

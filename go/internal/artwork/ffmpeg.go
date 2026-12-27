@@ -284,19 +284,18 @@ func (f *FFmpeg) SetMode(mode *string) error {
 
 func (f *FFmpeg) CurrentMode() string {
 	f.mu.Lock()
-	override := f.modeOverride
+	defer f.mu.Unlock()
+	return f.currentModeLocked()
+}
+
+// Reprobe only invalidates capabilities, not per-video metadata or active flights.
+func (f *FFmpeg) Reprobe() {
+	f.mu.Lock()
+	f.cached = nil
 	f.mu.Unlock()
-	if override != nil {
-		return *override
-	}
-	raw := strings.ToLower(strings.TrimSpace(f.deps.Env(ffmpegEnvName)))
-	if raw == "" {
-		return ffmpegDefaultMode
-	}
-	if alias, ok := ffmpegAliases[raw]; ok {
-		return alias
-	}
-	return raw
+	f.probeGuard.Lock()
+	f.probeCache = map[string]ffmpegProbeEntry{}
+	f.probeGuard.Unlock()
 }
 
 func (f *FFmpeg) autoOrder() []string {
@@ -320,7 +319,9 @@ func (f *FFmpeg) Detect(ffmpegPath string, force bool) Decoder {
 	f.mu.Unlock()
 	decoder := f.detectMode(ffmpegPath, requested)
 	f.mu.Lock()
-	f.cached = &decoder
+	if requested == f.currentModeLocked() {
+		f.cached = &decoder
+	}
 	f.mu.Unlock()
 	return decoder
 }
@@ -334,10 +335,10 @@ func (f *FFmpeg) currentModeLocked() string {
 	if raw == "" {
 		return ffmpegDefaultMode
 	}
-	if alias, ok := ffmpegAliases[raw]; ok {
-		return alias
+	if mode, err := f.NormalizeMode(raw); err == nil {
+		return mode
 	}
-	return raw
+	return ffmpegDefaultMode
 }
 
 func (f *FFmpeg) detectMode(ffmpegPath, requested string) Decoder {
@@ -582,7 +583,7 @@ func (f *FFmpeg) Status() *httpsrv.OrderedMap {
 	source := "default"
 	if f.modeOverride != nil {
 		source = "setting"
-	} else if strings.TrimSpace(f.deps.Env(ffmpegEnvName)) != "" {
+	} else if _, err := f.NormalizeMode(f.deps.Env(ffmpegEnvName)); err == nil && strings.TrimSpace(f.deps.Env(ffmpegEnvName)) != "" {
 		source = "env"
 	}
 	f.mu.Unlock()

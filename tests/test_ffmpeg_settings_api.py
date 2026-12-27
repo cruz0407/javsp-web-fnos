@@ -60,9 +60,11 @@ def test_admin_can_save_reopen_and_see_the_strategy(client, detected):
     assert storage.get_ffmpeg_settings()['mode'] == 'vaapi'
 
     # Simulate reopening the page after a process restart: the setter is gone
-    # and GET must re-apply the persisted strategy.
+    # startup must apply the strategy before GET.
     hw.set_mode(None)
     hw.reset()
+    server._apply_saved_ffmpeg_mode()
+    assert hw.current_mode() == 'vaapi'
     reopened = client.get('/api/ffmpeg/settings')
     assert reopened.status_code == 200
     assert reopened.json()['mode'] == 'vaapi'
@@ -126,7 +128,7 @@ def test_verify_success_reports_backend_and_time(client, detected):
     assert encoded and storage.get_ffmpeg_settings()['mode'] == 'auto'
 
 
-def test_verify_real_decode_failure_switches_saved_explicit_mode_to_none(client, detected):
+def test_verify_real_decode_failure_preserves_saved_explicit_mode(client, detected):
     assert client.put('/api/ffmpeg/settings', json={'mode': 'vaapi'}).status_code == 200
 
     def handler(command, *, timeout):
@@ -142,11 +144,9 @@ def test_verify_real_decode_failure_switches_saved_explicit_mode_to_none(client,
     assert result['ok'] is False
     assert 'vaapi' in result['backend']
     assert '回退软件解码' in result['message']
-    assert result['switched_to'] == 'none'
-    assert storage.get_ffmpeg_settings()['mode'] == 'none'
-    opened = client.get('/api/ffmpeg/settings').json()
-    assert opened['mode'] == 'none'
-    assert opened['effective']['name'] == 'none'
+    assert result['switched_to'] == ''
+    assert storage.get_ffmpeg_settings()['mode'] == 'vaapi'
+    assert hw.current_mode() == 'vaapi'
 
 
 def test_verify_does_not_fall_for_a_silent_software_fallback(client, detected):
@@ -164,7 +164,21 @@ def test_verify_does_not_fall_for_a_silent_software_fallback(client, detected):
         result = client.post('/api/ffmpeg/verify', json={'mode': 'vaapi'}).json()
     assert result['ok'] is False
     assert '未实际启用' in result['error']
-    assert result['switched_to'] == 'none'
+    assert result['switched_to'] == ''
+
+
+@pytest.mark.parametrize('content', ['{', '{"schema":2,"mode":"none"}', '{"mode":"bad"}'])
+def test_bad_file_not_replaced(client, content, monkeypatch):
+    monkeypatch.setenv(hw.ENV_NAME, 'qsv')
+    storage.FFMPEG_SETTINGS_FILE.write_text(content)
+    server._apply_saved_ffmpeg_mode()
+    assert hw.current_mode() == 'qsv'
+    assert client.put('/api/ffmpeg/settings', json={'mode': 'none'}).status_code >= 400
+    assert storage.FFMPEG_SETTINGS_FILE.read_text() == content
+    with patch.object(storage, '_write_json', side_effect=OSError):
+        storage.FFMPEG_SETTINGS_FILE.unlink()
+        assert client.put('/api/ffmpeg/settings', json={'mode': 'none'}).status_code >= 400
+        assert hw.current_mode() == 'qsv'
 
 
 def test_verify_without_a_device_reports_fallback_and_keeps_auto_safe(client, detected):

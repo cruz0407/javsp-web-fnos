@@ -12,10 +12,12 @@ import (
 // Service owns one artwork surface instance: shared caches/locks, the ffmpeg
 // helper and the collaborators supplied through Deps.
 type Service struct {
-	deps    Deps
-	dataDir string
-	now     func() time.Time
-	ffmpeg  *FFmpeg
+	deps          Deps
+	dataDir       string
+	now           func() time.Time
+	ffmpeg        *FFmpeg
+	policyMu      sync.Mutex
+	policyWarning bool
 
 	// Derivative single-flight and pruning (artwork._flights/_prune_lock).
 	flightMu sync.Mutex
@@ -109,6 +111,7 @@ func New(deps Deps) *Service {
 	} else {
 		s.ffmpeg = NewFFmpeg(FFmpegDeps{Env: os.Getenv})
 	}
+	s.loadPolicy()
 	return s
 }
 

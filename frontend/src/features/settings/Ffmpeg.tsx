@@ -9,7 +9,7 @@ const path = '/api/ffmpeg/settings';
 type Backend = { name: string; listed: boolean; device: string; ready: boolean; reason: string };
 type Effective = { requested: string; name: string; device: string; reason: string; hardware: boolean };
 type Status = {
-  mode: string; source: 'setting' | 'env' | 'default'; env_mode: string; modes: string[];
+  policy_warning?: boolean; mode: string; source: 'setting' | 'env' | 'default'; env_mode: string; modes: string[];
   effective: Effective; backends: Backend[]; platform: string; ffmpeg: string; ffmpeg_version: string; docker: boolean;
 };
 type VerifyResult = {
@@ -46,6 +46,7 @@ function Hints({ data }: { data: Status }) {
   const vaapi = data.backends.find(backend => backend.name === 'vaapi');
   const cuda = data.backends.find(backend => backend.name === 'cuda');
   const hints: string[] = [];
+  if (data.policy_warning) hints.push('策略文件损坏、版本未知或无法读取；原件已保留，请管理员检查。');
   if (!data.ffmpeg) hints.push('未找到 ffmpeg，预览与抽帧都无法运行，请检查安装或镜像。');
   if (data.platform.startsWith('linux') && !vaapi?.ready) {
     hints.push('Linux / NAS：Docker 需透传核显设备（docker run --device /dev/dri，Compose 用 devices: ["/dev/dri:/dev/dri"]），宿主机需加载核显驱动；仅挂载目录不够。');
@@ -68,9 +69,10 @@ function FfmpegForm({ data, reload }: { data: Status; reload: () => Promise<void
   const effective = data.effective;
   return <>
     <div className="migration-grid ffmpeg-facts">
-      <div className="ffmpeg-fact"><span>保存的策略</span><strong>{modeLabel(data.mode)}</strong></div>
+      <div className="ffmpeg-fact"><span>保存的策略</span><strong>{data.source === 'setting' ? modeLabel(data.mode) : '无有效保存值'}</strong>
+        <small>当前策略：{data.mode} · 来源：{{setting: '设置文件', env: '环境变量', default: '默认值'}[data.source]}</small></div>
       <div className="ffmpeg-fact"><span>实际生效</span><strong>{effective.hardware ? effective.name : '软件解码'}</strong>
-        <small>{effective.reason || (effective.device ? `设备 ${effective.device}` : '')}</small></div>
+        <small>{effective.device && `设备 ${effective.device} `}{effective.reason}</small></div>
       <div className="ffmpeg-fact"><span>FFmpeg</span><strong>{data.ffmpeg_version || (data.ffmpeg ? '已安装' : '未安装')}</strong>
         <small>{data.ffmpeg || '—'}</small></div>
     </div>
@@ -89,20 +91,20 @@ function FfmpegForm({ data, reload }: { data: Status; reload: () => Promise<void
         </label>
         <p>只加速解码；画面仍由原有滤镜缩放并编码为同样的 JPEG。硬件失败会自动重试一次软件解码。</p>
         <div className="actions">
-          <Button type="submit" className="primary" disabled={busy || mode === data.mode}>保存设置</Button>
-          <Button disabled={busy} onClick={() => void verify.run(async () => {
-            const outcome = await post<VerifyResult>('/api/ffmpeg/verify', { mode });
+          <Button type="submit" className="primary" disabled={busy || (mode === data.mode && data.source === 'setting')}>保存设置</Button>
+          <Button type="button" disabled={busy} onClick={() => void verify.run(async () => {
+            const outcome = await post<VerifyResult>('/api/ffmpeg/verify', { mode, reprobe: true });
+            await reload();
             if (outcome.switched_to === 'none') {
-              await reload();
               setMode('none');
             }
             setResult(outcome);
-          })}>验证硬解</Button>
+          })}>重新探测并验证硬解</Button>
         </div>
       </fieldset>
     </form>
     {result && <div className={`ffmpeg-result${result.ok ? ' is-ok' : ' is-failed'}`} role={result.ok ? 'status' : 'alert'}>
-      <p><strong>{result.ok ? '硬件解码可用' : '硬件解码不可用，将回退软件解码'}</strong></p>
+      <p><strong>首帧验证：{result.ok ? '硬件解码可用' : '未通过，抽帧可回退软件解码'}</strong></p>
       <p>策略：{modeLabel(result.mode)} · 实际后端：{result.backend === 'none' ? '软件解码' : result.backend}
         {result.device ? ` · 设备：${result.device}` : ''} · 耗时：{Math.round(result.elapsed_ms)} ms</p>
       <p>{result.message || result.error}</p>

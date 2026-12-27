@@ -1163,41 +1163,18 @@ func (s *Service) ffmpegSettingsFile() string {
 	return filepath.Join(s.dataDir, "ffmpeg-settings.json")
 }
 
-func (s *Service) getFFmpegSettings() map[string]any {
-	saved := readJSONMap(s.ffmpegSettingsFile())
-	if saved == nil {
-		saved = map[string]any{}
-	}
-	return map[string]any{
-		"mode":       strings.ToLower(strings.TrimSpace(stringOf(saved["mode"]))),
-		"updated_at": stringOf(saved["updated_at"]),
-	}
-}
-
-func (s *Service) saveFFmpegSettings(mode string) {
-	record := map[string]any{"mode": strings.ToLower(strings.TrimSpace(mode)), "updated_at": nowISO()}
-	_ = writeJSONPretty(s.ffmpegSettingsFile(), record, ".ffmpeg-settings-", false)
-}
-
 func (s *Service) ffmpegPayload() *httpsrv.OrderedMap {
 	payload := s.ffmpeg.Status()
 	payload.Set("docker", s.isDocker())
+	if s.policyWarning {
+		payload.Set("policy_warning", true)
+	}
 	return payload
 }
 
-func (s *Service) applySavedFFmpegMode() {
-	saved := stringOf(s.getFFmpegSettings()["mode"])
-	if saved == "" {
-		_ = s.ffmpeg.SetMode(nil)
-		return
-	}
-	if err := s.ffmpeg.SetMode(&saved); err != nil {
-		_ = s.ffmpeg.SetMode(nil)
-	}
-}
-
 func (s *Service) handleFFmpegSettingsGet(w http.ResponseWriter, r *http.Request) error {
-	s.applySavedFFmpegMode()
+	s.policyMu.Lock()
+	defer s.policyMu.Unlock()
 	writeJSON(w, http.StatusOK, s.ffmpegPayload())
 	return nil
 }
@@ -1215,9 +1192,10 @@ func (s *Service) handleFFmpegSettingsPut(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		return fail(400, err.Error())
 	}
-	s.saveFFmpegSettings(mode)
-	if err := s.ffmpeg.SetMode(&mode); err != nil {
-		return fail(400, err.Error())
+	s.policyMu.Lock()
+	defer s.policyMu.Unlock()
+	if err := s.saveFFmpegSettings(mode); err != nil {
+		return fail(500, "无法保存硬解策略，请检查文件格式、版本及写入权限")
 	}
 	writeJSON(w, http.StatusOK, s.ffmpegPayload())
 	return nil
@@ -1228,7 +1206,8 @@ func (s *Service) handleFFmpegVerify(w http.ResponseWriter, r *http.Request) err
 	if err != nil {
 		return err
 	}
-	saved := stringOf(s.getFFmpegSettings()["mode"])
+	s.policyMu.Lock()
+	defer s.policyMu.Unlock()
 	modeRequest := ""
 	if rawValue, present := body["mode"]; present && rawValue != nil {
 		raw, ok := rawValue.(string)
@@ -1238,25 +1217,16 @@ func (s *Service) handleFFmpegVerify(w http.ResponseWriter, r *http.Request) err
 		modeRequest = raw
 	}
 	if modeRequest == "" {
-		if saved != "" {
-			modeRequest = saved
-		} else {
-			modeRequest = s.ffmpeg.CurrentMode()
-		}
+		modeRequest = s.ffmpeg.CurrentMode()
 	}
 	normalized, err := s.ffmpeg.NormalizeMode(modeRequest)
 	if err != nil {
 		return fail(400, err.Error())
 	}
-	result := s.ffmpeg.Verify(&normalized)
-	okValue, _ := result.Get("ok")
-	if !pythonTruthy(okValue) && normalized != "auto" && normalized != "none" && normalized == saved {
-		s.saveFFmpegSettings("none")
-		_ = s.ffmpeg.SetMode(&[]string{"none"}[0])
-		result.Set("switched_to", "none")
-		message := stringOf(mustGet(result, "message"))
-		result.Set("message", message+"；已将策略切换为关闭（软件解码）")
+	if body["reprobe"] == true {
+		s.ffmpeg.Reprobe()
 	}
+	result := s.ffmpeg.Verify(&normalized)
 	writeJSON(w, http.StatusOK, result)
 	return nil
 }

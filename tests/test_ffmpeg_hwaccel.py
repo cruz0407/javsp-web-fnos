@@ -58,14 +58,12 @@ class DetectionTests(unittest.TestCase):
         self.assertFalse(decoder.is_hardware)
         self.assertEqual(recorder.commands, [])
 
-    def test_aliases_and_unknown_values_stay_software(self):
+    def test_aliases_disable_and_unknown_values_use_auto(self):
         recorder = Recorder(lambda command, timeout: self.fail('probe must not run'))
         with patch.object(hw, '_run', recorder):
             self.assertEqual(hw.detect(ffmpeg='/ffmpeg', environ={hw.ENV_NAME: 'off'}, force=True).name,
                              'none')
-            unknown = hw.detect(ffmpeg='/ffmpeg', environ={hw.ENV_NAME: 'nvenc'}, force=True)
-        self.assertEqual(unknown.name, 'none')
-        self.assertIn('不支持的硬件解码策略', unknown.reason)
+            self.assertEqual(hw.current_mode({hw.ENV_NAME: 'nvenc'}), 'auto')
         self.assertEqual(recorder.commands, [])
 
     def test_default_is_auto_and_probes_the_first_working_backend(self):

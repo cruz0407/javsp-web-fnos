@@ -152,6 +152,14 @@ def _cached_probe(kind: str, binary: str, compute):
         return value
 
 
+def reprobe() -> None:
+    global _cached
+    with _cache_lock:
+        _cached = None
+    with _probe_guard:
+        _probe_cache.clear()
+
+
 def reset() -> None:
     """Forget cached capability probes and the health snapshot (configuration change / tests)."""
     global _cached
@@ -192,7 +200,8 @@ def current_mode(environ=None) -> str:
         if _mode_override is not None:
             return _mode_override
     raw = str(environ.get(ENV_NAME, '') or '').strip().lower()
-    return _ALIASES.get(raw, raw) if raw else DEFAULT_MODE
+    mode = _ALIASES.get(raw, raw)
+    return mode if mode in MODES else DEFAULT_MODE
 
 
 def detect(*, ffmpeg: str | None = None, environ=None, force: bool = False) -> Decoder:
@@ -452,7 +461,7 @@ def status(*, environ=None) -> dict:
     requested = current_mode(environ)
     with _cache_lock:
         source = ('setting' if _mode_override is not None
-                  else 'env' if str(environ.get(ENV_NAME, '') or '').strip() else 'default')
+                  else 'env' if str(environ.get(ENV_NAME, '') or '').strip().lower() in (*MODES, *_ALIASES) else 'default')
     binary = shutil.which('ffmpeg') or ''
     decoder = detect(ffmpeg=binary or None, environ=environ)
     return _cached_probe('status', binary + '|' + requested, lambda: _status_uncached(

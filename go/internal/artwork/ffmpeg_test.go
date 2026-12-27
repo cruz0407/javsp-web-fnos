@@ -283,7 +283,7 @@ func TestFFmpegSettingsAndVerifyRoutes(t *testing.T) {
 		t.Errorf("verify none payload = %d %v", recNone.Code, decodeJSONBody(t, recNone))
 	}
 
-	// A saved hardware mode that fails verification switches to none.
+	// A failed verification must never replace a saved hardware preference.
 	runner.mu.Lock()
 	runner.verifyFail = true
 	runner.mu.Unlock()
@@ -292,16 +292,16 @@ func TestFFmpegSettingsAndVerifyRoutes(t *testing.T) {
 		t.Fatalf("verify failure status=%d body=%s", recFail.Code, recFail.Body.String())
 	}
 	failPayload := decodeJSONBody(t, recFail)
-	if failPayload["ok"] != false || failPayload["switched_to"] != "none" {
+	if failPayload["ok"] != false || failPayload["switched_to"] != "" {
 		t.Errorf("verify failure payload = %v", failPayload)
 	}
-	if !strings.Contains(stringOf(failPayload["message"]), "；已将策略切换为关闭（软件解码）") {
+	if strings.Contains(stringOf(failPayload["message"]), "已将策略切换") {
 		t.Errorf("verify failure message = %v", failPayload["message"])
 	}
-	if stringOf(readJSONMap(filepath.Join(f.dataDir, "ffmpeg-settings.json"))["mode"]) != "none" {
-		t.Errorf("failed verify must persist mode none")
+	if stringOf(readJSONMap(filepath.Join(f.dataDir, "ffmpeg-settings.json"))["mode"]) != "vaapi" {
+		t.Errorf("failed verify changed saved policy")
 	}
-	if got := ff.CurrentMode(); got != "none" {
+	if got := ff.CurrentMode(); got != "vaapi" {
 		t.Errorf("failed verify CurrentMode = %q", got)
 	}
 

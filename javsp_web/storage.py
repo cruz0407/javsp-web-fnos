@@ -155,21 +155,26 @@ def get_update_settings() -> dict[str, Any]:
 
 
 def get_ffmpeg_settings() -> dict[str, Any]:
-    ensure_seed_data()
+    from .ffmpeg_hwaccel import normalize_mode
     with _lock:
-        saved = _read_json(FFMPEG_SETTINGS_FILE, {})
-        saved = saved if isinstance(saved, dict) else {}
-        return {
-            "mode": str(saved.get("mode") or "").strip().lower(),
-            "updated_at": str(saved.get("updated_at") or ""),
-        }
+        try:
+            saved = json.loads(FFMPEG_SETTINGS_FILE.read_text(encoding='utf-8'))
+        except FileNotFoundError:
+            return {'mode': '', 'updated_at': ''}
+        if (not isinstance(saved, dict) or type(saved.get('schema', 1)) is not int
+                or saved.get('schema', 1) != 1 or not isinstance(saved.get('mode'), str)
+                or not saved['mode'].strip()):
+            raise ValueError('Unsupported FFmpeg policy')
+        saved['mode'] = normalize_mode(saved['mode'])
+        return saved
 
 
 def save_ffmpeg_settings(mode: str) -> dict[str, Any]:
-    ensure_seed_data()
+    from .ffmpeg_hwaccel import normalize_mode
     with _lock:
-        _write_json(FFMPEG_SETTINGS_FILE, {"mode": str(mode).strip().lower(), "updated_at": now_iso()})
-    return get_ffmpeg_settings()
+        record = dict(get_ffmpeg_settings(), mode=normalize_mode(mode), updated_at=now_iso())
+        _write_json(FFMPEG_SETTINGS_FILE, record)
+        return record
 
 
 def save_update_settings(settings: dict[str, Any]) -> dict[str, Any]:

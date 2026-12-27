@@ -124,11 +124,23 @@ from . import cover_edit
 from . import fanart_edit
 
 
+_policy_lock = threading.RLock()
+_policy_warning = False
+
+
+def _apply_saved_ffmpeg_mode() -> None:
+    global _policy_warning
+    try:
+        ffmpeg_hwaccel.set_mode(get_ffmpeg_settings().get('mode') or None)
+        _policy_warning = False
+    except (ValueError, OSError):
+        logging.warning('FFmpeg settings unreadable or unsupported; preserving file and using fallback')
+        _policy_warning = True
+        ffmpeg_hwaccel.set_mode(None)
+
+
 ensure_seed_data()
-try:
-    ffmpeg_hwaccel.set_mode(get_ffmpeg_settings().get("mode") or None)
-except ValueError:
-    ffmpeg_hwaccel.set_mode(None)
+_apply_saved_ffmpeg_mode()
 recover_interrupted_tasks()
 local_preview.start_recovery()
 start_artwork_path_repair()
@@ -439,26 +451,21 @@ class FfmpegSettingsBody(BaseModel):
 
 class FfmpegVerifyBody(BaseModel):
     mode: str | None = Field(default=None, max_length=32)
-
-
-def _apply_saved_ffmpeg_mode() -> None:
-    saved = get_ffmpeg_settings().get("mode") or None
-    try:
-        ffmpeg_hwaccel.set_mode(saved)
-    except ValueError:
-        ffmpeg_hwaccel.set_mode(None)
+    reprobe: bool = False
 
 
 def _ffmpeg_payload() -> dict:
-    payload = ffmpeg_hwaccel.status()
+    payload = dict(ffmpeg_hwaccel.status())
+    if _policy_warning:
+        payload['policy_warning'] = True
     payload["docker"] = IS_DOCKER
     return payload
 
 
 @app.get("/api/ffmpeg/settings")
 def read_ffmpeg_settings(_: dict = Depends(require_admin)) -> dict:
-    _apply_saved_ffmpeg_mode()
-    return _ffmpeg_payload()
+    with _policy_lock:
+        return _ffmpeg_payload()
 
 
 @app.put("/api/ffmpeg/settings")
@@ -467,27 +474,29 @@ def write_ffmpeg_settings(body: FfmpegSettingsBody, _: dict = Depends(require_ad
         mode = ffmpeg_hwaccel.normalize_mode(body.mode)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    save_ffmpeg_settings(mode)
-    ffmpeg_hwaccel.set_mode(mode)
-    return _ffmpeg_payload()
+    global _policy_warning
+    with _policy_lock:
+        try:
+            save_ffmpeg_settings(mode)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(500, '无法保存硬解策略，请检查文件格式、版本及写入权限') from exc
+        _policy_warning = False
+        ffmpeg_hwaccel.set_mode(mode)
+        return _ffmpeg_payload()
 
 
 @app.post("/api/ffmpeg/verify")
 def verify_ffmpeg_settings(body: FfmpegVerifyBody | None = Body(default=None),
                            _: dict = Depends(require_admin)) -> dict:
-    saved = get_ffmpeg_settings().get("mode") or ""
     try:
         mode = ffmpeg_hwaccel.normalize_mode(
-            body.mode if body and body.mode else saved or ffmpeg_hwaccel.current_mode())
+            body.mode if body and body.mode else ffmpeg_hwaccel.current_mode())
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    result = ffmpeg_hwaccel.verify(mode)
-    if not result["ok"] and mode not in {"auto", "none"} and mode == saved:
-        save_ffmpeg_settings("none")
-        ffmpeg_hwaccel.set_mode("none")
-        result["switched_to"] = "none"
-        result["message"] = f'{result["message"]}；已将策略切换为关闭（软件解码）'
-    return result
+    with _policy_lock:
+        if body and body.reprobe:
+            ffmpeg_hwaccel.reprobe()
+        return ffmpeg_hwaccel.verify(mode)
 
 
 @app.get("/api/runtime")
