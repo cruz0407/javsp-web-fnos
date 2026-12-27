@@ -1,0 +1,44 @@
+[
+  {
+    "label": "current-go",
+    "kind": "go",
+    "sha": "8ceda28d966d29ddc92a9e510e8a2d85c5521945",
+    "repo": "/home/runner/work/javsp-web-fnos/javsp-web-fnos",
+    "binary": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/perf-bin/javsp-go-current",
+    "env": {}
+  },
+  {
+    "label": "current-go-ttl0",
+    "kind": "go",
+    "sha": "8ceda28d966d29ddc92a9e510e8a2d85c5521945",
+    "repo": "/home/runner/work/javsp-web-fnos/javsp-web-fnos",
+    "binary": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/perf-bin/javsp-go-current",
+    "env": {
+      "JAVSP_LIBRARY_AVAILABILITY_TTL": "0"
+    }
+  },
+  {
+    "label": "d5-go",
+    "kind": "go",
+    "sha": "d5dcb6d460de6315ff40007421932828854a8aac",
+    "repo": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/baselines/d5",
+    "binary": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/perf-bin/javsp-go-d5",
+    "env": {}
+  },
+  {
+    "label": "3911-go",
+    "kind": "go",
+    "sha": "3911c8dc483a27d1342624ab1fb07f7cd0da03fc",
+    "repo": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/baselines/3911",
+    "binary": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/perf-bin/javsp-go-3911",
+    "env": {}
+  },
+  {
+    "label": "py-final",
+    "kind": "python",
+    "sha": "f68dc76c9af53253aa907a08f66b0e68d73dbb57",
+    "repo": "/home/runner/work/javsp-web-fnos/javsp-web-fnos/baselines/py",
+    "python": "/opt/hostedtoolcache/Python/3.12.16/x64/bin/python",
+    "env": {}
+  }
+]

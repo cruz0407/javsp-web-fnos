@@ -1,0 +1,404 @@
+{
+  "films": 3,
+  "stills": 12,
+  "size": [
+    1280,
+    720
+  ],
+  "diverge": 2,
+  "cores": 4,
+  "affinity_mask": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "server_cpu_ms": 3360.0,
+  "elapsed_s": 25.8,
+  "browser_exit": 0,
+  "browser_stderr": "",
+  "browser": {
+    "baseUrl": "http://127.0.0.1:43439",
+    "films": 3,
+    "rounds": [
+      {
+        "film": 0,
+        "cold": {
+          "requests": 12,
+          "peak_api_concurrency": 0,
+          "statuses": {
+            "200": 11,
+            "404": 1
+          },
+          "detail": {
+            "n": 1,
+            "stalled": [
+              2.8999999999650754
+            ],
+            "ttfb": [
+              281
+            ],
+            "status": [
+              200
+            ]
+          },
+          "fanart": {
+            "n": 7,
+            "stalled_p50": 2.5,
+            "ttfb_p50": 71.20000000001164,
+            "ttfb_p95": 131.20000000001164,
+            "total_p95": 136.10000000003492,
+            "first_byte_max": null
+          },
+          "first_screen_complete_ms": 0,
+          "api_bytes": 342676,
+          "detail_stalled_ms": 2.8999999999650754,
+          "detail_ttfb_ms": 281,
+          "api_ms": [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "reload": {
+          "requests": 15,
+          "peak_api_concurrency": 0,
+          "statuses": {
+            "200": 14,
+            "404": 1
+          },
+          "detail": {
+            "n": 1,
+            "stalled": [
+              1.2999999999883585
+            ],
+            "ttfb": [
+              4.600000000034925
+            ],
+            "status": [
+              200
+            ]
+          },
+          "fanart": {
+            "n": 7,
+            "stalled_p50": 0.8999999999650754,
+            "ttfb_p50": 0.6000000000349246,
+            "ttfb_p95": 2.5,
+            "total_p95": 4.2000000000116415,
+            "first_byte_max": null
+          },
+          "first_screen_complete_ms": 0,
+          "api_bytes": 1657,
+          "detail_stalled_ms": 1.2999999999883585,
+          "detail_ttfb_ms": 4.600000000034925,
+          "api_ms": [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "hot": {
+          "requests": 1,
+          "peak_api_concurrency": 0,
+          "statuses": {
+            "404": 1
+          },
+          "detail": {
+            "n": 0,
+            "stalled": [],
+            "ttfb": [],
+            "status": []
+          },
+          "fanart": {
+            "n": 0,
+            "stalled_p50": 0,
+            "ttfb_p50": 0,
+            "ttfb_p95": 0,
+            "total_p95": 0,
+            "first_byte_max": 0
+          },
+          "first_screen_complete_ms": 0,
+          "api_bytes": 197,
+          "detail_stalled_ms": null,
+          "detail_ttfb_ms": null,
+          "api_ms": [
+            null
+          ]
+        }
+      },
+      {
+        "film": 1,
+        "cold": {
+          "requests": 12,
+          "peak_api_concurrency": 0,
+          "statuses": {
+            "200": 11,
+            "404": 1
+          },
+          "detail": {
+            "n": 1,
+            "stalled": [
+              1.099999999976717
+            ],
+            "ttfb": [
+              275.9000000000233
+            ],
+            "status": [
+              200
+            ]
+          },
+          "fanart": {
+            "n": 7,
+            "stalled_p50": 1.5,
+            "ttfb_p50": 53.40000000002328,
+            "ttfb_p95": 168.29999999998836,
+            "total_p95": 170.90000000002328,
+            "first_byte_max": null
+          },
+          "first_screen_complete_ms": 0,
+          "api_bytes": 285972,
+          "detail_stalled_ms": 1.099999999976717,
+          "detail_ttfb_ms": 275.9000000000233,
+          "api_ms": [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "reload": {
+          "requests": 15,
+          "peak_api_concurrency": 0,
+          "statuses": {
+            "200": 14,
+            "404": 1
+          },
+          "detail": {
+            "n": 1,
+            "stalled": [
+              0.5
+            ],
+            "ttfb": [
+              3
+            ],
+            "status": [
+              200
+            ]
+          },
+          "fanart": {
+            "n": 7,
+            "stalled_p50": 1,
+            "ttfb_p50": 0.6999999999534339,
+            "ttfb_p95": 2.099999999976717,
+            "total_p95": 3.7000000000116415,
+            "first_byte_max": null
+          },
+          "first_screen_complete_ms": 0,
+          "api_bytes": 1655,
+          "detail_stalled_ms": 0.5,
+          "detail_ttfb_ms": 3,
+          "api_ms": [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "hot": {
+          "requests": 1,
+          "peak_api_concurrency": 0,
+          "statuses": {
+            "404": 1
+          },
+          "detail": {
+            "n": 0,
+            "stalled": [],
+            "ttfb": [],
+            "status": []
+          },
+          "fanart": {
+            "n": 0,
+            "stalled_p50": 0,
+            "ttfb_p50": 0,
+            "ttfb_p95": 0,
+            "total_p95": 0,
+            "first_byte_max": 0
+          },
+          "first_screen_complete_ms": 0,
+          "api_bytes": 197,
+          "detail_stalled_ms": null,
+          "detail_ttfb_ms": null,
+          "api_ms": [
+            null
+          ]
+        }
+      },
+      {
+        "film": 2,
+        "cold": {
+          "requests": 12,
+          "peak_api_concurrency": 0,
+          "statuses": {
+            "200": 11,
+            "404": 1
+          },
+          "detail": {
+            "n": 1,
+            "stalled": [
+              1.7000000000116415
+            ],
+            "ttfb": [
+              258.5
+            ],
+            "status": [
+              200
+            ]
+          },
+          "fanart": {
+            "n": 7,
+            "stalled_p50": 1.1000000000349246,
+            "ttfb_p50": 56,
+            "ttfb_p95": 191.59999999997672,
+            "total_p95": 195.39999999996508,
+            "first_byte_max": null
+          },
+          "first_screen_complete_ms": 0,
+          "api_bytes": 269935,
+          "detail_stalled_ms": 1.7000000000116415,
+          "detail_ttfb_ms": 258.5,
+          "api_ms": [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "reload": {
+          "requests": 15,
+          "peak_api_concurrency": 0,
+          "statuses": {
+            "200": 14,
+            "404": 1
+          },
+          "detail": {
+            "n": 1,
+            "stalled": [
+              1.900000000023283
+            ],
+            "ttfb": [
+              3.099999999976717
+            ],
+            "status": [
+              200
+            ]
+          },
+          "fanart": {
+            "n": 7,
+            "stalled_p50": 1,
+            "ttfb_p50": 0.9000000000232831,
+            "ttfb_p95": 2,
+            "total_p95": 3.7000000000116415,
+            "first_byte_max": null
+          },
+          "first_screen_complete_ms": 0,
+          "api_bytes": 1658,
+          "detail_stalled_ms": 1.900000000023283,
+          "detail_ttfb_ms": 3.099999999976717,
+          "api_ms": [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "hot": {
+          "requests": 1,
+          "peak_api_concurrency": 0,
+          "statuses": {
+            "404": 1
+          },
+          "detail": {
+            "n": 0,
+            "stalled": [],
+            "ttfb": [],
+            "status": []
+          },
+          "fanart": {
+            "n": 0,
+            "stalled_p50": 0,
+            "ttfb_p50": 0,
+            "ttfb_p95": 0,
+            "total_p95": 0,
+            "first_byte_max": 0
+          },
+          "first_screen_complete_ms": 0,
+          "api_bytes": 197,
+          "detail_stalled_ms": null,
+          "detail_ttfb_ms": null,
+          "api_ms": [
+            null
+          ]
+        }
+      }
+    ]
+  }
+}

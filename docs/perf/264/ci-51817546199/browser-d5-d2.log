@@ -1,0 +1,23 @@
+[seed] 3 films x 12 stills 1280x720 in 2.5s
+
+== 210 browser cold-detail ==
+films=3 stills=12 size=[1280, 720] diverge=2 cores=4 mask=[0, 1, 2, 3] server_cpu_ms=4250.0 browser_exit=0
+  cold: detail_ttfb=[324.5999999999767, 305.29999999998836, 322] detail_stalled=[1, 2, 2.099999999976717]
+        detail_ttfb p50=322.0 p95=324.6 | stalled p95=2.1
+        fanart_n=[7, 12, 13] fanart_ttfb_p50=[78.30000000004657, 48.699999999953434, 54.59999999997672] fanart_ttfb_p95=[199.69999999995343, 181, 174.39999999996508]
+        peak_concurrency=[0, 0, 0] api_requests=[13, 21, 23]
+        statuses=[{'200': 12, '404': 1}, {'0': 2, '200': 18, '404': 1}, {'0': 1, '200': 21, '404': 1}] api_bytes=[342452, 529840, 514840]
+        first_screen_ms=[0, 0, 0]
+  hot: detail_ttfb=[0, 0, 0] detail_stalled=[0, 0, 0]
+        detail_ttfb p50=0.0 p95=0.0 | stalled p95=0.0
+        fanart_n=[0, 0, 0] fanart_ttfb_p50=[0, 0, 0] fanart_ttfb_p95=[0, 0, 0]
+        peak_concurrency=[0, 0, 0] api_requests=[1, 1, 1]
+        statuses=[{'404': 1}, {'404': 1}, {'404': 1}] api_bytes=[197, 197, 197]
+        first_screen_ms=[0, 0, 0]
+  reload: detail_ttfb=[2.6000000000349246, 3.599999999976717, 4.7999999999883585] detail_stalled=[1.099999999976717, 1.900000000023283, 0.29999999998835847]
+        detail_ttfb p50=3.6 p95=4.8 | stalled p95=1.9
+        fanart_n=[7, 7, 7] fanart_ttfb_p50=[1.2999999999883585, 0.8999999999650754, 2.7000000000116415] fanart_ttfb_p95=[2.7000000000116415, 1.7999999999883585, 5.099999999976717]
+        peak_concurrency=[0, 0, 0] api_requests=[16, 19, 19]
+        statuses=[{'200': 15, '404': 1}, {'200': 18, '404': 1}, {'200': 18, '404': 1}] api_bytes=[1433, 1433, 186260]
+        first_screen_ms=[0, 0, 0]
+report: /home/runner/work/javsp-web-fnos/javsp-web-fnos/perf-out/browser-d5-d2.json
