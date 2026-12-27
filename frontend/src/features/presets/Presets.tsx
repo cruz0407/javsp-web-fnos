@@ -8,12 +8,11 @@ import {
   CopyCrawlersEditor, CrawlerSelectionEditor, CropEngineEditor, FieldControl, MediaTypesEditor,
   ProxyFreeEditor, TranslatorEnginesEditor, UnknownFieldsPanel,
 } from './fields';
-import type { SourceOption } from './fields';
 import {
   TABS, asRecord, canSyncPresetDraft, cloneValues, collectUnknownPaths, formForApi, getPath, labelForPath, mediaTypes,
   saveDraftOutcome, selectionValues, setPath, sameValues, validatePreset,
 } from './model';
-import type { FormValues, Issue } from './model';
+import type { FormValues, Issue, SourceOption } from './model';
 import './preset-editor.css';
 
 type PresetMode = 'form' | 'yaml';
@@ -22,7 +21,7 @@ type Preset = {
   id: string; name: string; mode: PresetMode; task_concurrency?: number;
   content?: string; form?: FormValues; form_values?: FormValues; form_text?: Record<string, string>;
   redacted?: boolean; crawler_warnings?: string[]; updated_at?: string;
-  copy_crawler_details?: SourceOption[]; copy_crawler_all_unavailable?: boolean;
+  copy_crawler_details?: SourceOption[];
 };
 
 type CrawlerCatalog = { sources: SourceOption[]; defaults: string[] };
@@ -398,7 +397,7 @@ export function Presets({ canManage }: { canManage: boolean }) {
               onChange={value => setField('crawler.selection', value)} />}
             {activeTab.extra === 'copy-crawlers' && <CopyCrawlersEditor value={getPath(values, 'copywriting.copy_crawlers')}
               sources={crawlerSources} defaults={copyDefaults} disabled={!editable}
-              details={preset?.copy_crawler_details} allUnavailable={preset?.copy_crawler_all_unavailable}
+              details={preset?.copy_crawler_details}
               error={errors['copywriting.copy_crawlers']}
               onChange={value => setField('copywriting.copy_crawlers', value)} />}
             {activeTab.extra === 'translator-engine' && <TranslatorEnginesEditor engines={getPath(values, 'translator.translation_engines')}

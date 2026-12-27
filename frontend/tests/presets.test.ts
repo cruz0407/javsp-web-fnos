@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  canSyncPresetDraft, cloneValues, collectUnknownPaths, formForApi, getPath, labelForPath, mediaTypeIds, renameCategoryInValues,
+  canSyncPresetDraft, cloneValues, collectUnknownPaths, copyChain, formForApi, getPath, labelForPath, mediaTypeIds, renameCategoryInValues,
   saveDraftOutcome, selectionValues, setPath, validatePreset,
 } from '../src/features/presets/model.ts';
 
@@ -110,6 +110,35 @@ void test('copywriting switches are known, optional, and preserve their values',
   setPath(values, 'copywriting.fetch', false);
   assert.deepEqual(validatePreset(values, { name: '默认配置', taskConcurrency: 2 }).map(issue => issue.path),
     ['copywriting.translate']);
+});
+
+void test('copy drafts save the canonical MissAV name once without dropping unknown sources', () => {
+  const values = presetValues();
+  values.copywriting.copy_crawlers = ['dmm', 'missav', 'unknown', 'missavfix'];
+  assert.deepEqual(getPath(formForApi(values), 'copywriting.copy_crawlers'), ['dmm', 'missavfix', 'unknown']);
+  assert.equal(values.copywriting.copy_crawlers[1], 'missav');
+});
+
+void test('copy rows follow the draft and catalog rather than the last saved chain', () => {
+  const saved = ['dmm', 'jav321', 'airavfix'].map(name => ({ name, label: name, kind: 'fix', available: true, copy_capable: true }));
+  const fix = { ...saved[2], name: 'missavfix', label: 'MissAV（修复版）', effective: 'built_in', short_sha256: 'abcd' };
+  const catalog = [...saved, fix];
+  const draft = copyChain([...saved.map(s => s.name), 'missavfix'], catalog, saved);
+  assert.deepEqual(draft.rows[3], fix);
+  const disabled = { ...fix, available: false, reason: '已在资料来源中停用' };
+  assert.deepEqual(copyChain(['missav', 'missavfix'], [disabled], [fix]).rows, [disabled]);
+  assert.equal(copyChain(['missavfix'], [disabled], [fix]).allUnavailable, true);
+  assert.equal(copyChain(['missavfix'], catalog, [disabled]).allUnavailable, false);
+  assert.equal(copyChain([], catalog, [disabled]).allUnavailable, false);
+  assert.equal(copyChain(['missavfix'], [], [fix]).allUnavailable, false);
+  assert.equal(copyChain(['missavfix'], [{ ...fix, copy_capable: false }], [fix]).allUnavailable, true);
+  assert.deepEqual(copyChain('missav', catalog).rows, [fix]);
+  const missing = copyChain(['missavfix', 'unknown'], saved, [fix]);
+  assert.equal(missing.allUnavailable, true);
+  assert.equal(missing.rows[0].label, fix.label);
+  assert.equal(missing.rows[0].kind, 'missing');
+  assert.equal(missing.rows[1].reason, '未注册或文件缺失');
+  assert.equal(copyChain(['missavfix'], saved, [disabled]).rows[0].reason, disabled.reason);
 });
 
 void test('copy crawler order is known, validated, and may explicitly be empty', () => {

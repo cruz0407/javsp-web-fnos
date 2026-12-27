@@ -376,6 +376,29 @@ func TestDisableAndRestoreBuiltIn(t *testing.T) {
 	}
 }
 
+func TestCopyCrawlersBundledMissAV(t *testing.T) {
+	app := newTestApp(t)
+	vendor := filepath.Join("..", "..", "..", "vendor", "JavSP")
+	service := New(Deps{DataDir: app.dataDir, VendorDir: vendor, Guard: app.guard})
+	app.mux = http.NewServeMux()
+	service.RegisterRoutes(app.mux)
+	rec := app.request("GET", "/api/copy-crawlers", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("catalog status = %d", rec.Code)
+	}
+	for _, raw := range decodeObject(t, rec)["sources"].([]any) {
+		row := raw.(map[string]any)
+		if row["name"] == "missavfix" {
+			if row["label"] != "MissAV（修复版）" || row["kind"] != "fix" || row["effective"] != "built_in" ||
+				row["available"] != true || row["copy_capable"] != true || row["short_sha256"] == "" {
+				t.Fatalf("unexpected catalog row: %v", row)
+			}
+			return
+		}
+	}
+	t.Fatal("missavfix missing from bundled catalog")
+}
+
 func TestCopyCrawlersEndpointMatchesCatalog(t *testing.T) {
 	app := newTestApp(t)
 	rec := app.request("GET", "/api/copy-crawlers", "")

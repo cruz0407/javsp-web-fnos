@@ -441,6 +441,35 @@ func TestTranslationEngineChainMigratesOldPresets(t *testing.T) {
 	}
 }
 
+func TestMissAVCopyChainRoundTrip(t *testing.T) {
+	f := newFixture(t)
+	response, text := f.do(http.MethodPost, "/api/presets", map[string]any{
+		"name": "copy-chain", "mode": "form",
+		"form": map[string]any{"copywriting": map[string]any{
+			"copy_crawlers": []string{"dmm", "jav321", "airavfix", "missav", "missavfix", "missing_source"},
+		}},
+	})
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("save status = %d", response.StatusCode)
+	}
+	id := pyStr(pathOf(t, decodeAny(t, text), "id"))
+	_, text = f.do(http.MethodGet, "/api/presets", nil)
+	preset := presetList(t, text)[id]
+	rows := preset["copy_crawler_details"].([]any)
+	if len(rows) != 5 || preset["copy_crawler_all_unavailable"] != false {
+		t.Fatalf("unexpected chain length or availability: %d", len(rows))
+	}
+	for i, name := range []string{"dmm", "jav321", "airavfix", "missavfix", "missing_source"} {
+		if pathOf(t, rows[i], "name") != name || pathOf(t, rows[i], "available") != (i < 4) {
+			t.Fatalf("unexpected row %d: %v", i, rows[i])
+		}
+	}
+	if pathOf(t, rows[3], "label") != "MissAV（修复版）" || pathOf(t, rows[3], "copy_capable") != true ||
+		pathOf(t, rows[4], "reason") != "未注册或文件缺失" {
+		t.Fatal("unexpected copy diagnostics after reload")
+	}
+}
+
 func TestCreateUpdateDeletePreset(t *testing.T) {
 	f := newFixture(t)
 	response, text := f.do(http.MethodPost, "/api/presets", map[string]any{

@@ -1,8 +1,40 @@
 // Pure helpers for the /next preset editor. Kept React-free so they can be
 // exercised by node --experimental-strip-types without a browser.
 
+import { copySourceLabel } from '../film/film-copy.ts';
+
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 export type FormValues = Record<string, unknown>;
+
+export type SourceOption = {
+  name: string; label: string; kind: string;
+  available: boolean; copy_capable: boolean; reason?: string;
+  effective?: string; conflict?: boolean; explicit?: boolean; origin?: string;
+  warning?: string; short_sha256?: string;
+  versions?: Record<string, { exists?: boolean; available?: boolean; copy_capable?: boolean; short_sha256?: string; reason?: string }>;
+};
+
+function copyNames(value: unknown): string[] {
+  const names = asStringList(typeof value === 'string' ? [value] : value);
+  return [...new Set(names.map(name => name === 'missav' ? 'missavfix' : name))];
+}
+
+// Preset details describe only the saved chain, never the entire catalog.
+export function copyChain(value: unknown, sources: SourceOption[], details: SourceOption[] = []) {
+  const names = copyNames(value);
+  const rows = names.map((name): SourceOption => {
+    const live = sources.find(item => item.name === name);
+    if (live) return live;
+    const saved = details.find(item => item.name === name);
+    if (saved && !saved.available) return saved;
+    return {
+      name, label: copySourceLabel(name), kind: 'missing', available: false, copy_capable: false,
+      reason: sources.length ? '未注册或文件缺失' : '文案来源目录尚不可用，请刷新后重试',
+    };
+  });
+  const allUnavailable = sources.length > 0 && rows.length > 0 && !rows.some(row => row.available && row.copy_capable);
+  return { names, rows, allUnavailable };
+}
 
 export type Issue = { path: string; message: string };
 
@@ -576,7 +608,12 @@ export function labelForPath(path: string): string {
 }
 
 export function formForApi(values: FormValues): FormValues {
-  return cloneValues(values);
+  const form = cloneValues(values);
+  const value = getPath(form, 'copywriting.copy_crawlers');
+  if (Array.isArray(value) || typeof value === 'string') {
+    setPath(form, 'copywriting.copy_crawlers', copyNames(value));
+  }
+  return form;
 }
 
 /** Whether a preset load/refetch may replace the editor draft. */

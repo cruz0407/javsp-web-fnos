@@ -1,8 +1,8 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
 import { Button } from '../../ui';
-import type { FieldDef } from './model';
-import { NAMING_VARIABLES, PROXY_SITES, asRecord, asStringList } from './model';
+import type { FieldDef, SourceOption } from './model';
+import { NAMING_VARIABLES, PROXY_SITES, asRecord, asStringList, copyChain } from './model';
 
 function FieldMessage({ id, error, description }: { id: string; error?: string; description?: string }) {
   return <>
@@ -261,14 +261,6 @@ export function ProxyFreeEditor({ value, disabled, errors, onChange }: {
   </div>;
 }
 
-export type SourceOption = {
-  name: string; label: string; kind: string;
-  available: boolean; copy_capable: boolean; reason?: string;
-  effective?: string; conflict?: boolean; explicit?: boolean; origin?: string;
-  warning?: string; short_sha256?: string;
-  versions?: Record<string, { exists?: boolean; available?: boolean; copy_capable?: boolean; short_sha256?: string; reason?: string }>;
-};
-
 const KIND_LABELS: Record<string, string> = {
   legacy: '内置接口', built_in: '内置', fix: '修复版', custom: '自定义', missing: '缺失',
 };
@@ -407,13 +399,12 @@ export function CrawlerSelectionEditor({ categories, selection, sources, disable
   </div>;
 }
 
-export function CopyCrawlersEditor({ value, sources, defaults, details, allUnavailable, disabled, error, onChange }: {
+export function CopyCrawlersEditor({ value, sources, defaults, details, disabled, error, onChange }: {
   value: unknown; sources: SourceOption[]; defaults: string[]; disabled: boolean;
-  details?: SourceOption[]; allUnavailable?: boolean;
+  details?: SourceOption[];
   error?: string; onChange: (value: string[]) => void;
 }) {
-  const resolved = details?.length ? details : sources;
-  const names = asStringList(value);
+  const { names, rows, allUnavailable } = copyChain(value, sources, details);
   const move = (index: number, delta: number) => {
     const target = index + delta;
     if (target < 0 || target >= names.length) return;
@@ -427,9 +418,9 @@ export function CopyCrawlersEditor({ value, sources, defaults, details, allUnava
       {!disabled && <Button className="preset-icon-button" aria-label="恢复默认文案爬虫" title="恢复 DMM/FANZA → Jav321"
         onClick={() => onChange([...defaults])}>默认</Button>}
     </div>
-    {allUnavailable && <p className="notice" role="alert">当前保存的文案来源全部不可用：开启抓取后不会请求任何可用来源，请先修复或切换版本。</p>}
+    {allUnavailable && <p className="notice" role="alert">当前选择的文案来源全部不可用：开启抓取后不会请求任何可用来源，请先修复或切换版本。</p>}
     {names.length ? <ol className="preset-copy-chain">{names.map((name, index) => {
-      const source = sourceInfo(resolved, name);
+      const source = rows[index];
       return <li className={`preset-copy-row${source.available && source.copy_capable ? '' : ' preset-invalid'}`} key={`${name}-${index}`}>
         <header>
           <div><strong>#{index + 1} {source.label}</strong><code>{name}</code>
