@@ -1,6 +1,7 @@
 package httpsrv
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/http"
@@ -27,20 +28,24 @@ type Deps struct {
 	Version      string
 	ReleaseLabel string
 
-	Users            UserStore
-	Sessions         *SessionStore
-	Limiter          *LoginLimiter
-	TrustedProxies   map[string]bool // nil => parse JAVSP_WEB_TRUSTED_PROXIES; non-nil wins
-	Clock            func() time.Time
-	AIEnabled        func() bool
-	Deployment       string // "" => "docker" when /.dockerenv or JAVSP_WEB_DOCKER=1 else "exe"
-	IsDocker         *bool
-	AvatarCatalog    []AvatarEntry
-	VendorConfigPath string
-	CheckWebAssets   bool
-	LibrarySources   LibrarySources
-	TaskSource       TaskQuerySource
-	Collection       CollectionStore
+	Users                  UserStore
+	Sessions               *SessionStore
+	Limiter                *LoginLimiter
+	TrustedProxies         map[string]bool // nil => parse JAVSP_WEB_TRUSTED_PROXIES; non-nil wins
+	Clock                  func() time.Time
+	AIEnabled              func() bool
+	Deployment             string // "" => "docker" when /.dockerenv or JAVSP_WEB_DOCKER=1 else "exe"
+	IsDocker               *bool
+	AvatarCatalog          []AvatarEntry
+	AvatarTransport        http.RoundTripper
+	AvatarProxy            func() string
+	AvatarContext          context.Context
+	DisableAvatarDownloads bool
+	VendorConfigPath       string
+	CheckWebAssets         bool
+	LibrarySources         LibrarySources
+	TaskSource             TaskQuerySource
+	Collection             CollectionStore
 	// DetailDecorator appends the presentation fields Python's task() adds
 	// after _film_detail's collection enrichment (local_preview.decorate).
 	DetailDecorator func(item *OrderedMap)
@@ -79,12 +84,14 @@ type Server struct {
 	avatarListOnce  sync.Once
 	avatarListItems []AvatarEntry
 	avatarStamp     string
+	avatarCache     avatarCache
 	Collection      CollectionStore
 }
 
 // New constructs a Server, filling defaults for omitted dependencies.
 func New(deps Deps) *Server {
 	s := &Server{Deps: deps}
+	s.avatarCache.init(deps)
 	if deps.Sessions != nil {
 		s.Sessions = deps.Sessions
 	} else {

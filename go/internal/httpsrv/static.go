@@ -479,20 +479,26 @@ func (s *Server) avatarMap() map[string]AvatarEntry {
 	return s.avatars
 }
 
-// AvatarImageHandler implements GET /api/avatars/{avatar_id}: 302 redirect.
+// AvatarImageHandler serves local bytes only, even on the first request.
 func (s *Server) AvatarImageHandler(w http.ResponseWriter, r *http.Request) *HTTPError {
 	avatarID := r.PathValue("avatar_id")
-	entry, ok := s.avatarMap()[avatarID]
-	if !ok {
-		return ErrHTTP(http.StatusNotFound, "头像不存在")
+	if _, ok := s.avatarMap()[avatarID]; ok && safeAvatarID.MatchString(avatarID) {
+		if s.serveAvatar(w, r, avatarID) {
+			return nil
+		}
+		if done := s.queueAvatar(avatarID, true); done != nil {
+			timer := time.NewTimer(5 * time.Second)
+			defer timer.Stop()
+			select {
+			case <-done:
+				if s.serveAvatar(w, r, avatarID) {
+					return nil
+				}
+			case <-r.Context().Done():
+			case <-timer.C:
+			}
+		}
 	}
-	location := entry.URL
-	if location == "" {
-		location = "/assets/avatars/" + avatarID + ".webp"
-	}
-	w.Header().Set("Location", location)
-	w.Header().Set("Cache-Control", "public, max-age=86400")
-	w.Header().Set("Content-Length", "0")
-	w.WriteHeader(http.StatusFound)
-	return nil
+	w.Header().Set("Cache-Control", "no-store")
+	return ErrHTTP(http.StatusNotFound, "头像不存在")
 }

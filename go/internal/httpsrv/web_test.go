@@ -175,14 +175,13 @@ func TestStaticPagesAndCacheRules(t *testing.T) {
 		t.Fatalf("unknown api GET: %d %s", resp.StatusCode, body)
 	}
 
-	// Avatars: redirect to bundled asset or catalog URL.
+	// Missing bundles and untrusted catalog hosts never redirect the browser.
 	resp, _ = doJSON(t, client, "GET", ts.URL+"/api/avatars/av1", nil, nil)
-	if resp.StatusCode != 302 || resp.Header.Get("Location") != "/assets/avatars/av1.webp" ||
-		resp.Header.Get("Cache-Control") != "public, max-age=86400" {
+	if resp.StatusCode != 404 || resp.Header.Get("Location") != "" {
 		t.Fatalf("avatar av1: %d %v", resp.StatusCode, resp.Header)
 	}
 	resp, _ = doJSON(t, client, "GET", ts.URL+"/api/avatars/av2", nil, nil)
-	if resp.Header.Get("Location") != "https://example.com/a.jpg" {
+	if resp.StatusCode != 404 || resp.Header.Get("Location") != "" {
 		t.Fatalf("avatar url: %q", resp.Header.Get("Location"))
 	}
 	resp, body = doJSON(t, client, "GET", ts.URL+"/api/avatars/nope", nil, nil)

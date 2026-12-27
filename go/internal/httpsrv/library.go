@@ -2398,6 +2398,14 @@ func (l *LibraryService) groupSnapshot(entry *collectionEntry, by string, librar
 		}
 		sortGroupValues(values, by)
 	}
+	// Only actual library groups, before actressValues adds catalog-only rows.
+	if by == "actress" && l.srv != nil {
+		for _, group := range values {
+			if id := group.String("avatar_id"); id != "" {
+				l.srv.queueAvatar(id, false)
+			}
+		}
+	}
 	entry.lock.Lock()
 	if len(entry.groups) >= 6 {
 		entry.groups = map[string][]*OrderedMap{}

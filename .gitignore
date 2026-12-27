@@ -13,6 +13,7 @@ data/task-config/
 data/task-covers/
 data/task-logs/
 data/preview-cache/
+data/avatar-cache/
 data/ai-settings.json
 data/ai-skills.json
 data/ai-conversations/

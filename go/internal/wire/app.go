@@ -452,22 +452,27 @@ func New(opts Options) (*App, error) {
 	// A1 httpsrv with the wiring adapters.
 	sources := &librarySources{app: app}
 	collectionStore := &sqliteCollection{app: app}
+	avatarCtx, stopAvatars := context.WithCancel(context.Background())
+	app.closers = append(app.closers, stopAvatars)
 	server := httpsrv.New(httpsrv.Deps{
-		DataDir:          opts.DataDir,
-		WebDir:           opts.WebDir,
-		NoVncDir:         opts.NoVncDir,
-		Version:          opts.Version,
-		ReleaseLabel:     opts.ReleaseLabel,
-		Deployment:       opts.Deployment,
-		VendorConfigPath: filepath.Join(opts.VendorDir, "config.yml"),
-		AIEnabled:        app.aiEnabled,
-		LibrarySources:   sources,
-		TaskSource:       &taskQuery{app: app},
-		Collection:       collectionStore,
-		DetailDecorator:  app.decorateDetail,
-		MediaRoots:       app.mediaRoots,
-		DiscoverySource:  &discoverySource{app: app},
-		ImageSearch:      app.ImageSearch,
+		AvatarContext:          avatarCtx,
+		AvatarProxy:            func() string { return app.Fnos.Settings().Proxy },
+		DisableAvatarDownloads: os.Getenv("JAVSP_AVATAR_DOWNLOADS") == "0",
+		DataDir:                opts.DataDir,
+		WebDir:                 opts.WebDir,
+		NoVncDir:               opts.NoVncDir,
+		Version:                opts.Version,
+		ReleaseLabel:           opts.ReleaseLabel,
+		Deployment:             opts.Deployment,
+		VendorConfigPath:       filepath.Join(opts.VendorDir, "config.yml"),
+		AIEnabled:              app.aiEnabled,
+		LibrarySources:         sources,
+		TaskSource:             &taskQuery{app: app},
+		Collection:             collectionStore,
+		DetailDecorator:        app.decorateDetail,
+		MediaRoots:             app.mediaRoots,
+		DiscoverySource:        &discoverySource{app: app},
+		ImageSearch:            app.ImageSearch,
 	})
 	app.Server = server
 
