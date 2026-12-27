@@ -18,6 +18,20 @@ def check(ok, message):
         raise ValueError(message)
 
 
+def parse_json(raw):
+    try:
+        return json.loads(raw)
+    except (ValueError, TypeError) as error:
+        raise ValueError('missing or invalid JSON response') from error
+
+
+def accessible(path, mode):
+    try:
+        return os.access(path, mode)
+    except OSError:
+        return False
+
+
 def idle(root):
     # Opening in read-only mode still includes committed WAL frames.
     with closing(sqlite3.connect((root / 'tasks.db').as_uri() + '?mode=ro', uri=True)) as db:
@@ -62,35 +76,47 @@ for port in ['8090',os.getenv('JAVSP_BROWSER_BRIDGE_PORT','8095')]:
 '''
 
 
-class Transaction:
-    def __init__(self, site, state, docker):
-        self.site = site.resolve(strict=True)
-        self.cfg = json.loads(site.read_bytes())
-        self.state = state.resolve()
+def check_docker_space(docker):
+    root = docker('info', '--format', '{{.DockerRootDir}}').decode().strip()
+    check(root and shutil.disk_usage(root).free > 512 << 20, 'insufficient Docker space')
+
+
+def check_space(data, backup):
+    size = 0
+    for path in data.rglob('*'):
+        check(not path.is_symlink() and not path.is_mount(), 'unsupported link or nested mount')
+        if path.is_file():
+            size += path.stat().st_size
+        else:
+            check(path.is_dir() and accessible(path, os.R_OK | os.X_OK), 'unsupported or inaccessible data')
+    same = data.stat().st_dev == backup.stat().st_dev
+    check(shutil.disk_usage(backup).free > size + (512 << 20)
+          and shutil.disk_usage(data).free > size * (2 if same else 1) + (512 << 20), 'insufficient space')
+
+
+class Project:
+    """Read-only Compose queries shared with doctor. No hooks or journal writes."""
+    def __init__(self, cfg, state, docker, site=None):
+        self.cfg = cfg
+        self.state = state
         self.docker = docker
-        self.service = self.cfg['service']
-        self.data = Path(self.cfg['data'])
-        suffix = hashlib.sha256(str(self.state).encode()).hexdigest()[:12]
-        self.original = self.data.with_name(self.data.name + '.old-' + suffix)
-        self.failed = self.data.with_name(self.data.name + '.candidate-' + suffix)
-        self.record = self.state / 'journal.json'
-        self.journal = json.loads(self.record.read_bytes()) if self.record.exists() else {}
-        self.files = [Path(f) for f in self.cfg['files']]
-        self.env = [Path(f) for f in self.cfg.get('env_files', [])]
-        self.hook_path = Path(self.cfg['hook'])
-        self.inputs = [self.site, self.hook_path, *self.files, *self.env]
+        self.service = cfg['service']
+        self.data = Path(cfg['data']) if site or cfg.get('data') else cfg.get('data')
+        self.approved = site is not None
+        self.files = [Path(f) for f in cfg['files']]
+        self.env = [Path(f) for f in cfg.get('env_files', [])]
+        self.inputs = [*self.files, *self.env]
+        if site:
+            self.site = site.resolve(strict=True)
+            self.hook_path = Path(cfg['hook'])
+            self.inputs[:0] = [self.site, self.hook_path]
         auto_env = self.files[0].parent / '.env'
         if auto_env.exists() and auto_env not in self.inputs:
             self.inputs.append(auto_env)
-        check(all(p.is_absolute() for p in [self.data, *self.inputs]), 'absolute paths required')
+        check((not self.data or self.data.is_absolute()) and all(p.is_absolute() for p in self.inputs),
+              'absolute paths required')
         check(re.fullmatch('[a-z0-9][a-z0-9_-]*', self.cfg['project']) and
               re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9_.-]*', self.service), 'invalid project/service')
-
-    def stage(self, name):
-        self.journal['stage'] = name
-        self.journal.setdefault('events', []).append([name, int(time.time())])
-        save(self.record, self.journal)
-        print('stage:', name, flush=True)
 
     def compose(self, *args, mode=None):
         cmd = ['compose', '-p', self.cfg['project'], '--project-directory', str(self.files[0].parent)]
@@ -107,13 +133,98 @@ class Transaction:
         check(len(ids) <= 1, 'ambiguous service containers')
         if not ids:
             return None
-        return json.loads(self.docker('container', 'inspect', ids[0]))[0]
+        return parse_json(self.docker('container', 'inspect', ids[0]))[0]
+
+    def healthy_current(self):
+        c = self.current()
+        if not c:
+            raise ValueError('old service missing')
+        check(c['State']['Running'] and c['State']['Health']['Status'] == 'healthy', 'old service must be healthy')
+        return c
+
+    def check_compose(self):
+        help_text = self.compose('up', '--help')
+        check(all(flag in help_text for flag in (b'--pull', b'never', b'--no-build', b'--no-deps')), 'cannot prohibit pull')
+
+    def check_hash(self, c):
+        labels = c['Config']['Labels']
+        check(self.compose('config', '--hash', self.service).decode().split()[-1] == labels['com.docker.compose.config-hash'],
+              'live Compose drift')
+
+    def check_launch(self):
+        base = self.rendered()
+        service = base['services'][self.service]
+        check(not any(k in service for k in ('command', 'entrypoint', 'build', 'pull_policy')) and
+              'JAVSP_UPGRADE_MAINTENANCE' not in service.get('environment', {}), 'custom launch policy unsupported')
+        return base
+
+    def rendered(self, mode=None):
+        return parse_json(self.compose('config', '--format', 'json', mode=mode))
+
+    def check_binds(self, c):
+        actual = {m['Destination']: [m['Source'], m['RW']] for m in c['Mounts'] if m['Type'] == 'bind'}
+        check(len(actual) == len(c['Mounts']) and (not self.approved or actual == self.cfg['mounts']) and
+              actual.get('/app/data') == [str(self.data), True], 'unapproved mounts')
+        for target, (path, _) in actual.items():
+            root = Path(path).resolve(strict=True)
+            if self.state:
+                check(not self.state.is_relative_to(root) and not root.is_relative_to(self.state), 'backup overlaps mount')
+            if target != '/app/data':
+                check(not root.is_relative_to(self.data) and not self.data.is_relative_to(root), 'overlapping data')
+        check('JAVSP_WEB_DATA_DIR=/app/data' in c['Config']['Env'], 'unexpected data root')
+
+    def check_devices(self, c):
+        host = c['HostConfig']
+        devices = sorted([d['PathOnHost'], d['PathInContainer'], d['CgroupPermissions']] for d in host.get('Devices') or [])
+        check(not host['Privileged'] and (not self.approved or devices == sorted(self.cfg['devices'])) and
+              all(Path(d[0]).is_char_device() for d in devices), 'device or privilege mismatch')
+
+    @staticmethod
+    def check_candidate(cfg, docker, old):
+        new, tag = cfg['id'], cfg['image']
+        check(re.fullmatch('sha256:[a-f0-9]{64}', new) and re.fullmatch(r'javsp-local:v[0-9][\w.-]*-[a-f0-9]{40}', tag)
+              and old != new, 'invalid or unchanged candidate')
+        candidate = parse_json(docker('image', 'inspect', tag))[0]
+        meta = candidate['Config']['Labels']
+        check(candidate['Id'] == new and candidate['Os'] == 'linux' and candidate['Architecture'] == 'amd64'
+              and meta.get('io.javsp.upgrade-maintenance') == '1'
+              and meta['org.opencontainers.image.revision'] == tag[-40:], 'unsupported candidate')
+
+    def check_old(self, old):
+        check(re.fullmatch('sha256:[a-f0-9]{64}', old), 'invalid old image')
+        oldtag = 'javsp-rollback:' + old.split(':')[1]
+        info = parse_json(self.docker('image', 'inspect', old))[0]
+        check(info['Id'] == old, 'old image unavailable')
+        previous = self.docker('image', 'inspect', oldtag, missing=True)
+        if previous:
+            check(parse_json(previous)[0]['Id'] == old, 'rollback tag conflict')
+        return info, oldtag, bool(previous)
+
+
+class Transaction(Project):
+    def __init__(self, site, state, docker):
+        try:
+            cfg = json.loads(site.read_bytes())
+        except (OSError, ValueError) as error:
+            raise ValueError('cannot read site configuration') from error
+        super().__init__(cfg, state.resolve(), docker, site)
+        suffix = hashlib.sha256(str(self.state).encode()).hexdigest()[:12]
+        self.original = self.data.with_name(self.data.name + '.old-' + suffix)
+        self.failed = self.data.with_name(self.data.name + '.candidate-' + suffix)
+        self.record = self.state / 'journal.json'
+        self.journal = parse_json(self.record.read_bytes()) if self.record.exists() else {}
+
+    def stage(self, name):
+        self.journal['stage'] = name
+        self.journal.setdefault('events', []).append([name, int(time.time())])
+        save(self.record, self.journal)
+        print('stage:', name, flush=True)
 
     def hook(self, phase, cid=''):
         # Only the operator can attest external writers, snapshots and authenticated summaries.
         out = subprocess.run([str(self.hook_path), phase, str(self.state), cid], check=True,
                              stdin=subprocess.DEVNULL, capture_output=True, timeout=1800)
-        report = json.loads(out.stdout)
+        report = parse_json(out.stdout)
         keys = {'freeze': ['ingress_closed', 'writers_idle', 'mounts_approved', 'space_ok'],
                 'snapshot': ['media', 'database', 'pictures', 'consistent', 'restorable'],
                 'verify': ['login', 'library', 'presets', 'tasks', 'cold_policy']}[phase]
@@ -122,66 +233,32 @@ class Transaction:
             check(report.get('hardware') is True and report.get('backend') == self.cfg['backend']
                   and report.get('device') == self.cfg['device'], 'hardware regression')
 
-    def rendered(self, mode=None):
-        return json.loads(self.compose('config', '--format', 'json', mode=mode))
-
     def unchanged(self):
         check([sha(self.state / (name + '.json')) for name in ('test', 'live', 'old', 'rendered')] == self.journal['overrides'] and
               [sha(p) for p in self.inputs] == self.journal['inputs'] and
-              self.rendered() == json.loads((self.state / 'rendered.json').read_bytes()),
+              self.rendered() == parse_json((self.state / 'rendered.json').read_bytes()),
               'project inputs changed; keep frozen and reconcile')
 
     def check_mounts(self, c):
-        actual = {m['Destination']: [m['Source'], m['RW']] for m in c['Mounts'] if m['Type'] == 'bind'}
-        check(len(actual) == len(c['Mounts']) and actual == self.cfg['mounts'] and
-              actual.get('/app/data') == [str(self.data), True], 'unapproved mounts')
-        for target, (path, _) in actual.items():
-            root = Path(path).resolve(strict=True)
-            check(not self.state.is_relative_to(root) and not root.is_relative_to(self.state), 'backup overlaps mount')
-            if target != '/app/data':
-                check(not root.is_relative_to(self.data) and not self.data.is_relative_to(root), 'overlapping data')
-        host = c['HostConfig']
-        devices = sorted([d['PathOnHost'], d['PathInContainer'], d['CgroupPermissions']] for d in host.get('Devices') or [])
-        check(not host['Privileged'] and devices == sorted(self.cfg['devices']) and
-              all(Path(d[0]).is_char_device() for d in devices), 'device or privilege mismatch')
-        check('JAVSP_WEB_DATA_DIR=/app/data' in c['Config']['Env'], 'unexpected data root')
+        self.check_binds(c)
+        self.check_devices(c)
 
     def prepare(self):
         check(self.data.resolve(strict=True) == self.data and not self.data.is_mount() and
               not self.original.exists() and not self.failed.exists(), 'need ordinary dedicated data directory')
         check(all(not p.resolve().is_relative_to(self.data) for p in self.inputs), 'inputs inside data')
-        check(os.access(self.hook_path, os.X_OK), 'need executable host hook')
-        help_text = self.compose('up', '--help')
-        check(all(flag in help_text for flag in (b'--pull', b'never', b'--no-build', b'--no-deps')), 'cannot prohibit pull')
-        c = self.current()
-        if not c:
-            raise ValueError('old service missing')
-        check(c['State']['Running'] and c['State']['Health']['Status'] == 'healthy', 'old service must be healthy')
+        check(accessible(self.hook_path, os.X_OK), 'need executable host hook')
+        self.check_compose()
+        c = self.healthy_current()
         self.check_mounts(c)
-        labels = c['Config']['Labels']
-        check(self.compose('config', '--hash', self.service).decode().split()[-1] == labels['com.docker.compose.config-hash'],
-              'live Compose drift')
-        old = c['Image']
-        new = self.cfg['id']
-        tag = self.cfg['image']
-        check(re.fullmatch('sha256:[a-f0-9]{64}', new) and re.fullmatch(r'javsp-local:v[0-9][\w.-]*-[a-f0-9]{40}', tag)
-              and old != new, 'invalid or unchanged candidate')
-        candidate = json.loads(self.docker('image', 'inspect', tag))[0]
-        meta = candidate['Config']['Labels']
-        check(candidate['Id'] == new and candidate['Os'] == 'linux' and candidate['Architecture'] == 'amd64'
-              and meta.get('io.javsp.upgrade-maintenance') == '1'
-              and meta['org.opencontainers.image.revision'] == tag[-40:], 'unsupported candidate')
-        oldtag = 'javsp-rollback:' + old.split(':')[1]
-        check(json.loads(self.docker('image', 'inspect', old))[0]['Id'] == old, 'old image unavailable')
-        previous = self.docker('image', 'inspect', oldtag, missing=True)
-        if previous:
-            check(json.loads(previous)[0]['Id'] == old, 'rollback tag conflict')
-        else:
+        self.check_hash(c)
+        old, new, tag = c['Image'], self.cfg['id'], self.cfg['image']
+        self.check_candidate(self.cfg, self.docker, old)
+        _, oldtag, previous = self.check_old(old)
+        if not previous:
             self.docker('tag', old, oldtag)
-        base = self.rendered()
+        base = self.check_launch()
         service = base['services'][self.service]
-        check(not any(k in service for k in ('command', 'entrypoint', 'build', 'pull_policy')) and
-              'JAVSP_UPGRADE_MAINTENANCE' not in service.get('environment', {}), 'custom launch policy unsupported')
         save(self.state / 'rendered.json', base)
         for mode, image in [('old', oldtag), ('test', tag), ('live', tag)]:
             override = {'image': image}
@@ -203,11 +280,8 @@ class Transaction:
             check(sha(copy) == sha(path), 'input backup mismatch')
         overrides = [sha(self.state / (name + '.json')) for name in ('test', 'live', 'old', 'rendered')]
         self.journal.update(old=old, new=new, oldtag=oldtag, overrides=overrides, inputs=[sha(p) for p in self.inputs])
-        size = sum(p.stat().st_size for p in self.data.rglob('*') if p.is_file())
-        same = self.data.stat().st_dev == self.state.stat().st_dev
-        root = self.docker('info', '--format', '{{.DockerRootDir}}').decode().strip()
-        check(shutil.disk_usage(root).free > 512 << 20 and shutil.disk_usage(self.state).free > size + (512 << 20)
-              and shutil.disk_usage(self.data).free > size * (2 if same else 1) + (512 << 20), 'insufficient space')
+        check_docker_space(self.docker)
+        check_space(self.data, self.state)
         self.hook('freeze', c['Id'])
         idle(self.data)
         self.unchanged()
@@ -242,7 +316,7 @@ class Transaction:
         self.unchanged()
         image = self.journal['oldtag'] if mode == 'old' else self.cfg['image']
         expected = self.journal['old' if mode == 'old' else 'new']
-        check(json.loads(self.docker('image', 'inspect', image))[0]['Id'] == expected, 'image tag drift')
+        check(parse_json(self.docker('image', 'inspect', image))[0]['Id'] == expected, 'image tag drift')
         self.compose('up', '-d', '--no-deps', '--pull', 'never', '--no-build', self.service, mode=mode)
 
     def health(self, mode):

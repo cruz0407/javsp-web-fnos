@@ -27,11 +27,16 @@ def authenticate(data, pin, key, signature):
     if key:
         if not signature:
             raise ValueError('missing signature')
-        with tempfile.TemporaryDirectory() as d:
-            path = Path(d) / 'signature'
-            path.write_bytes(signature)
+        def verify(path):
             subprocess.run(['openssl', 'dgst', '-sha256', '-verify', str(key), '-signature', str(path)],
-                           input=data, check=True, capture_output=True)
+                           input=data, check=True, capture_output=True, timeout=30)
+        if isinstance(signature, Path):
+            verify(signature)
+        else:
+            with tempfile.TemporaryDirectory() as d:
+                path = Path(d) / 'signature'
+                path.write_bytes(signature)
+                verify(path)
     elif not pin or signature:
         raise ValueError('require trusted metadata pin or configured verification key')
 

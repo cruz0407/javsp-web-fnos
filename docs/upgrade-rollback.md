@@ -6,6 +6,8 @@
 
 先在原项目目录核对项目名、服务名、所有 `-f` 和 `--env-file`、绝对数据源、媒体/飞牛库/图目录、8090/8091、网络、restart、组权限、浏览器和懒加载环境。保留既有 `/dev/dri/renderD128`、`/dev/fuse`，无设备不新增，不开 privileged。新装示例不是迁移文件。勿复制 inspect 原文或凭据到工单。确认宿主使用本地 daemon，镜像站只用各自的授权，不要配置全局 mirror 或共享上游凭据。
 
+切换前可先运行只读预检：`python3 scripts/fnos-upgrade doctor --site "$SITE" --state "$STATE" --release release.json --pin "$TRUSTED_SHA256"`。候选尚未 prepare 时本地缺失会阻断；准备后复查。默认不探测镜像站，`--check-sources` 显式开启，`--json` 输出脱敏结果。退出 0 仍可能包含警告和未知，不能替代停写、快照或硬解验收。详见[预检指南与验证记录](reports/290-upgrade-doctor.md)。
+
 由管理员独立核准 `release.json` 的 SHA256；最小字段 `schema: 1`、`version: v…`、`platform: linux/amd64`、`revision`（完整 40 位）、`index`、`manifest`、`config`（三者含 sha256: 前缀，单清单时前两者相同）。
 
 ```sh

@@ -11,6 +11,8 @@ import sys
 import shutil
 import tarfile
 import urllib.request
+if __name__ == '__main__' and 'doctor' in sys.argv[1:]:
+    sys.dont_write_bytecode = True
 from fnos_release import authenticate, resume, sha
 from pathlib import Path
 from time import monotonic, sleep
@@ -107,14 +109,18 @@ def manifest(repo, digest, timeout):
     return json.loads(b)
 
 
-def online(m, mirror, connect, idle, budget):
-    start = monotonic()
-    end = start + budget
+def registries(mirror):
     sources = ['ghcr.io/' + REPO, 'ghcr.nju.edu.cn/' + REPO]
     if mirror:
         require(re.fullmatch(r'[a-z0-9][a-z0-9.-]+\.[a-z0-9-]+(?::[0-9]+)?(?:/[a-z0-9][a-z0-9._-]*)+', mirror), 'invalid registry/repository')
         sources.append(mirror)
-    for repo in sources:
+    return sources
+
+
+def online(m, mirror, connect, idle, budget):
+    start = monotonic()
+    end = start + budget
+    for repo in registries(mirror):
         for attempt in range(2):
             local = inspect(m['config'])
             if local:
@@ -164,7 +170,7 @@ def load(pkg, m):
         verify_image(inspect(tag(m)), m)
 
 
-def release(a):
+def metadata(a):
     require(a.release or a.version, 'specify --release or --version')
     require(not a.version or re.fullmatch(VERSION, a.version), 'invalid version')
     require(not a.file or a.release, 'offline import needs local --release')
@@ -175,10 +181,18 @@ def release(a):
         with urllib.request.urlopen(base + name, timeout=a.connect) as r:
             return r.read(1 << 20)
     data = read('release.json')
-    authenticate(data, a.pin, a.key, read('release.json.sig') if a.key else None)
+    signature = None
+    if a.key:
+        signature = a.release.with_name('release.json.sig') if a.release else read('release.json.sig')
+    authenticate(data, a.pin, a.key, signature)
     m = validate(json.loads(data))
     require(not a.version or m['version'] == a.version, 'unexpected release version')
     require(m.get('minimum_tool', 1) == 1, 'upgrade tool too old')
+    return m, base
+
+
+def release(a):
+    m, base = metadata(a)
     print(tag(m), PLATFORM, m['index'], m['manifest'], m['config'])
     if a.action == 'plan':
         return
@@ -199,9 +213,30 @@ def release(a):
     bind(m)
 
 
+def local_socket():
+    endpoint = docker('context', 'inspect', '--format', '{{.Endpoints.docker.Host}}').decode().strip()
+    require(endpoint.startswith('unix://') and os.getenv('DOCKER_HOST', endpoint) == endpoint,
+            'local Docker socket required')
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        if 'doctor' in sys.argv[1:]:
+            message = '预检参数错误，请检查 doctor --help'
+        super().error(message)
+
+
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('action', choices=['plan', 'prepare', 'apply', 'promote', 'rollback'])
+    p = Parser(description=__doc__, allow_abbrev=False)
+    p.add_argument('action', choices=['doctor', 'plan', 'prepare', 'apply', 'promote', 'rollback'])
+    if 'doctor' in sys.argv[1:]:
+        p.add_argument('--json', action='store_true')
+        p.add_argument('--project')
+        p.add_argument('--service')
+        p.add_argument('-f', '--compose-file', action='append', type=Path)
+        p.add_argument('--env-file', action='append', type=Path)
+        p.add_argument('--data', type=Path)
+        p.add_argument('--check-sources', action='store_true', help='probe registry endpoints over HTTPS')
     p.add_argument('--site', type=Path, help='approved local project and hook configuration')
     p.add_argument('--state', type=Path, help='unique restricted backup and transaction directory')
     p.add_argument('--release', type=Path)
@@ -213,14 +248,19 @@ def main():
     for name, default in [('connect', 10), ('idle', 120), ('budget', 1800)]:
         p.add_argument('--' + name, type=int, default=default)
     a = p.parse_args()
+    if a.action == 'doctor':
+        from fnos_doctor import diagnose
+        if (min(a.connect, a.idle, a.budget) <= 0 or a.file or (a.version and not a.release)
+                or (a.site and any((a.project, a.service, a.compose_file, a.env_file, a.data)))
+                or (any((a.project, a.service, a.compose_file, a.env_file)) and not all((a.project, a.service, a.compose_file)))):
+            p.error('invalid doctor arguments')
+        sys.exit(diagnose(a, docker, local_socket, metadata, tag, registries))
     require(min(a.connect, a.idle, a.budget) > 0, 'timeouts must be positive')
     if a.action in ('plan', 'prepare'):
         release(a)
     else:
         from fnos_cutover import run
-        endpoint = docker('context', 'inspect', '--format', '{{.Endpoints.docker.Host}}').decode().strip()
-        require(endpoint.startswith('unix://') and os.getenv('DOCKER_HOST', endpoint) == endpoint,
-                'local Docker socket required')
+        local_socket()
         run(a, docker)
 
 
