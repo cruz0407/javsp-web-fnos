@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"javsp-go/internal/discovery"
+	"javsp-go/internal/verif"
 )
 
 // flowBackend is a deterministic verification browser fake: no network, no
@@ -218,6 +219,48 @@ func newFlowServer(t *testing.T, source, period string) *App {
 	return app
 }
 
+func TestDiscoveryDirectClientHasSharedProvider(t *testing.T) {
+	app := newTestApp(t)
+	client := app.newDiscoveryClient()
+	provider, ok := client.Provider.(*verif.CookieProvider)
+	if !ok || provider.Store != app.CookieStore || provider.Sync != app.CookieSync || provider.Enabled() {
+		t.Fatal("direct discovery should use the shared, disabled-by-default provider")
+	}
+}
+
+func TestDirectBoardSuccessNeverStartsVerification(t *testing.T) {
+	for _, source := range []string{"javdb", "more_hot"} {
+		t.Run(source, func(t *testing.T) {
+			app := newTestApp(t)
+			backend := newFlowBackend()
+			app.Verif.Registry.Backend = backend
+			app.Rankings.Fetch = func(string) (string, error) { return javdbVerifiedBoard(), nil }
+			app.Rankings.FetchMore = func(string) (string, error) { return missavVerifiedBoard(), nil }
+			server := httptest.NewServer(app.Handler)
+			defer server.Close()
+			_, payload := login(t, server.URL).do(t, "GET", "/api/discovery/rankings?source="+source+"&period=daily&refresh=true", nil)
+			chart := flowChart(t, payload)
+			if chart["error_code"] != "" || chart["verification"] != nil || len(chart["items"].([]any)) == 0 || backend.registerCount() != 0 {
+				t.Fatal("successful direct board must not offer or start verification")
+			}
+		})
+	}
+}
+
+func confirmFlow(t *testing.T, client *testClient, backend *flowBackend, verification map[string]any) string {
+	t.Helper()
+	if verification["state"] != "pending_confirmation" || verification["id"] != nil || backend.registerCount() != 0 {
+		t.Fatal("challenge must not start a browser before confirmation")
+	}
+	resp, payload := client.do(t, "POST", "/api/discovery/rankings/verification", map[string]any{
+		"source": verification["source"], "period": verification["period"], "confirmed": true,
+	})
+	if resp.StatusCode != http.StatusAccepted || backend.registerCount() != 1 {
+		t.Fatalf("confirmed start status=%d registers=%d", resp.StatusCode, backend.registerCount())
+	}
+	return flowChart(t, payload)["id"].(string)
+}
+
 func waitFlowRecord(t *testing.T, client *testClient, id string, wanted ...string) map[string]any {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -241,7 +284,7 @@ func waitFlowRecord(t *testing.T, client *testClient, id string, wanted ...strin
 }
 
 // MissAV (paged): first refresh returns a real challenge with the old cached
-// board and starts the automatic browser session. While the browser is still
+// board and waits for user confirmation. While the confirmed browser is still
 // opening (viewable=true, needs_interaction=false), a second refresh joins the
 // SAME session and records a same-round failure. When the browser later hands
 // back the verified first page, that same-round failure is cleared instead of
@@ -261,16 +304,13 @@ func TestMissavAutoChallengeRestoreClearsSameRoundFailure(t *testing.T) {
 	}
 	chart := flowChart(t, payload)
 	verification, _ := chart["verification"].(map[string]any)
-	if chart["error_code"] != "challenge" || verification["auto"] != true {
+	if chart["error_code"] != "challenge" {
 		t.Fatalf("first refresh chart=%v verification=%v", chart, verification)
 	}
 	if len(chart["items"].([]any)) != 1 {
 		t.Fatalf("old cached board was dropped: %v", chart["items"])
 	}
-	if backend.registerCount() != 1 {
-		t.Fatalf("registers=%d want 1", backend.registerCount())
-	}
-	id, _ := verification["id"].(string)
+	id := confirmFlow(t, client, backend, verification)
 
 	// Automatic session still opening: the window is viewable, no interaction needed.
 	backend.setPhase("opening", true, false)
@@ -326,14 +366,14 @@ func TestMissavAutoChallengeRestoreClearsSameRoundFailure(t *testing.T) {
 	}
 
 	// A later explicit refresh is a real new round: the fake site still answers
-	// 403, so a fresh verification session is the honest outcome.
+	// 403, so another confirmation is required.
 	_, payload = client.do(t, "GET", "/api/discovery/rankings?source=more_hot&period=daily&refresh=true", nil)
 	again := flowChart(t, payload)
-	if again["error_code"] != "challenge" || again["verification"].(map[string]any)["auto"] != true {
+	if again["error_code"] != "challenge" || again["verification"].(map[string]any)["state"] != "pending_confirmation" {
 		t.Fatalf("new refresh round = %v", again)
 	}
-	if backend.registerCount() != 2 {
-		t.Fatalf("new refresh round registers=%d want 2", backend.registerCount())
+	if backend.registerCount() != 1 {
+		t.Fatalf("new refresh round registers=%d want 1", backend.registerCount())
 	}
 }
 
@@ -351,11 +391,12 @@ func TestJavdbAutoChallengeRestoreReplacesBoard(t *testing.T) {
 	_, payload := client.do(t, "GET", "/api/discovery/rankings?source=javdb&period=daily&refresh=true", nil)
 	chart := flowChart(t, payload)
 	verification, _ := chart["verification"].(map[string]any)
-	if chart["error_code"] != "challenge" || verification["auto"] != true || backend.registerCount() != 1 {
+	if chart["error_code"] != "challenge" {
 		t.Fatalf("javdb first refresh chart=%v verification=%v registers=%d", chart, verification, backend.registerCount())
 	}
+	id := confirmFlow(t, client, backend, verification)
 	backend.finishPending(javdbURL, javdbVerifiedBoard())
-	record := waitFlowRecord(t, client, verification["id"].(string), "done")
+	record := waitFlowRecord(t, client, id, "done")
 	if record["import_scope"] != "full" || record["error"] != "" {
 		t.Fatalf("javdb restore record = %v", record)
 	}
@@ -384,10 +425,7 @@ func TestMissavAutoChallengeTimeoutKeepsOldBoardHonestly(t *testing.T) {
 	_, payload := client.do(t, "GET", "/api/discovery/rankings?source=more_hot&period=daily&refresh=true", nil)
 	chart := flowChart(t, payload)
 	verification, _ := chart["verification"].(map[string]any)
-	if verification["auto"] != true {
-		t.Fatalf("expected auto verification: %v", verification)
-	}
-	record := waitFlowRecord(t, client, verification["id"].(string), "expired")
+	record := waitFlowRecord(t, client, confirmFlow(t, client, backend, verification), "expired")
 	if record["error_code"] != "timeout" || record["terminal_reason"] != "timeout" {
 		t.Fatalf("timeout record = %v", record)
 	}
@@ -406,10 +444,10 @@ func TestMissavAutoChallengeTimeoutKeepsOldBoardHonestly(t *testing.T) {
 	if backend.registerCount() != 1 {
 		t.Fatalf("plain reads started sessions: registers=%d", backend.registerCount())
 	}
-	// A retry after the timeout starts a new explicit round, one more session.
+	// A retry after the timeout needs fresh confirmation.
 	_, payload = client.do(t, "GET", "/api/discovery/rankings?source=more_hot&period=daily&refresh=true", nil)
 	retry := flowChart(t, payload)
-	if retry["verification"].(map[string]any)["auto"] != true || backend.registerCount() != 2 {
+	if retry["verification"].(map[string]any)["state"] != "pending_confirmation" || backend.registerCount() != 1 {
 		t.Fatalf("retry after timeout = %v registers=%d", retry["verification"], backend.registerCount())
 	}
 }

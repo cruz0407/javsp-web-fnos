@@ -609,12 +609,12 @@ func TestVerificationStartValidationAndAuth(t *testing.T) {
 		t.Fatalf("operator cancel status = %d", rec.Code)
 	}
 	app.role = "admin"
-	if rec := app.request("POST", "/api/discovery/rankings/verification", `{"source":"evil","period":"weekly"}`); rec.Code != http.StatusUnprocessableEntity {
+	if rec := app.request("POST", "/api/discovery/rankings/verification", `{"source":"evil","period":"weekly","confirmed":true}`); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("unsupported source status = %d body=%s", rec.Code, rec.Body.String())
 	} else if detailOf(t, rec) != "该来源不支持人工验证" {
 		t.Fatalf("unsupported source detail = %q", detailOf(t, rec))
 	}
-	if rec := app.request("POST", "/api/discovery/rankings/verification", `{"source":"javdb","period":"weekly","extra":1}`); rec.Code != http.StatusUnprocessableEntity {
+	if rec := app.request("POST", "/api/discovery/rankings/verification", `{"source":"javdb","period":"weekly","confirmed":true,"extra":1}`); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("extra key status = %d", rec.Code)
 	}
 	if rec := app.request("POST", "/api/discovery/rankings/verification", `{"source":"javdb"}`); rec.Code != http.StatusUnprocessableEntity {
@@ -633,9 +633,20 @@ func TestVerificationStartValidationAndAuth(t *testing.T) {
 	}
 }
 
+const confirmedWeekly = `{"source":"javdb","period":"weekly","confirmed":true}`
+
+func TestVerificationRequiresExplicitConfirmation(t *testing.T) {
+	app := newVerifApp(t, true)
+	for _, body := range []string{`{"source":"javdb","period":"weekly"}`, `{"source":"javdb","period":"weekly","confirmed":false}`, `{"source":"javdb","period":"weekly","confirmed":"true"}`} {
+		if rec := app.request("POST", "/api/discovery/rankings/verification", body); rec.Code != 422 || len(app.backend.starts) != 0 {
+			t.Fatal("unconfirmed request must be rejected without starting a browser")
+		}
+	}
+}
+
 func TestVerificationWithoutBrowserReportsConflict(t *testing.T) {
 	app := newVerifApp(t, false)
-	rec := app.request("POST", "/api/discovery/rankings/verification", `{"source":"javdb","period":"weekly"}`)
+	rec := app.request("POST", "/api/discovery/rankings/verification", confirmedWeekly)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -656,7 +667,7 @@ func TestVerificationEndToEndImportsVerifiedBoard(t *testing.T) {
 	url := discovery.RankingPageURL("javdb", "weekly", 1)
 	app.backend.payload = map[string]any{"status": 200, "url": url, "response": boardHTML()}
 
-	started := app.request("POST", "/api/discovery/rankings/verification", `{"source":"javdb","period":"weekly"}`)
+	started := app.request("POST", "/api/discovery/rankings/verification", confirmedWeekly)
 	if started.Code != http.StatusAccepted {
 		t.Fatalf("start status = %d body=%s", started.Code, started.Body.String())
 	}
@@ -707,13 +718,13 @@ func TestVerificationEndToEndImportsVerifiedBoard(t *testing.T) {
 func TestVerificationCancelReleasesScopeAndSession(t *testing.T) {
 	app := newVerifApp(t, true)
 	app.backend.pending = true
-	started := app.request("POST", "/api/discovery/rankings/verification", `{"source":"javdb","period":"weekly"}`)
+	started := app.request("POST", "/api/discovery/rankings/verification", confirmedWeekly)
 	if started.Code != http.StatusAccepted {
 		t.Fatalf("start status = %d body=%s", started.Code, started.Body.String())
 	}
 	requestID, _ := decodeObject(t, started)["id"].(string)
 	// A second POST while the first session is active joins the same record.
-	joined := app.request("POST", "/api/discovery/rankings/verification", `{"source":"javdb","period":"weekly"}`)
+	joined := app.request("POST", "/api/discovery/rankings/verification", confirmedWeekly)
 	if joined.Code != http.StatusAccepted {
 		t.Fatalf("joined status = %d body=%s", joined.Code, joined.Body.String())
 	}
@@ -773,10 +784,10 @@ func TestVerificationAutoVerifyOnRefreshChallenge(t *testing.T) {
 	}
 	auto := app.service.MaybeAutoVerify(chart)
 	verification, _ = auto["verification"].(map[string]any)
-	if verification["auto"] != true || verification["id"] == "" {
-		t.Fatalf("auto verification = %v", verification)
+	if verification["state"] != "pending_confirmation" || verification["id"] != nil || len(app.backend.starts) != 0 {
+		t.Fatal("refresh must wait for confirmation")
 	}
-	firstID := verification["id"]
+	firstID := decodeObject(t, app.request("POST", "/api/discovery/rankings/verification", confirmedWeekly))["id"]
 	if len(app.backend.starts) != 1 {
 		t.Fatalf("browser starts = %d", len(app.backend.starts))
 	}
@@ -807,6 +818,7 @@ func TestVerificationAutoVerifyExposesLiveBridgeSession(t *testing.T) {
 	app := newVerifApp(t, true)
 	app.backend.pending = true
 	app.backend.scopeOf = func(token string) string { return bridgeScopeLabel(token) }
+	app.request("POST", "/api/discovery/rankings/verification", confirmedWeekly)
 	chart := map[string]any{
 		"source": "javdb", "period": "weekly", "error_code": "challenge",
 		"error": "javdb.com 返回 HTTP 403（Cloudflare 人机验证，未自动绕过）",
@@ -857,7 +869,7 @@ func TestVerificationAutoVerifyKeepsChallengeWithoutBrowser(t *testing.T) {
 func TestVerificationExpiredReportsMappedState(t *testing.T) {
 	app := newVerifApp(t, true)
 	app.backend.errMsg = "人工验证请求不存在、已过期或任务不匹配"
-	started := app.request("POST", "/api/discovery/rankings/verification", `{"source":"javdb","period":"weekly"}`)
+	started := app.request("POST", "/api/discovery/rankings/verification", confirmedWeekly)
 	if started.Code != http.StatusAccepted {
 		t.Fatalf("start status = %d body=%s", started.Code, started.Body.String())
 	}

@@ -163,6 +163,7 @@ function mockBackend(serverUrl) {
       if (route.request().method() !== 'POST') return route.continue();
       state.posts += 1;
       const body = route.request().postDataJSON();
+      assert.equal(body.confirmed, true);
       const op = {
         id: `verification-${state.posts}`, operation_id: `op-${state.posts}`,
         source: body.source, period: body.period, page: 1, state: 'starting', phase: 'starting',
@@ -282,6 +283,11 @@ async function waitFor(predicate, message, timeout = 15000) {
   throw Error(`timed out: ${message}`);
 }
 
+async function confirmStart(page, name = '人工接管验证') {
+  await page.getByRole('button', { name }).click();
+  await page.getByRole('button', { name: '确认启动' }).click();
+}
+
 async function testSuccessRendersNewRound(browser, server, name, viewport, evidence) {
   const backend = mockBackend(server.url);
   const context = await browser.newContext({ viewport });
@@ -295,6 +301,10 @@ async function testSuccessRendersNewRound(browser, server, name, viewport, evide
     await login(page, server, `source=${SOURCE}&period=daily`);
     await page.locator('.verification-notice').waitFor();
     await page.getByRole('button', { name: '人工接管验证' }).click();
+    await page.getByRole('button', { name: '取消', exact: true }).click();
+    await page.getByText('未启动手动验证').waitFor();
+    assert.equal(backend.state.posts, 0);
+    await confirmStart(page);
     await page.getByText('验证窗口已就绪').waitFor();
     // Start a stale board refresh that will be cancelled when verification completes.
     backend.state.oldRefreshGate = Promise.withResolvers();
@@ -365,7 +375,7 @@ async function testOldResponseDoesNotClaimSuccess(browser, server) {
   page.setDefaultTimeout(15000);
   try {
     await login(page, server, `source=${SOURCE}&period=daily`);
-    await page.getByRole('button', { name: '人工接管验证' }).click();
+    await confirmStart(page);
     await page.getByText('验证窗口已就绪').waitFor();
     const op = backend.state.operation;
     backend.state.operation = { ...op, state: 'done', phase: 'ready', terminal_reason: 'done', import_scope: 'full' };
@@ -403,7 +413,7 @@ async function testSwitchBoardLateResult(browser, server) {
   page.setDefaultTimeout(15000);
   try {
     await login(page, server, `source=${SOURCE}&period=daily`);
-    await page.getByRole('button', { name: '人工接管验证' }).click();
+    await confirmStart(page);
     await page.getByText('验证窗口已就绪').waitFor();
     const op = backend.state.operation;
     // Switch to another period while daily is still waiting.
@@ -443,7 +453,7 @@ async function testCancelIgnoresLateDone(browser, server) {
     await login(page, server, `source=${SOURCE}&period=daily`);
     await page.getByText('OLD-171', { exact: true }).waitFor();
     await page.locator('.rank-verification-inline').waitFor();
-    await page.getByRole('button', { name: '人工接管验证' }).click();
+    await confirmStart(page);
     await page.getByText('验证窗口已就绪').waitFor();
     const op = backend.state.operation;
     backend.state.statusPollStarted = Promise.withResolvers();
@@ -482,18 +492,20 @@ async function testOpeningViewableOffersViewer(browser, server) {
   page.setDefaultTimeout(15000);
   try {
     await login(page, server, `source=${SOURCE}&period=daily`);
-    await page.getByRole('button', { name: '人工接管验证' }).click();
+    await confirmStart(page);
     await page.getByText('正在连接远程浏览器并加载来源页面').waitFor();
     assert.equal(await page.locator('dialog.manual-verification-dialog').isVisible().catch(() => false), false,
       'slow loading does not auto-open a modal');
     const openCenter = page.getByRole('button', { name: '在验证中心打开' });
+    assert.equal(await openCenter.count(), 0, 'viewable is not a request for manual interaction');
+    backend.state.operation = { ...backend.state.operation, phase: 'waiting', needs_interaction: true };
     await openCenter.waitFor();
     await openCenter.click();
     await page.locator('dialog.manual-verification-dialog').waitFor({ state: 'visible' });
     const frame = page.locator('dialog.manual-verification-dialog iframe');
     await frame.waitFor({ state: 'visible' });
     assert.match(await frame.getAttribute('src'), /path=%2Fapi%2Fmanual-browser%2Fsession-171%2Fdesktop/,
-      'the discovery entry opens the session desktop while the site is still loading');
+      'the discovery entry opens the session desktop when interaction is required');
   } finally {
     await context.close();
   }
@@ -511,7 +523,7 @@ async function testFailureReasonsAndRetry(browser, server) {
   try {
     await login(page, server, `source=${SOURCE}&period=daily`);
     await page.getByText('OLD-FAIL', { exact: true }).waitFor();
-    await page.getByRole('button', { name: '人工接管验证' }).click();
+    await confirmStart(page);
     await page.getByText('验证窗口已就绪').waitFor();
     let op = backend.state.operation;
     backend.state.operation = {
@@ -521,7 +533,7 @@ async function testFailureReasonsAndRetry(browser, server) {
     await page.getByText(/站点一直停在验证页/).waitFor();
     assert.equal(await page.getByText('OLD-FAIL', { exact: true }).count(), 1,
       'site stall keeps the previous board visible');
-    await page.getByRole('button', { name: '重新验证' }).click();
+    await confirmStart(page, '重新验证');
     await waitFor(() => backend.state.posts === 2, 'retry posts a new verification');
     op = backend.state.operation;
     backend.state.operation = {
@@ -531,7 +543,7 @@ async function testFailureReasonsAndRetry(browser, server) {
     await page.getByText(/远程浏览器连接中断/).waitFor();
     assert.equal(await page.getByText('OLD-FAIL', { exact: true }).count(), 1,
       'desktop failure keeps the previous board visible');
-    await page.getByRole('button', { name: '重新验证' }).click();
+    await confirmStart(page, '重新验证');
     await waitFor(() => backend.state.posts === 3, 'second retry posts a new verification');
     op = backend.state.operation;
     const next = { ...op, state: 'done', phase: 'ready', terminal_reason: 'done', import_scope: 'full' };
@@ -614,8 +626,8 @@ async function testTwoTabsSubmitOnce(browser, server) {
     await second.getByRole('button', { name: '人工接管验证' }).waitFor();
     backend.state.postGate = Promise.withResolvers();
     const clicks = Promise.all([
-      first.getByRole('button', { name: '人工接管验证' }).click(),
-      second.getByRole('button', { name: '人工接管验证' }).click(),
+      confirmStart(first),
+      confirmStart(second),
     ]);
     await waitFor(() => backend.state.posts >= 1, 'first submit arrived');
     await first.waitForTimeout(150);

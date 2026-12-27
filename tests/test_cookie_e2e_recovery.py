@@ -153,7 +153,7 @@ class CookieRecoveryBrowserTest(unittest.TestCase):
 
     def start(self, session=None):
         response = (session or self.admin).post(self.base + '/api/discovery/rankings/verification',
-                                                json={'source': 'javlibrary_top', 'period': 'monthly'},
+                                                json={'source': 'javlibrary_top', 'period': 'monthly', 'confirmed': True},
                                                 timeout=5)
         self.assertEqual(response.status_code, 202, response.text)
         return response.json()['id']

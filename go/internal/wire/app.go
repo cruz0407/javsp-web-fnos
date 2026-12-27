@@ -174,6 +174,14 @@ type App struct {
 	cancel  context.CancelFunc
 }
 
+// Keep direct FetchHTML and the confirmed browser on the same domain-filtered
+// CookieCloud snapshot. FetchMoreHTML retains its separate transport policy.
+func (a *App) newDiscoveryClient() *discovery.Client {
+	client := discovery.NewClient(discovery.ClientConfig{TrustEnv: true})
+	client.Provider = &verif.CookieProvider{Store: a.CookieStore, Sync: a.CookieSync}
+	return client
+}
+
 // New assembles the application: opens the A2 stores, builds the A1 server with
 // wire's dependency adapters, registers the A4/A2/A3 routes in front of the 501
 // stubs and wires the A2 scheduler ticks. No listener is opened yet; call
@@ -266,7 +274,7 @@ func New(opts Options) (*App, error) {
 	app.DesktopHandler = &sidecar.DesktopHandler{Hub: app.Desktop, Backend: backend, Authorized: app.desktopAuthorized}
 
 	// A4 discovery: ranking cache + verification registry + subscriptions.
-	client := discovery.NewClient(discovery.ClientConfig{TrustEnv: true})
+	client := app.newDiscoveryClient()
 	app.Rankings = discovery.NewRankingCache(opts.dataFile(fileRankingsCache), func(url string) (string, error) {
 		return client.FetchHTML(url)
 	})
@@ -281,14 +289,13 @@ func New(opts Options) (*App, error) {
 	// B2 verif: verification center (A4 VerificationRegistry + ScopeManager
 	// adapter, ranking cache as importer) + javranking schedule + retired Sakura.
 	app.Verif = verif.New(verif.Deps{
-		DataDir:     opts.DataDir,
-		Data:        app.Data,
-		Guard:       app.guard,
-		Scopes:      app.Scopes,
-		Backend:     app.browserBackend,
-		CookieStore: app.CookieStore,
-		CookieSync:  app.CookieSync,
-		Rankings:    app.Rankings,
+		DataDir:  opts.DataDir,
+		Data:     app.Data,
+		Guard:    app.guard,
+		Scopes:   app.Scopes,
+		Backend:  app.browserBackend,
+		Cookies:  client.Provider,
+		Rankings: app.Rankings,
 		// Monthly board refresh target (javranking.cc index.md); without it the
 		// verif sync skipped the DMM monthly board (B4c gap).
 		MonthlyIndexFetch: javranking.FetchMarkdown,

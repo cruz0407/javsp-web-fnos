@@ -365,7 +365,24 @@ class VerificationApiTest(unittest.TestCase):
         self.assertEqual(self.manager.starts, 0, 'a plain read never starts the browser')
         self.assertEqual(body['items'], [])
 
-    def test_auto_refresh_challenge_starts_patient_browser_with_cookiecloud_cookies(self):
+    def confirm(self, chart):
+        info = chart['verification']
+        self.assertEqual(info['state'], 'pending_confirmation')
+        self.assertNotIn('id', info)
+        response = self.client.post('/api/discovery/rankings/verification', json={
+            'source': info['source'], 'period': info['period'], 'confirmed': True})
+        self.assertEqual(response.status_code, 202)
+        return response.json()['id']
+
+    def test_requires_explicit_confirmation(self):
+        self.sign_in(self.admin)
+        for extra in ({}, {'confirmed': False}, {'confirmed': 'true'}, {'confirmed': 1}):
+            response = self.client.post('/api/discovery/rankings/verification', json={
+                'source': 'javdb', 'period': 'weekly', **extra})
+            self.assertEqual(response.status_code, 422)
+        self.assertEqual(self.manager.starts, 0)
+
+    def test_confirmed_challenge_starts_patient_browser_with_cookiecloud_cookies(self):
         self.sign_in(self.admin)
         cookies = {'cf_clearance': {'value': 'fixture-clearance', 'domain': '.f101w.com', 'path': '/'}}
         self.manager.payload = {'status': 200, 'url': discovery.ranking_url('javdb', 'weekly'),
@@ -378,12 +395,13 @@ class VerificationApiTest(unittest.TestCase):
         self.assertEqual(body['error_code'], 'challenge')
         verification = body['verification']
         self.assertTrue(verification['available'])
-        self.assertTrue(verification['auto'])
-        self.assertTrue(verification['id'])
+        self.assertEqual(self.manager.starts, 0)
+        with patch.object(discovery_api, '_cookiecloud_cookies', return_value=(cookies, '')):
+            request_id = self.confirm(body)
         self.assertEqual(self.manager.starts, 1)
         self.assertEqual(self.manager.url, discovery.ranking_url('javdb', 'weekly'))
         self.assertEqual(self.manager.cookies, cookies)
-        status = self.wait_state(verification['id'], ('done',))
+        status = self.wait_state(request_id, ('done',))
         self.assertEqual(status['state'], 'done')
         chart = self.client.get('/api/discovery/rankings',
                                 params={'source': 'javdb', 'period': 'weekly'}).json()
@@ -400,12 +418,12 @@ class VerificationApiTest(unittest.TestCase):
                                 params={'source': 'javdb', 'period': 'weekly', 'refresh': 'true'}).json()
         self.assertTrue(first['stale'])
         self.assertEqual([row['code'] for row in first['items']], ['OLD-001'])
-        self.assertTrue(first['verification']['auto'])
+        request_id = self.confirm(first)
         second = self.client.get('/api/discovery/rankings',
                                  params={'source': 'javdb', 'period': 'weekly', 'refresh': 'true'}).json()
-        self.assertEqual(second['verification']['id'], first['verification']['id'])
+        self.assertEqual(second['verification']['id'], request_id)
         self.assertEqual(self.manager.starts, 1, 'a repeated refresh joins the active browser session')
-        self.client.delete('/api/discovery/rankings/verification/' + first['verification']['id'])
+        self.client.delete('/api/discovery/rankings/verification/' + request_id)
 
     def test_more_hot_auto_partial_restore_clears_same_round_challenge_error(self):
         self.sign_in(self.admin)
@@ -420,9 +438,8 @@ class VerificationApiTest(unittest.TestCase):
         first = self.client.get('/api/discovery/rankings',
                                 params={'source': 'more_hot', 'period': 'daily', 'refresh': 'true'}).json()
         self.assertEqual(first['error_code'], 'challenge')
-        self.assertTrue(first['verification']['auto'])
         self.assertEqual([row['code'] for row in first['items']], ['OLD-001'])
-        status = self.wait_state(first['verification']['id'], ('done',))
+        status = self.wait_state(self.confirm(first), ('done',))
         self.assertEqual(status['import_scope'], 'first_page')
         self.assertEqual(status['error_code'], 'partial')
         self.assertTrue(status['error'])
@@ -446,9 +463,9 @@ class VerificationApiTest(unittest.TestCase):
         first = self.client.get('/api/discovery/rankings',
                                 params={'source': 'more_hot', 'period': 'daily', 'refresh': 'true'}).json()
         self.assertEqual(first['error_code'], 'challenge')
-        self.assertTrue(first['verification']['auto'])
         self.assertEqual([row['code'] for row in first['items']], ['OLD-001'])
-        status = self.wait_state(first['verification']['id'], ('expired',))
+        request_id = self.confirm(first)
+        status = self.wait_state(request_id, ('expired',))
         self.assertEqual(status['error_code'], 'timeout')
         self.assertEqual(status['terminal_reason'], 'timeout')
         chart = self.client.get('/api/discovery/rankings',
@@ -464,10 +481,11 @@ class VerificationApiTest(unittest.TestCase):
         self.manager.pending = True
         retry = self.client.get('/api/discovery/rankings',
                                 params={'source': 'more_hot', 'period': 'daily', 'refresh': 'true'}).json()
-        self.assertTrue(retry['verification']['auto'])
-        self.assertNotEqual(retry['verification']['id'], first['verification']['id'])
+        self.assertEqual(self.manager.starts, 1)
+        retry_id = self.confirm(retry)
+        self.assertNotEqual(retry_id, request_id)
         self.assertEqual(self.manager.starts, 2)
-        self.client.delete('/api/discovery/rankings/verification/' + retry['verification']['id'])
+        self.client.delete('/api/discovery/rankings/verification/' + retry_id)
 
     def test_operator_refresh_challenge_does_not_start_a_browser(self):
         self.sign_in(self.operator)
@@ -481,11 +499,14 @@ class VerificationApiTest(unittest.TestCase):
         self.assertEqual(self.manager.scope, '')
         self.assertEqual(self.manager.starts, 0)
 
-    def test_auto_start_failure_keeps_the_challenge_entry_and_manual_fallback(self):
+    def test_browser_unavailable_only_matters_after_confirmation(self):
         self.sign_in(self.admin)
-        with patch.object(self.manager, 'start', side_effect=RuntimeError('browser unavailable')):
+        with patch.object(self.manager, 'start', side_effect=RuntimeError('browser unavailable')) as start:
             response = self.client.get('/api/discovery/rankings',
                                        params={'source': 'javdb', 'period': 'weekly', 'refresh': 'true'})
+            start.assert_not_called()
+            self.assertEqual(self.start_weekly().status_code, 409)
+            start.assert_called_once()
         self.assertEqual(response.status_code, 200)
         body = response.json()
         self.assertEqual(body['error_code'], 'challenge')
@@ -496,22 +517,25 @@ class VerificationApiTest(unittest.TestCase):
     def test_operator_cannot_start_read_or_cancel_verification(self):
         self.sign_in(self.operator)
         self.assertEqual(self.client.post('/api/discovery/rankings/verification',
-                                          json={'source': 'javdb', 'period': 'weekly'}).status_code, 403)
+                                          json={'source': 'javdb', 'period': 'weekly', 'confirmed': True}).status_code, 403)
         self.assertEqual(self.client.get('/api/discovery/rankings/verification/anything').status_code, 403)
         self.assertEqual(self.client.delete('/api/discovery/rankings/verification/anything').status_code, 403)
 
     def test_unsupported_source_cannot_launch_an_arbitrary_browser_page(self):
         self.sign_in(self.admin)
         self.assertEqual(self.client.post('/api/discovery/rankings/verification',
-                                          json={'source': 'evil', 'period': 'weekly'}).status_code, 422)
+                                          json={'source': 'evil', 'period': 'weekly', 'confirmed': True}).status_code, 422)
         self.assertEqual(self.manager.closed, [])
+
+    def start_weekly(self):
+        return self.client.post('/api/discovery/rankings/verification',
+                                json={'source': 'javdb', 'period': 'weekly', 'confirmed': True})
 
     def test_admin_verification_parses_the_same_site_page_and_then_serves_it_from_cache(self):
         self.sign_in(self.admin)
         self.manager.payload = {'status': 200, 'url': discovery.ranking_url('javdb', 'weekly'),
                                 'response': board(movie('ABC-001', 'Verified', 'first'))}
-        started = self.client.post('/api/discovery/rankings/verification',
-                                   json={'source': 'javdb', 'period': 'weekly'})
+        started = self.start_weekly()
         self.assertEqual(started.status_code, 202)
         request_id = started.json()['id']
         self.assertEqual(started.json()['operation_id'], request_id)
@@ -538,8 +562,7 @@ class VerificationApiTest(unittest.TestCase):
     def test_verification_cancelled_by_admin_releases_the_scope(self):
         self.sign_in(self.admin)
         self.manager.pending = True
-        started = self.client.post('/api/discovery/rankings/verification',
-                                   json={'source': 'javdb', 'period': 'weekly'}).json()
+        started = self.start_weekly().json()
         self.client.get('/api/discovery/rankings/verification/' + started['id'])
         reply = self.client.delete('/api/discovery/rankings/verification/' + started['id'])
         self.assertEqual(reply.status_code, 200)
@@ -554,8 +577,7 @@ class VerificationApiTest(unittest.TestCase):
             ' "url": "https://javdb.com/rankings/movies?p=weekly", "source": "javdb",'
             ' "period": "weekly", "is_complete": true}}', encoding='utf8')
         self.manager.error = '人工验证请求不存在、已过期或任务不匹配'
-        started = self.client.post('/api/discovery/rankings/verification',
-                                   json={'source': 'javdb', 'period': 'weekly'}).json()
+        started = self.start_weekly().json()
         status = self.wait_state(started['id'], ('expired', 'failed'))
         self.assertIn(status['state'], ('expired', 'failed'))
         chart = self.client.get('/api/discovery/rankings',
@@ -578,8 +600,7 @@ class VerificationApiTest(unittest.TestCase):
                 (Path(self.temp.name) / 'rankings-cache.json').write_text(old, encoding='utf8')
                 self.manager.error = message
                 self.manager.error_code = raw_code
-                started = self.client.post('/api/discovery/rankings/verification',
-                                           json={'source': 'javdb', 'period': 'weekly'}).json()
+                started = self.start_weekly().json()
                 status = self.wait_state(started['id'], ('failed',))
                 self.assertEqual(status['state'], 'failed')
                 self.assertEqual(status['error_code'], expected_code)
@@ -593,8 +614,7 @@ class VerificationApiTest(unittest.TestCase):
         self.manager.error_code = ''
         self.manager.payload = {'status': 200, 'url': discovery.ranking_url('javdb', 'weekly'),
                                 'response': board(movie('ABC-001', 'Verified', 'first'))}
-        retry = self.client.post('/api/discovery/rankings/verification',
-                                 json={'source': 'javdb', 'period': 'weekly'}).json()
+        retry = self.start_weekly().json()
         status = self.wait_state(retry['id'], ('done',))
         self.assertEqual(status['state'], 'done')
         chart = self.client.get('/api/discovery/rankings',
@@ -613,8 +633,7 @@ class VerificationApiTest(unittest.TestCase):
                      'needs_interaction': True, 'expires_at': expires[0]}]
 
         self.manager.status = status
-        started = self.client.post('/api/discovery/rankings/verification',
-                                   json={'source': 'javdb', 'period': 'weekly'})
+        started = self.start_weekly()
         self.assertEqual(started.status_code, 202)
         request_id = started.json()['id']
         first = self.wait_state(request_id, ('verifying',))
@@ -641,8 +660,7 @@ class VerificationApiTest(unittest.TestCase):
                      'status': 'opening', 'phase': 'opening', 'viewable': True,
                      'needs_interaction': False, 'expires_at': time.time() + 300}]
         self.manager.status = status
-        started = self.client.post('/api/discovery/rankings/verification',
-                                   json={'source': 'javdb', 'period': 'weekly'}).json()
+        started = self.start_weekly().json()
         status = self.wait_state(started['id'], ('verifying',))
         self.assertEqual(status['phase'], 'opening')
         self.assertTrue(status['viewable'])
@@ -654,8 +672,7 @@ class VerificationApiTest(unittest.TestCase):
         self.sign_in(self.admin)
         self.manager.payload = {'status': 200, 'url': 'https://other.test/rankings/movies?p=weekly',
                                 'response': board(movie('ABC-001', 'Wrong site', 'first'))}
-        started = self.client.post('/api/discovery/rankings/verification',
-                                   json={'source': 'javdb', 'period': 'weekly'}).json()
+        started = self.start_weekly().json()
         status = self.wait_state(started['id'], ('failed',))
         self.assertEqual(status['error_code'], 'page')
         self.assertFalse((Path(self.temp.name) / 'rankings-cache.json').exists())
@@ -744,7 +761,7 @@ class PagedVerificationTest(unittest.TestCase):
         self.addCleanup(handle.stop)
         self.client.cookies.set(SESSION_COOKIE, self.admin)
         started = self.client.post('/api/discovery/rankings/verification',
-                                   json={'source': 'javlibrary_top', 'period': 'monthly'})
+                                   json={'source': 'javlibrary_top', 'period': 'monthly', 'confirmed': True})
         self.assertEqual(started.status_code, 202)
         return started.json()['id']
 

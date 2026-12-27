@@ -36,8 +36,9 @@ function Section({ name, items }: { name: string; items: CatalogFilm[] }) {
   </section>;
 }
 
-function RankInfo({ ranking, refresh, refreshing, onVerified }: {
+function RankInfo({ ranking, refresh, refreshing, onVerified, promptAt }: {
   ranking: Ranking;
+  promptAt: number;
   refresh: () => void;
   refreshing: boolean;
   onVerified: (operation: VerificationOperation, record?: VerificationRecord) => void;
@@ -56,14 +57,14 @@ function RankInfo({ ranking, refresh, refreshing, onVerified }: {
       {code && <span className="chip">{code}</span>}
     </div>
     {verificationBlocked(ranking) && verification
-      ? <VerificationNotice info={verification} onDone={onVerified}/>
+      ? <VerificationNotice info={verification} onDone={onVerified} promptAt={promptAt} />
       : <>
         {info.showNotice && <div className="notice" role="alert">
           <span>本次更新失败{failed && `（${failed}）`}：{ranking.error}。当前显示上次成功榜单。</span>
           <Button onClick={refresh} disabled={refreshing}>重试榜单</Button>
         </div>}
         {verificationInline(ranking) && verification &&
-          <VerificationNotice info={verification} onDone={onVerified} inline />}
+          <VerificationNotice info={verification} onDone={onVerified} promptAt={promptAt} inline />}
       </>}
   </>;
 }
@@ -302,6 +303,7 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
         </State>
         : <State title="暂无榜单" />)
       : <><RankInfo ranking={active} refresh={() => refresh.mutate()} refreshing={refresh.isPending}
+          promptAt={refresh.isSuccess && refresh.data.value.verification?.state === 'pending_confirmation' ? refresh.submittedAt : 0}
         onVerified={recoverBoard} />
         {recoveryNotice}
         <div ref={sectionRef}><Section name={boardHeading(sourceName, label, choice.view === 'first_page' && Boolean(snapshot))} items={active.items} /></div>

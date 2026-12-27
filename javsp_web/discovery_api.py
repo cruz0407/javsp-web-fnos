@@ -1,4 +1,5 @@
 """Authenticated next-workspace discovery and subscription endpoints."""
+from contextlib import suppress
 from datetime import datetime
 import re
 import secrets
@@ -61,6 +62,7 @@ class JavRankingScheduleBody(BaseModel):
 
 class RankingVerificationBody(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
+    confirmed: bool
     source: str = Field(min_length=1, max_length=200)
     period: str = Field(min_length=1, max_length=32)
 
@@ -463,7 +465,7 @@ def _verification_available(source, period):
     url = ranking_page_url(source, period)
     if not url:
         return None
-    return {'available': True, 'source': source, 'period': period,
+    return {'available': True, 'state': 'pending_confirmation', 'source': source, 'period': period,
             'host': urlsplit(url).hostname or '', 'url': url}
 
 
@@ -560,6 +562,12 @@ def _verification_public(record):
             'terminal_reason': reason, 'error': record['error'], 'error_code': record['error_code']}
 
 
+def _release_scope(scope):
+    if scope:
+        with suppress(Exception):
+            manual_manager.close_scope(scope)
+
+
 def _finish_verification(record, state, error='', error_code=''):
     with _ranking_verification_lock:
         if record['state'] in _RANKING_VERIFICATION_TERMINAL:
@@ -567,10 +575,7 @@ def _finish_verification(record, state, error='', error_code=''):
         record.update(state=state, error=error, error_code=error_code)
         if state in ('failed', 'expired', 'cancelled'):
             record['terminal_reason'] = error_code or record.get('terminal_reason') or state
-    try:
-        manual_manager.close_scope(record['scope'])
-    except Exception:
-        pass
+    _release_scope(record['scope'])
 
 
 def _scope_session(record):
@@ -776,10 +781,7 @@ def _complete_verification(record, payload, cookies=None, proxy=''):
                                   or ('full' if (source not in PAGED_SOURCES or complete) else 'first_page'))
                 record.update(state='done', error=note, error_code='partial' if note else '',
                               version=(chart or {}).get('version', ''), import_scope=imported_scope)
-    try:
-        manual_manager.close_scope(record['scope'])
-    except Exception:
-        pass
+    _release_scope(record['scope'])
 
 
 def _run_verification(record, cookies=None, proxy=''):
@@ -849,14 +851,14 @@ def _run_verification(record, cookies=None, proxy=''):
             _finish_verification(record, 'failed', '人工验证未完成，请重试', 'verify_failed')
 
 
-def _begin_ranking_verification(source, period):
-    """Start (or join) the patient UC browser session for one board.
+def _active_verification_locked(source, period):
+    return next((value for value in _ranking_verifications.values()
+                 if value['source'] == source and value['period'] == period
+                 and value['state'] not in _RANKING_VERIFICATION_TERMINAL), None)
 
-    The same session serves both the automatic refresh fallback and the explicit
-    operator takeover: it carries CookieCloud cookies, waits patiently while
-    the challenge is progressing, and only asks for interaction once the
-    browser manager reports a stall or an exhausted budget.
-    """
+
+def _begin_ranking_verification(source, period):
+    """Start or join one board's browser session after explicit confirmation."""
     if source not in RANKING_SOURCE_PERIODS or period not in RANKING_SOURCE_PERIODS[source]:
         raise HTTPException(422, '该来源不支持人工验证')
     url = ranking_page_url(source, period)
@@ -873,9 +875,7 @@ def _begin_ranking_verification(source, period):
     # Reserve the source/period before touching the browser so two concurrent
     # starts cannot open two desktops for the same board.
     with _ranking_verification_lock:
-        shared = next((value for value in _ranking_verifications.values()
-                       if value['source'] == source and value['period'] == period
-                       and value['state'] not in _RANKING_VERIFICATION_TERMINAL), None)
+        shared = _active_verification_locked(source, period)
         if shared is not None:
             return _verification_public(shared)
         cutoff = now - 3600
@@ -890,18 +890,23 @@ def _begin_ranking_verification(source, period):
         scope = 'discovery:' + secrets.token_urlsafe(18)
         env = manual_manager.register_scope(scope, RANKING_VERIFICATION_TTL)
         token = env['JAVSP_MANUAL_BROWSER_TOKEN']
+        if record['cancel'].is_set():
+            _release_scope(scope)
+            return _verification_public(record)
         job = manual_manager.start(token, url, RANKING_VERIFICATION_TTL, cookies, '')
     except Exception as exc:
         with _ranking_verification_lock:
             _ranking_verifications.pop(record['id'], None)
-        if scope:
-            try:
-                manual_manager.close_scope(scope)
-            except Exception:
-                pass
+        _release_scope(scope)
         raise HTTPException(409, str(exc) or '人工验证浏览器无法启动') from None
     with _ranking_verification_lock:
-        record.update(scope=scope, token=token, job_id=job['job_id'])
+        stopped = record['cancel'].is_set() or record['state'] in _RANKING_VERIFICATION_TERMINAL
+        if not stopped:
+            record.update(scope=scope, token=token, job_id=job['job_id'])
+    if stopped:
+        # A joined tab cancelled before the scope was published to the registry.
+        _release_scope(scope)
+        return _verification_public(record)
     threading.Thread(target=_run_verification, args=(record, cookies, ''), daemon=True).start()
     return _verification_public(record)
 
@@ -909,6 +914,8 @@ def _begin_ranking_verification(source, period):
 @router.post('/api/discovery/rankings/verification', status_code=202,
              dependencies=[Depends(require_admin)])
 def start_ranking_verification(body: RankingVerificationBody):
+    if not body.confirmed:
+        raise HTTPException(422, '请先确认启动手动验证')
     return _begin_ranking_verification(body.source, body.period)
 
 
@@ -925,18 +932,17 @@ def _auto_verification_payload(public):
 
 
 def _maybe_auto_verify(chart):
-    """On an explicit refresh challenge, let the patient UC browser try first."""
+    """Refresh may rejoin a confirmed session, but never create one."""
     if chart.get('error_code') != 'challenge':
         return chart
     available = chart.get('verification')
     if not isinstance(available, dict) or not available.get('available'):
         return chart
-    try:
-        public = _begin_ranking_verification(chart['source'], chart['period'])
-    except HTTPException:
-        # Browser unavailable or busy: keep the normal challenge entry so the
-        # operator can still retry from the verification center.
-        return chart
+    with _ranking_verification_lock:
+        shared = _active_verification_locked(chart['source'], chart['period'])
+        if shared is None:
+            return chart
+        public = _verification_public(shared)
     return {**chart, 'verification': {**available, **_auto_verification_payload(public)}}
 
 

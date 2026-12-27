@@ -284,6 +284,10 @@ func (r *VerificationRegistry) Begin(source, period string) (record *Verificatio
 		r.mu.Unlock()
 		return nil, false, err
 	}
+	if rec.CancelRequested() {
+		_ = r.Backend.CloseScope(scope)
+		return rec, false, nil
+	}
 	jobID, err := r.Backend.Start(token, url, 300, map[string]any{})
 	if err != nil {
 		_ = r.Backend.CloseScope(scope)
@@ -293,6 +297,13 @@ func (r *VerificationRegistry) Begin(source, period string) (record *Verificatio
 		return nil, false, err
 	}
 	r.mu.Lock()
+	// A joined tab may have cancelled while Start was in flight. In that
+	// case finish could not see the unpublished scope; we still own it.
+	if isVerificationTerminal(rec.State) || rec.CancelRequested() {
+		r.mu.Unlock()
+		_ = r.Backend.CloseScope(scope)
+		return rec, false, nil
+	}
 	rec.Scope, rec.Token, rec.JobID = scope, token, jobID
 	r.mu.Unlock()
 	go r.run(rec)
@@ -912,9 +923,8 @@ func AutoVerificationPayload(public map[string]any) map[string]any {
 	}
 }
 
-// MaybeAutoVerify mirrors _maybe_auto_verify: on a refresh challenge (admin)
-// start (or join) the patient UC browser first; browser failure keeps the
-// ordinary challenge entry so the operator can retry.
+// MaybeAutoVerify only reattaches an already confirmed session on admin refresh.
+// A challenge alone must never allocate a record, scope or browser job.
 func (r *VerificationRegistry) MaybeAutoVerify(chart map[string]any) map[string]any {
 	if code, _ := chart["error_code"].(string); code != "challenge" {
 		return chart
@@ -928,11 +938,18 @@ func (r *VerificationRegistry) MaybeAutoVerify(chart map[string]any) map[string]
 	}
 	source, _ := chart["source"].(string)
 	period, _ := chart["period"].(string)
-	record, _, err := r.Begin(source, period)
-	if err != nil {
+	r.mu.Lock()
+	var public map[string]any
+	for _, rec := range r.records {
+		if rec.Source == source && rec.Period == period && !isVerificationTerminal(rec.State) {
+			public = verificationPublicLocked(rec)
+			break
+		}
+	}
+	r.mu.Unlock()
+	if public == nil {
 		return chart
 	}
-	public := r.Public(record)
 	merged := map[string]any{}
 	for k, v := range available {
 		merged[k] = v
@@ -967,7 +984,7 @@ func AttachVerification(chart map[string]any) map[string]any {
 		out[k] = v
 	}
 	out["verification"] = map[string]any{
-		"available": true, "source": source, "period": period,
+		"available": true, "state": "pending_confirmation", "source": source, "period": period,
 		"host": hostOf(url), "url": url,
 	}
 	return out

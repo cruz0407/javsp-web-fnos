@@ -1022,7 +1022,7 @@ func TestVerificationCenterAndJavrankingWired(t *testing.T) {
 
 	// Without the Python browser bridge (JAVSP_MANUAL_BROWSER_URL unset) the
 	// start request fails loudly instead of pretending a browser exists.
-	resp, payload = client.do(t, "POST", "/api/discovery/rankings/verification", map[string]any{"source": "javdb", "period": "daily"})
+	resp, payload = client.do(t, "POST", "/api/discovery/rankings/verification", map[string]any{"source": "javdb", "period": "daily", "confirmed": true})
 	if resp.StatusCode != http.StatusConflict {
 		t.Fatalf("start verification status=%d want 409 body=%s", resp.StatusCode, truncate(string(payload), 200))
 	}
@@ -1031,7 +1031,7 @@ func TestVerificationCenterAndJavrankingWired(t *testing.T) {
 	}
 
 	// Unsupported source/period pair is a selection error (422).
-	resp, payload = client.do(t, "POST", "/api/discovery/rankings/verification", map[string]any{"source": "javdb", "period": "all"})
+	resp, payload = client.do(t, "POST", "/api/discovery/rankings/verification", map[string]any{"source": "javdb", "period": "all", "confirmed": true})
 	if resp.StatusCode != http.StatusUnprocessableEntity {
 		t.Fatalf("unsupported period status=%d want 422 body=%s", resp.StatusCode, payload)
 	}

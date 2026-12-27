@@ -55,7 +55,7 @@ async function start(port, source, mode) {
 }
 
 async function previewState(server) {
-  const response = await fetch(server.url + '/__preview/state');
+  const response = await fetch(`${server.url}/__preview/state`);
   assert(response.ok, `/__preview/state -> ${response.status}`);
   return response.json();
 }
@@ -93,7 +93,22 @@ async function refreshBoard(page) {
   await page.getByRole('button', { name: /更新榜单/ }).click();
 }
 
-// The automatic session is opening (viewable=true, needs_interaction=false):
+async function confirmRefresh(page, server, cancelFirst = false) {
+  await refreshBoard(page);
+  const confirm = page.getByRole('button', { name: '确认启动' });
+  await confirm.waitFor();
+  assert.equal((await previewState(server)).scopes.length, 0);
+  await noManualEntry(page);
+  if (cancelFirst) {
+    await page.getByRole('button', { name: '取消', exact: true }).click();
+    await page.getByText('未启动手动验证').waitFor();
+    assert.equal((await previewState(server)).scopes.length, 0);
+    await page.getByRole('button', { name: '人工接管验证' }).click();
+  }
+  await confirm.click();
+}
+
+// The confirmed session is opening (viewable=true, needs_interaction=false):
 // progress + cancel only, repeated refresh joins one session, cancel is honest.
 async function verifyAutoOpening(browser, server, source, name) {
   const board = BOARDS[source];
@@ -108,9 +123,8 @@ async function verifyAutoOpening(browser, server, source, name) {
     await page.getByRole('button', { name: '人工接管验证' }).waitFor();
     assert.equal((await previewState(server)).scopes.length, 0, 'a plain read starts no browser session');
 
-    await refreshBoard(page);
-    await page.getByText('正在自动尝试通过').waitFor();
-    await page.getByText('正在自动验证来源站挑战').waitFor();
+    await confirmRefresh(page, server, true);
+    await page.getByText('正在连接远程浏览器').waitFor();
     await waitFor(async () => (await previewState(server)).scopes.length === 1, 'the automatic session started');
     await noManualEntry(page);
     assert.equal(await page.locator('.verification-notice').count(), 0,
@@ -147,7 +161,7 @@ async function verifyAutoTimeout(browser, server, source, name) {
   page.on('pageerror', error => errors.push(error.message));
   try {
     await login(page, server, source);
-    await refreshBoard(page);
+    await confirmRefresh(page, server);
     await page.getByText('验证等待超时，旧榜单保持不变。').waitFor({ timeout: 15000 });
     assert.equal(await page.getByText('正在自动尝试通过').count(), 0,
       'the timeout must not keep claiming the automatic attempt is running');
@@ -172,8 +186,8 @@ async function verifyAutoRestore(browser, server, source, name) {
   page.on('pageerror', error => errors.push(error.message));
   try {
     await login(page, server, source);
-    await refreshBoard(page);
-    await page.getByText('正在自动验证来源站挑战').waitFor();
+    await confirmRefresh(page, server);
+    await page.getByText('正在连接远程浏览器').waitFor();
     await noManualEntry(page);
     if (board.paged) {
       await page.getByText('本轮验证榜单已写入首页快照', { exact: false }).waitFor({ timeout: 20000 });
@@ -208,6 +222,7 @@ async function verifyManualWaiting(browser, server, source, name) {
     await login(page, server, source);
     await page.locator('.rank-verification-inline').waitFor();
     await page.getByRole('button', { name: '人工接管验证' }).click();
+    await page.getByRole('button', { name: '确认启动' }).click();
     await page.getByText('验证窗口已就绪').waitFor({ timeout: 15000 });
     await page.getByRole('button', { name: '在验证中心打开' }).waitFor();
     // needs_interaction=true is the one case allowed to prompt the manual
@@ -239,6 +254,7 @@ async function verifyOfflineNeverVerifies(browser, server, source, name) {
     assert.equal(await page.getByRole('button', { name: '在验证中心打开' }).count(), 0);
     await refreshBoard(page);
     await page.waitForTimeout(500);
+    assert.equal(await page.getByRole('button', { name: '确认启动' }).count(), 0);
     assert.equal((await previewState(server)).scopes.length, 0, 'offline never starts a browser session');
     assert.equal(await page.locator('.rank-verification-inline').count(), 0);
     await page.getByText(board.old, { exact: false }).first().waitFor();
@@ -270,6 +286,7 @@ async function verifyNormalAndSwitch(browser, server, name) {
       assert.equal(await page.getByRole('button', { name: '在验证中心打开' }).count(), 0);
       assert.equal(await centerOpen(page), false);
     }
+    assert.equal(await page.getByRole('button', { name: '确认启动' }).count(), 0);
     assert.equal((await previewState(server)).scopes.length, 0, 'healthy boards start no browser session');
     await page.screenshot({ path: path.join(shots, `${name}-normal-switch.png`), animations: 'disabled' });
     assert.deepEqual(errors, [], `${name} page errors`);

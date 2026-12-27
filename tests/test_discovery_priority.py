@@ -253,7 +253,7 @@ class VerificationPriorityTest(unittest.TestCase):
     def start(self):
         self.sign_in()
         return self.client.post('/api/discovery/rankings/verification',
-                                json={'source': 'javdb', 'period': 'daily'})
+                                json={'source': 'javdb', 'period': 'daily', 'confirmed': True})
 
     def wait_state(self, request_id, states, timeout=4):
         deadline = time.monotonic() + timeout
@@ -333,7 +333,7 @@ class VerificationPriorityTest(unittest.TestCase):
 
     def test_concurrent_starts_open_only_one_browser_for_the_same_source_and_period(self):
         self.manager.start_delay = .3
-        body = discovery_api.RankingVerificationBody(source='javdb', period='daily')
+        body = discovery_api.RankingVerificationBody(source='javdb', period='daily', confirmed=True)
 
         def launch():
             return discovery_api.start_ranking_verification(body)
@@ -342,6 +342,25 @@ class VerificationPriorityTest(unittest.TestCase):
             replies = [future.result(timeout=4) for future in (pool.submit(launch), pool.submit(launch))]
         self.assertEqual(self.manager.starts, 1)
         self.assertEqual({reply['id'] for reply in replies}, {replies[0]['id']})
+
+    def test_cancel_while_starting_closes_unpublished_scope(self):
+        started, release = threading.Event(), threading.Event()
+        start = self.manager.start
+
+        def delayed(*args):
+            started.set()
+            release.wait(4)
+            return start(*args)
+
+        body = discovery_api.RankingVerificationBody(source='javdb', period='daily', confirmed=True)
+        with patch.object(self.manager, 'start', delayed), ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(discovery_api.start_ranking_verification, body)
+            self.assertTrue(started.wait(3))
+            joined = discovery_api.start_ranking_verification(body)
+            discovery_api.cancel_ranking_verification(joined['id'])
+            release.set()
+            self.assertEqual(future.result(timeout=4)['state'], 'cancelled')
+        self.assertEqual(self.manager.closed, [self.manager.scope])
 
     def test_a_normal_success_closes_the_waiting_verification(self):
         started = self.start().json()

@@ -77,10 +77,9 @@ func publicFromMap(public map[string]any) verificationPublic {
 	}
 }
 
-// parseVerificationBody mirrors RankingVerificationBody (strict, extra=forbid):
-// {"source": str 1..200, "period": str 1..32} with no other keys.
+// Require an explicit boolean confirmation, including from older clients.
 func parseVerificationBody(body map[string]any) (source, period string, ok bool) {
-	if len(body) != 2 {
+	if len(body) != 3 || body["confirmed"] != true {
 		return "", "", false
 	}
 	rawSource, hasSource := body["source"]
@@ -160,9 +159,7 @@ func (s *Service) Attach(chart map[string]any) map[string]any {
 	return discovery.AttachVerification(chart)
 }
 
-// MaybeAutoVerify mirrors discovery_api._maybe_auto_verify: on an explicit
-// refresh challenge the patient UC browser tries first; a browser failure
-// keeps the ordinary challenge entry so the operator can still retry.
+// MaybeAutoVerify may resume an existing confirmed operation, never start one.
 func (s *Service) MaybeAutoVerify(chart map[string]any) map[string]any {
 	if s == nil || s.Registry == nil {
 		return chart

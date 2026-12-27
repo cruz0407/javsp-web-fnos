@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError, errorMessage, post, request } from '../../api';
 import { useApi } from '../../query';
 import type { RankingVerification, RankingVerificationInfo, User } from '../../types';
-import { Button } from '../../ui';
+import { Button, Modal } from '../../ui';
 import {
   broadcastRankingVerification, forgetRankingVerification,
   operationFromRecord, recordMatchesOperation, rememberRankingWait,
@@ -147,8 +147,9 @@ function verificationInfoRecord(info: RankingVerificationInfo): Record<string, u
  * to the shared manual-verification center. Recovery succeeds only when the
  * new round's items are actually rendered by Explore.
  */
-export default function VerificationNotice({ info, onDone, inline = false }: {
+export default function VerificationNotice({ info, onDone, promptAt, inline = false }: {
   info: RankingVerificationInfo;
+  promptAt: number;
   onDone: (operation: VerificationOperation, record?: VerificationRecord) => void;
   /** A cached board stays visible; only a compact takeover entry is added. */
   inline?: boolean;
@@ -172,8 +173,18 @@ export default function VerificationNotice({ info, onDone, inline = false }: {
   const waitRef = useRef<VerificationOperation | null>(wait);
   waitRef.current = wait;
 
-  // An automatic refresh already started (or joined) the patient UC session;
-  // adopt it when this tab had no local wait yet, and remember it for reloads.
+  // Only a fresh explicit refresh prompts automatically; a cached challenge
+  // keeps its entry without interrupting a read or reopening after dismissal.
+  const [confirming, setConfirming] = useState(false);
+  const [declined, setDeclined] = useState(false);
+  useEffect(() => {
+    if (promptAt && !waitRef.current) setConfirming(true);
+  }, [promptAt]);
+  useEffect(() => {
+    if (wait) { setConfirming(false); setDeclined(false); }
+  }, [wait]);
+
+  // Adopt a session previously confirmed here or in another tab.
   useEffect(() => {
     if (!admin || !infoId || waitRef.current) return;
     const adopted = operationFromRecord(infoRecord, { source: info.source, period: info.period, page });
@@ -191,7 +202,7 @@ export default function VerificationNotice({ info, onDone, inline = false }: {
     mutationFn: () => startRankingVerificationOnce(
       info.source, info.period, page,
       () => post<VerificationRecord>('/api/discovery/rankings/verification', {
-        source: info.source, period: info.period,
+        source: info.source, period: info.period, confirmed: true,
       }),
       owner,
     ),
@@ -321,8 +332,19 @@ export default function VerificationNotice({ info, onDone, inline = false }: {
     }));
   }
 
+  function requestConfirmation() {
+    if (!start.isPending && !wait) setConfirming(true);
+  }
+
+  function dismiss() {
+    setConfirming(false);
+    setDeclined(true);
+  }
+
   function submit() {
-    if (start.isPending || wait) return;
+    if (start.isPending || waitRef.current) return;
+    setConfirming(false);
+    setDeclined(false);
     setOutcome(null);
     start.mutate();
   }
@@ -338,7 +360,7 @@ export default function VerificationNotice({ info, onDone, inline = false }: {
   const manualEntry = needsInteraction && Boolean(sessionId) && !terminalNow;
   // The automatic progress wording is only true while that attempt is running;
   // an outcome (timeout, failure, cancellation) replaces it honestly.
-  const autoRunning = auto && !terminalNow;
+  const autoRunning = auto && Boolean(wait) && !terminalNow;
   let statusText = '';
   if (outcome) statusText = outcome.reason;
   else if (!wait && (start.isPending || start.isSuccess)) statusText = '正在准备验证会话…';
@@ -352,20 +374,27 @@ export default function VerificationNotice({ info, onDone, inline = false }: {
     else if (phase === 'verifying') statusText = '正在恢复本轮榜单…';
     else if (phase === 'ready') statusText = '验证已完成，正在恢复本轮榜单…';
     else if (phase === 'waiting') {
-      statusText = needsInteraction
-        ? '验证窗口已就绪。请在验证中心完成验证，成功后本页会自动恢复。'
-        : viewable
-          ? '站点等待中，暂不需要操作；可打开验证中心查看。'
-          : '站点等待中，暂不需要操作，页面就绪后可查看。';
+      if (needsInteraction) statusText = '验证窗口已就绪。请在验证中心完成验证，成功后本页会自动恢复。';
+      else statusText = viewable
+        ? '站点等待中，暂不需要操作；可打开验证中心查看。'
+        : '站点等待中，暂不需要操作，页面就绪后可查看。';
     } else statusText = '正在确认验证状态…';
   }
 
   const controls = <>
-    {admin && !wait && !terminalNow && <Button onClick={submit} disabled={start.isPending}>
+    {admin && confirming && !wait && !start.isPending && <Modal title="启动手动验证？" onClose={dismiss}>
+      <p>{info.host} 要求人机验证，自动获取榜单未成功。确认后才会启动远程浏览器；取消不会启动验证，稍后可重试。</p>
+      <div className="actions">
+        <Button autoFocus onClick={dismiss}>取消</Button>
+        <Button className="primary" onClick={submit}>确认启动</Button>
+      </div>
+    </Modal>}
+    {admin && declined && !wait && !confirming && !start.isPending && <p role="status">未启动手动验证，可稍后重试。</p>}
+    {admin && !wait && !terminalNow && <Button onClick={requestConfirmation} disabled={start.isPending}>
       {start.isPending ? '正在准备…' : '人工接管验证'}
     </Button>}
-    {admin && (outcome?.kind === 'failed' || outcome?.kind === 'expired' || outcome?.kind === 'cancelled') &&
-      <Button onClick={submit} disabled={start.isPending}>{start.isPending ? '正在准备…' : '重新验证'}</Button>}
+    {admin && (outcome?.kind === 'failed' || outcome?.kind === 'expired' || outcome?.kind === 'cancelled' || outcome?.kind === 'unknown') &&
+      <Button onClick={requestConfirmation} disabled={start.isPending}>{start.isPending ? '正在准备…' : '重新验证'}</Button>}
     {admin && wait && statusText && <p role="status">
       {statusText}
       {wait && record && !terminalNow && typeof record.expires_at === 'string' && phase === 'waiting'
@@ -379,7 +408,7 @@ export default function VerificationNotice({ info, onDone, inline = false }: {
     {status.isError && !(status.error instanceof ApiError && status.error.status === 404) &&
       <p className="error-text">{errorMessage(status.error)} <Button onClick={() => void status.refetch()}>重试状态</Button></p>}
     {cancel.isError && <p className="error-text">{errorMessage(cancel.error)}</p>}
-    {start.isError && <p className="error-text" role="alert">{errorMessage(start.error)}</p>}
+    {start.isError && !confirming && <p className="error-text" role="alert">{errorMessage(start.error)}</p>}
   </>;
 
   if (inline) {

@@ -90,6 +90,7 @@ async function verifyAdmin(browser, server, name, viewport) {
     await page.getByText('不是登录、限流或断网').waitFor();
     await page.screenshot({ path: path.join(shots, `${name}-challenge.png`), animations: 'disabled' });
     await page.getByRole('button', { name: '人工接管验证' }).click();
+    await page.getByRole('button', { name: '确认启动' }).click();
     await page.getByText('验证窗口已就绪').waitFor();
     await page.getByRole('button', { name: '在验证中心打开' }).waitFor();
     await page.getByText('人工验证后恢复').waitFor({ timeout: 20000 });
@@ -153,6 +154,7 @@ async function verifyRecoveryRetiresWait(browser, server, name, viewport) {
   try {
     await login(page, server, 'preview-admin', 'daily');
     await page.getByRole('button', { name: '人工接管验证' }).click();
+    await page.getByRole('button', { name: '确认启动' }).click();
     await page.getByText('验证窗口已就绪').waitFor();
     await page.getByRole('button', { name: '在验证中心打开' }).waitFor();
     assert.equal((await previewState(server)).sessions.length, 1, 'one waiting session exists');

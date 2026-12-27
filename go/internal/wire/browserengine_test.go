@@ -209,7 +209,7 @@ func TestBrowserEngineGoVerificationFlow(t *testing.T) {
 	defer server.Close()
 	client := login(t, server.URL)
 
-	resp, payload := client.do(t, "POST", "/api/discovery/rankings/verification", map[string]any{"source": "javdb", "period": "daily"})
+	resp, payload := client.do(t, "POST", "/api/discovery/rankings/verification", map[string]any{"source": "javdb", "period": "daily", "confirmed": true})
 	if resp.StatusCode != http.StatusAccepted {
 		t.Fatalf("start verification status=%d want 202 body=%s", resp.StatusCode, payload)
 	}

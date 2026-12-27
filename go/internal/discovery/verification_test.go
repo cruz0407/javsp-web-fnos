@@ -194,17 +194,21 @@ func TestAttachVerificationAndAutoPayload(t *testing.T) {
 	}
 }
 
-func TestMaybeAutoVerifyStartsAndDedupesPatientSession(t *testing.T) {
+func TestRefreshRequiresConfirmationAndReusesConfirmedSession(t *testing.T) {
 	backend := newFakeVerifyBackend()
 	backend.pending = true
 	registry := NewVerificationRegistry(backend)
 	chart := AttachVerification(map[string]any{"source": "javdb", "period": "daily", "error_code": "challenge"})
 	out := registry.MaybeAutoVerify(chart)
 	ver, _ := out["verification"].(map[string]any)
-	if ver["auto"] != true || ver["available"] != true || ver["id"] == "" {
-		t.Fatalf("auto verification payload = %#v", ver)
+	if ver["state"] != "pending_confirmation" || ver["id"] != nil || len(backend.started) != 0 || len(registry.SortedVerificationIDs()) != 0 {
+		t.Fatal("refresh must not allocate a verification")
 	}
-	id := ver["id"].(string)
+	rec, _, err := registry.Begin("javdb", "daily")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := rec.ID
 	// A second refresh joins the same active session instead of opening another desktop.
 	out2 := registry.MaybeAutoVerify(chart)
 	ver2, _ := out2["verification"].(map[string]any)
@@ -244,6 +248,38 @@ func TestMaybeAutoVerifyStartsAndDedupesPatientSession(t *testing.T) {
 	}
 	if _, _, err := registry.Begin("unknown", "daily"); err == nil || !IsSelectionError(err) {
 		t.Fatalf("unknown source begin error = %v", err)
+	}
+}
+
+func TestConcurrentConfirmationCancelDuringStart(t *testing.T) {
+	backend := newFakeVerifyBackend()
+	registry := NewVerificationRegistry(backend)
+	starting, release := make(chan struct{}), make(chan struct{})
+	backend.respond = func(string) (string, map[string]any, string, string) {
+		close(starting)
+		<-release
+		return "pending", nil, "", ""
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := registry.Begin("javdb", "daily")
+		done <- err
+	}()
+	<-starting
+	rec, shared, err := registry.Begin("javdb", "daily")
+	if err != nil || !shared {
+		close(release)
+		t.Fatal("concurrent confirmation did not join the starting operation")
+	}
+	registry.Cancel(rec.ID)
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	backend.mu.Lock()
+	defer backend.mu.Unlock()
+	if len(backend.started) != 1 || len(backend.closed) != 1 || registry.Find(rec.ID)["state"] != "cancelled" {
+		t.Fatal("a cancelled start must release the single scope and stay cancelled")
 	}
 }
 
