@@ -54,18 +54,17 @@ JavSP WEB 基于 [JavSP](https://github.com/Yuukiy/JavSP) 构建，将影片刮�
 定时刮削和下载完成联动也只处理未刮削影片；手动选择的文件全部已有 NFO 时显示正常跳过，不误报失败。
 同步设置未保存时禁用试运行与正式同步，轮询保留编辑内容。旧 `/fnos-bridge` 收藏地址自动跳到统一面板。
 
-### 从本地源码构建重构版
+### 本地构建 Go 生产镜像（仅隔离验证）
 
-在本项目目录运行（先按 NAS 实际目录检查 `docker-compose.fnos.yml` 挂载）：
+在仓库根目录用 Docker Buildx 构建，加载到本地，不启动或替换现有服务：
 
 ```sh
-docker compose -f docker-compose.fnos.yml -f docker-compose.build.yml up -d --build
+docker buildx build --platform linux/amd64 -f Dockerfile.go -t javsp-web-fnos:workbench --load .
 ```
 
-这会构建本地 `javsp-web-fnos:workbench` 镜像，复用原服务的端口和数据目录。
-重构不会自动发布到 GHCR；只拉取远程 `latest` 不会包含尚未推送的本地修改。
+试运行请用独立端口、临时目录和合成数据，不挂载现有媒体或飞牛库。`docker-compose.build.yml` 指向旧 Python `Dockerfile`，不用于 Go 生产构建。`docker-compose.fnos.yml` 仅作新装参考，详见[飞牛同步](docs/飞牛同步.md)。
 
-详见 [docs/飞牛同步.md](./docs/飞牛同步.md)，以及 `docker-compose.fnos.yml`。
+升级保留原 Compose 和环境文件，先用 [scripts/fnos-upgrade](scripts/fnos-upgrade) 准备可信镜像，再停写、备份并验证恢复点；按[升级和回滚指南](docs/upgrade-rollback.md)切换。
 
 ## 功能介绍
 

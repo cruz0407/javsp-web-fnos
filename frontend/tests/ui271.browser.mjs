@@ -7,6 +7,7 @@ import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { build } from 'vite';
+import { verifyRecentFixes } from './ui289.mjs';
 
 const frontend = fileURLToPath(new URL('../', import.meta.url));
 const result = await build({ root: frontend, logLevel: 'error', build: { write: false } });
@@ -159,8 +160,9 @@ try {
 
     assert.deepEqual(pageErrors, [], `${size} page errors: ${pageErrors.join('; ')}`);
     await page.close();
+    await verifyRecentFixes(browser, origin, viewport, fixtureForm);
   }
-  console.log('271 browser regression passed');
+  console.log('271 + 289 browser regressions passed');
 } finally {
   await browser.close();
   server.close();
