@@ -23,6 +23,19 @@ CHECKS = {'docker', 'docker_space', 'compose', 'journal', 'site', 'release', 'pr
 TERMINAL = {'live', 'restored', 'blocked', 'manual'}
 
 
+def parse(raw):
+    def unique(pairs):
+        result = dict(pairs)
+        check(len(result) == len(pairs), 'duplicate field')
+        return result
+    try:
+        data = json.loads(raw, object_pairs_hook=unique)
+    except (ValueError, RecursionError) as exc:
+        raise ValueError('invalid JSON') from exc
+    check(isinstance(data, dict), 'object required')
+    return data
+
+
 def version(value):
     check(re.fullmatch(r'v(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}', value), 'stable versions only')
     return tuple(map(int, value[1:].split('.')))
@@ -31,7 +44,7 @@ def version(value):
 def candidate(root, floor):
     data = (root / 'release.json').read_bytes()
     authenticate(data, None, root / 'release.pem', root / 'release.json.sig')
-    meta = upgrade['validate'](json.loads(data))
+    meta = upgrade['validate'](parse(data))
     check(meta['repository'] == 'ghcr.io/' + upgrade['REPO'] and meta['data_schema'] == 'candidate-copy'
           and meta['rollback'] == 'before-release-only', 'release contract')
     check(version(meta['version']) > version(floor) and type(meta['minimum_tool']) is int
@@ -85,7 +98,7 @@ class Site:
     def __init__(self, config, state):
         self.config = config
         self.state = state
-        self.cfg = json.loads((config / 'site.json').read_bytes())
+        self.cfg = parse((config / 'site.json').read_bytes())
         self.docker = upgrade['docker']
         self.project = Project(self.cfg, state, self.docker, config / 'site.json')
         self.approved = self.input_hashes()
@@ -136,7 +149,7 @@ class Site:
             trust = ['--release', self.config / 'release.json', '--key', self.config / 'release.pem', '--pin', meta['pin']]
             invoke('prepare', *trust, '--file', self.config / 'image.tar.gz')
             stage('doctor')
-            accept(json.loads(invoke('doctor', '--json', *trust, '--site', site, '--state', state)))
+            accept(parse(invoke('doctor', '--json', *trust, '--site', site, '--state', state)))
             self.observe(current)
             check(self.candidate(current) == meta, 'approval changed')
             tx = Transaction(site, state, self.docker)
@@ -167,7 +180,7 @@ class Site:
     def finish(self, tx, result):
         mode = 'live' if result == 'live' else 'old'
         tx.unchanged()
-        check(json.loads(tx.record.read_bytes()) == tx.journal and tx.journal['stage'] == result, 'journal')
+        check(parse(tx.record.read_bytes()) == tx.journal and tx.journal['stage'] == result, 'journal')
         current = tx.healthy_current()
         check(current['Image'] == tx.journal['new' if mode == 'live' else 'old'], 'identity')
         tx.check_mounts(current)
@@ -176,7 +189,7 @@ class Site:
         check(ports(tx.rendered(mode)['services'][tx.service], current), 'ports')
         report = subprocess.run([str(tx.hook_path), 'finish-' + mode, str(tx.state), current['Id']],
                                 check=True, stdin=subprocess.DEVNULL, capture_output=True, timeout=1800)
-        evidence = json.loads(report.stdout)
+        evidence = parse(report.stdout)
         check(all(evidence[k] is True for k in ('accepted', 'override_persisted', 'external_resumed')), 'finish')
         tx.unchanged()
         check(tx.healthy_current()['Id'] == current['Id'], 'container changed')
@@ -203,7 +216,7 @@ class Manager:
         self.site = site
         self.lock = threading.Lock()
         self.tickets = {}
-        self.ledger = json.loads(self.path.read_bytes())
+        self.ledger = parse(self.path.read_bytes())
         self.jobs = self.ledger['jobs']
         known = {job['id'] for job in self.jobs}
         check(all(p.name in known or p == self.path for p in state.iterdir()), 'unexpected state entry')

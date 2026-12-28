@@ -1,0 +1,13 @@
+[Unit]
+Description=Private JavSP update management IPC
+
+[Socket]
+ListenStream=/run/javsp-update.sock
+SocketUser=root
+SocketGroup=www-data
+SocketMode=0660
+RemoveOnStop=yes
+Accept=no
+
+[Install]
+WantedBy=sockets.target

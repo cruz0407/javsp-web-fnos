@@ -32,7 +32,7 @@ JavSP WEB 基于 [JavSP](https://github.com/Yuukiy/JavSP) 构建，将影片刮�
 
 ## 飞牛同步（fnos-nfo-bridge 集成）
 
-**一键更新仅供离线演练**：在本地打开 [演练页](examples/inapp-update/index.html)（保留同目录脚本），选择正常或故障场景，点「一键演练更新」。这不会操作 NAS。旧的在线检查、自动下载和源码覆盖已移除；[方案、验证与上线条件](docs/reports/295-inapp-update.md)。
+**一键更新默认关闭**：[独立宿主管理服务安装与验收](docs/inapp-update.md)。经管理员批准配置签名离线包、冻结/快照/恢复钩子和管理网 HTTPS 后，从独立管理页确认更新；业务容器不持有宿主权限。未安装时仍可离线演练：在本地打开 [演练页](examples/inapp-update/index.html)（保留同目录脚本），选择正常或故障场景，点「一键演练更新」。这不会操作 NAS。旧的在线检查、自动下载和源码覆盖已移除；[方案、验证与上线条件](docs/reports/295-inapp-update.md)。
 
 **已有 fnOS 部署升级**：不要重新创建项目或覆盖本机清单。[升级和回滚指南](docs/upgrade-rollback.md) 说明如何在旧服务运行期间按摘要多源预拉、用可信 Release 包断网导入，以及在停写窗口维护验证后再放行。`scripts/fnos-upgrade` 在 Linux 宿主执行；切换需管理员配置本地快照和验收钩子。
 

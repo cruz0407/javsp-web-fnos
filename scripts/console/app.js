@@ -10,6 +10,7 @@ const stages = {
 };
 const reasons = {drift: '健康或配置异常：检查容器、Compose 漂移与设备。', untrusted: '没有可用的新版本，请核对签名、版本与离线包。'};
 function message(view) {
+  if (view.reason === 'drift') return reasons.drift;
   if (view.job) return stages[view.job.stage] || '未知状态，停止操作并联系管理员。';
   return reasons[view.reason] || '核对版本和维护窗口，确认后将自动备份、验证并开放写入。';
 }
@@ -32,7 +33,7 @@ function controller(request, show) {
 }
 if (typeof module !== 'undefined') module.exports = {controller, message};
 else {
-  const el = id => document.getElementById(id);
+  const el = id => document.querySelector('#' + id);
   let timer, csrf;
   async function request(path, data, proof) {
     const response = await fetch(path, {method: data ? 'POST' : 'GET', body: JSON.stringify(data),
@@ -47,20 +48,20 @@ else {
     el('login').hidden = ![401, 429].includes(view.error);
     el('panel').hidden = el('logout').hidden = Boolean(view.error);
     if (view.error) {
-      el('notice').textContent = !el('login').hidden ? (view.error === 429 ? '尝试过多，请稍后再登录。' : '请验证独立管理员身份。') :
-        view.error === 409 ? '确认已过期或候选变化，正在重新检查。' : '连接或确认异常，只会重新查询状态，不会自动提交。';
+      const errors = {401: '请验证独立管理员身份。', 429: '尝试过多，请稍后再登录。', 409: '确认已过期或候选变化，正在重新检查。'};
+      el('notice').textContent = errors[view.error] || '管理服务未配置、断线或确认异常，只会重新查询状态，不会自动提交。';
       if (el('login').hidden) timer = setTimeout(page.refresh, 5000);
       return;
     }
     csrf = view.csrf;
     el('notice').textContent = message(view);
-    el('reason').textContent = view.job && view.reason ? reasons[view.reason] : '';
+    el('reason').textContent = view.job && view.reason === 'untrusted' ? reasons.untrusted : '';
     el('current').textContent = `${view.current.version} · ${view.current.healthy ? '健康' : '实时状态未确认'}`;
     el('digest').textContent = view.current.id;
-    el('candidate').textContent = view.candidate?.version || view.job?.target || '不可用';
+    el('candidate').textContent = view.candidate?.version || '当前不可用';
     el('next').textContent = view.candidate?.id || '';
     el('scope').textContent = `预计停机约 ${view.minutes} 分钟。备份完整 data（含 WAL）、项目配置，并由站点快照媒体、外部库与图片。`;
-    el('task').textContent = view.job ? `最近任务 · ${view.job.id}` : '暂无任务';
+    el('task').textContent = view.job ? `最近任务 · ${view.job.target} · ${view.job.id}` : '暂无任务';
     el('events').replaceChildren(...(view.job?.events || []).map(([stage, time]) => {
       const item = document.createElement('li');
       item.textContent = new Date(time * 1000).toLocaleString() + ' · ' + stages[stage];

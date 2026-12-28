@@ -1,0 +1,23 @@
+[Unit]
+Description=JavSP single-site upgrade executor
+Requires=javsp-update.socket
+After=javsp-update.socket
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/javsp-update
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/usr/bin/python3 -EsB /opt/javsp-update/update_api.py serve
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LimitCORE=0
+KillMode=control-group
+Restart=no
+StandardOutput=null
+StandardError=null

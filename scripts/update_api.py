@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 from fnos_cutover import check, save
-from update_host import Conflict, Manager, Site, exclusive, initialize
+from update_host import Conflict, Manager, Site, exclusive, initialize, parse
 
 CONFIG = Path('/etc/javsp-update')
 STATE = Path('/var/lib/javsp-update')
@@ -79,11 +79,6 @@ class Application:
         return 400, {}, None
 
 
-def unique(pairs):
-    check(len(dict(pairs)) == len(pairs), 'duplicate field')
-    return dict(pairs)
-
-
 def handler(app):
     class Console(BaseHTTPRequestHandler):
         def log_message(self, format, *args):
@@ -128,8 +123,7 @@ def handler(app):
                     or len(sizes) != 1 or not sizes[0].isdigit() or not 1 <= int(sizes[0]) <= 1024):
                 return 400, {}
             try:
-                data = json.loads(self.rfile.read(int(sizes[0])), object_pairs_hook=unique)
-                check(isinstance(data, dict), 'object required')
+                data = parse(self.rfile.read(int(sizes[0])))
             except (ValueError, RecursionError):
                 return 400, {}
             return app.dispatch(self.path, headers, data)
@@ -161,7 +155,7 @@ class Backend(socketserver.TCPServer):
 
 def settings(name):
     try:
-        return json.loads((CONFIG / name).read_bytes(), object_pairs_hook=unique)
+        return parse((CONFIG / name).read_bytes())
     except (ValueError, OSError) as exc:
         raise RuntimeError('invalid management settings') from exc
 

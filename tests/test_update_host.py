@@ -57,6 +57,13 @@ def test_real_signature_required_even_with_valid_json(tmp_path, signed):
         host.candidate(tmp_path, 'v1.2.3')
 
 
+def test_duplicate_fields_cannot_change_signed_or_hook_meaning():
+    with pytest.raises(ValueError):
+        host.parse(b'{"accepted":false,"accepted":true}')
+    with pytest.raises(ValueError):
+        host.parse(b'not-json')
+
+
 def test_doctor_requires_complete_pass():
     names = 'docker docker_space compose journal site release project inputs no_pull launch container hash devices mounts ports old_image candidate data policy space'
     checks = {name: {'status': 'ok'} for name in names.split()}
@@ -227,6 +234,43 @@ def test_site_pipeline_passes_only_pinned_local_archive_and_checks_doctor(tmp_pa
     assert prepare == ('prepare', '--release', tmp_path / 'release.json', '--key', tmp_path / 'release.pem',
                        '--pin', 'd' * 64, '--file', tmp_path / 'image.tar.gz')
     assert invoke.call_args_list[1].args[:2] == ('doctor', '--json')
+
+
+def test_signed_success_persists_next_compose_override(tmp_path, signed, monkeypatch):
+    from contextlib import nullcontext
+    config = tmp_path
+    state = tmp_path / 'state'
+    state.mkdir()
+    host.initialize(state, 'v1.2.3', OLD)
+    site = host.Site.__new__(host.Site)
+    site.state = state
+    site.config = config
+    site.docker = Mock()
+    site.cfg = {'files': [str(tmp_path / 'compose')]}
+    site.project = Mock(files=[tmp_path / 'compose'])
+    site.observe = Mock(return_value={'version': 'v1.2.3', 'id': OLD, 'healthy': True})
+    site.project_for = Mock(return_value=Mock(cfg=site.cfg))
+    site.finish = Mock()
+    monkeypatch.setattr(host, 'exclusive', lambda _: nullcontext())
+    report = {'schema': 1, 'status': 'ok', 'checks': {key: {'status': 'ok'} for key in host.CHECKS}}
+    monkeypatch.setattr(host, 'invoke', Mock(side_effect=[b'', json.dumps(report).encode()]))
+    tx = Mock(journal={})
+    tx.apply.side_effect = lambda: tx.journal.update(stage='ready')
+    tx.promote.side_effect = lambda: tx.journal.update(stage='live')
+    monkeypatch.setattr(host, 'Transaction', Mock(return_value=tx))
+    manager = host.Manager(state, site)
+    ticket = manager.status('admin')['ticket']
+    task = manager.submit(ticket, 'admin')
+    manager.worker.join(5)
+    site.finish.assert_called_once_with(tx, 'live')
+    assert manager.status()['job']['stage'] == 'live'
+    ledger = json.loads((state / 'ledger.json').read_bytes())
+    assert ledger['current'] == {'version': 'v1.2.4', 'id': NEW,
+                                 'override': str(state / task / 'cutover' / 'live.json')}
+    assert ticket not in json.dumps(ledger)
+    approved = json.loads((state / task / 'site.json').read_bytes())
+    assert approved['files'] == site.cfg['files']
+    assert approved['image'] == 'javsp-local:v1.2.4-' + 'a' * 40
 
 
 def test_fixed_tool_invocation(tmp_path, monkeypatch):
