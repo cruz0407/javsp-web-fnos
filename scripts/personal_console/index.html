@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>系统更新 · JavSP 飞牛个人版</title><link rel="stylesheet" href="/app.css"><script defer src="/app.js"></script></head>
+<body><main>
+<header><strong>JavSP / 飞牛个人更新助手</strong><button id="logout" hidden>退出</button></header>
+<h1>系统更新</h1>
+<p id="notice" role="status">正在连接本机更新助手…</p>
+<form id="login" hidden><label>独立管理员密码<input id="secret" type="password" required autocomplete="current-password"></label><button>登录更新页</button><p>这是安装时生成的一次性显示密码，不是 JavSP 账号密码。自签证书首次访问需在浏览器确认继续。</p></form>
+<section id="panel" hidden>
+<div class="cards"><article><h2>当前版本</h2><strong id="current"></strong><code id="digest"></code></article>
+<article><h2>已校验候选</h2><strong id="candidate"></strong><code id="next"></code><small id="candidateMeta"></small></article></div>
+<p id="reason"></p>
+<article><h2>备份与挂载范围</h2><p id="scope"></p><p id="dataDir"></p><p id="mounts"></p><p id="hardware"></p></article>
+<button id="start" disabled>备份并更新</button> <button id="refresh">重新检查</button>
+<h2 id="task">任务记录</h2><ol id="events"></ol>
+<p class="hint">业务容器重建不影响此页。断线后只查询状态，不会自动重复提交；放行写入后即使启动失败也禁止自动覆盖数据。</p>
+<section id="upload" class="panel"><h2>本地固定版本候选</h2>
+<p>从正式 Release 下载后按顺序选择：release.json、SHA256SUMS、release.json.sig（若配置公钥则必需）、镜像归档。只接受本仓库正式稳定版本，绝不使用 latest。</p>
+<label>release.json<input id="releaseFile" type="file" accept=".json"></label>
+<label>SHA256SUMS<input id="sumsFile" type="file"></label>
+<label>release.json.sig（可选）<input id="sigFile" type="file"></label>
+<label>镜像归档 *.tar.gz<input id="archiveFile" type="file"></label>
+<button id="uploadBtn">上传并校验候选</button><p id="uploadStatus" role="status"></p></section>
+<section id="onlineSection" class="panel" hidden><h2>GitHub Release 固定版本</h2>
+<p>只读取本仓库正式发布元数据；下载后仍校验 SHA256SUMS、归档哈希、镜像摘要与平台。失败不会自动切换。</p>
+<button id="onlineCheck">检查可用固定版本</button><div id="onlineVersions"></div><p id="onlineStatus" role="status"></p></section>
+<p class="hint">硬解未配置探针时不会显示验证成功。详细安装、备份位置、恢复和停用步骤见 docs/inapp-update.md。</p>
+</section></main></body></html>

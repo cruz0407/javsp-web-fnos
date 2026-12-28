@@ -228,6 +228,18 @@ class Transaction(Project):
         keys = {'freeze': ['ingress_closed', 'writers_idle', 'mounts_approved', 'space_ok'],
                 'snapshot': ['media', 'database', 'pictures', 'consistent', 'restorable'],
                 'verify': ['login', 'library', 'presets', 'tasks', 'cold_policy']}[phase]
+        if phase == 'verify' and self.cfg.get('personal') is True:
+            # Personal single-site mode uses built-in host checks instead of an
+            # operator-authored business hook. Strict mode above is unchanged.
+            keys = ['health', 'version', 'revision', 'container', 'port']
+            check(all(report.get(k) is True for k in keys), 'host attestation failed: verify')
+            if self.cfg.get('verify_login') is True:
+                check(all(report.get(k) is True for k in ('login', 'library', 'presets', 'tasks', 'cold_policy')),
+                      'host attestation failed: login')
+            if self.cfg.get('require_hardware') is True:
+                check(report.get('hardware') is True and report.get('backend') == self.cfg['backend']
+                      and report.get('device') == self.cfg['device'], 'hardware regression')
+            return
         check(all(report.get(k) is True for k in keys), 'host attestation failed: ' + phase)
         if phase == 'verify' and self.cfg.get('require_hardware', True):
             check(report.get('hardware') is True and report.get('backend') == self.cfg['backend']

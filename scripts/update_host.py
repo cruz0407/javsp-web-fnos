@@ -205,6 +205,14 @@ class Conflict(Exception):
     pass
 
 
+class Blocked(ValueError):
+    """A pre-switch refusal that should be reported as blocked, not manual."""
+
+    def __init__(self, reason='blocked'):
+        super().__init__(reason)
+        self.reason = reason
+
+
 def fingerprint(ticket):
     return hashlib.sha256(ticket.encode()).hexdigest()
 
@@ -253,10 +261,19 @@ class Manager:
                 view['current'] = self.site.observe(self.ledger['current'])
             except Exception:
                 return view | {'reason': 'drift'}
+            ready = getattr(self.site, 'check_ready', None)
+            if callable(ready):
+                try:
+                    reason = ready(self.ledger['current'])
+                except Exception:
+                    return view | {'reason': 'drift'}
+                if reason:
+                    return view | {'reason': reason}
             try:
                 meta = self.eligible()
-            except Exception:
-                return view | {'reason': 'untrusted'}
+            except Exception as exc:
+                mapper = getattr(self.site, 'reason', None)
+                return view | {'reason': mapper(exc) if callable(mapper) else 'untrusted'}
             ticket = secrets.token_hex(32)
             if len(self.tickets) >= 128:
                 self.tickets.pop(next(iter(self.tickets)))
@@ -293,11 +310,22 @@ class Manager:
         try:
             outcome = self.site.run_update(job, current, stage)
             check(outcome in ('live', 'restored'), 'unknown result')
-        except Exception:
-            stage('blocked' if job['stage'] in ('prepare', 'doctor') else 'manual')
+        except Exception as exc:
+            stage('blocked' if job['stage'] in ('prepare', 'doctor') or isinstance(exc, Blocked) else 'manual')
             return
         with self.lock:
             self.complete(job, current, outcome)
+
+    def current(self):
+        with self.lock:
+            return self.ledger['current'].copy()
+
+    def modify_candidate(self, action):
+        # Candidate files are shared configuration; never swap them mid-transaction.
+        with self.lock:
+            if self.jobs and self.jobs[-1]['stage'] not in TERMINAL - {'manual'}:
+                raise Conflict
+            return action()
 
     def reconcile(self, task):
         with self.lock:
