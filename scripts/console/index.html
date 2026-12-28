@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>系统更新 · JavSP</title><link rel="stylesheet" href="/app.css"><script defer src="/app.js"></script></head>
+<body><main>
+<header><strong>JavSP / 宿主管理</strong><button id="logout" hidden>退出管理</button></header>
+<h1>系统更新</h1>
+<p id="notice" role="status">正在连接独立管理服务…</p>
+<form id="login" hidden><label>独立管理员密钥<input id="secret" type="password" required autocomplete="current-password"></label><button>登录管理站点</button><p>不要使用 JavSP 账号密码。请先核对管理域名与证书。</p></form>
+<section id="panel" hidden>
+<div class="cards"><article><h2>当前基线</h2><strong id="current"></strong><code id="digest"></code></article>
+<article><h2>批准候选</h2><strong id="candidate"></strong><code id="next"></code></article></div>
+<p id="reason"></p><p id="scope"></p>
+<button id="start" disabled>备份并更新</button> <button id="refresh">重新检查</button>
+<h2 id="task">任务记录</h2><ol id="events"></ol>
+<p>业务容器重建不影响此页。断线后重新登录查询，不要重复提交。放写后即使启动失败也禁止覆盖数据。</p>
+</section></main></body></html>

@@ -224,6 +224,9 @@ try {
     await page.goto(url + '#/settings?tab=downloads&section=policy');
     await page.waitForFunction(() => location.hash === '#/downloads?tab=settings&section=policy');
     await heading('下载器').waitFor();
+    await page.goto(url + '#/settings?tab=system-update');
+    await heading('独立更新管理').waitFor();
+    assert.equal(await page.locator('input[type=password]').count(), 0);
     await page.goto(url + '#/settings?tab=maintenance');
     await heading('系统设置').waitFor();
     await page.getByRole('heading', { name: '维护页已移除' }).waitFor();
