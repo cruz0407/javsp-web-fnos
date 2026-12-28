@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>系统更新演练 · JavSP</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; background: #f1f5f7; color: #173449; font: 1rem/1.6 system-ui, sans-serif }
+    main { max-width: 44rem; margin: 4vh auto; padding: 1rem }
+    header, .actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .8rem }
+    header strong { letter-spacing: .05em }
+    header span { color: #824600; background: #ffebc2; padding: .2rem .8rem; border-radius: 2rem; font-weight: bold }
+    section { margin-top: 1rem; background: white; border: 1px solid #d6e1e6; border-radius: 1rem; padding: clamp(1rem, 4vw, 1.7rem) }
+    h1, h2, p { margin: 0 0 .8rem }
+    h1 { font-size: 1.55rem } h2 { font-size: 1.1rem }
+    p, li { color: #456174 }
+    button, select { color: inherit; font: inherit; padding: .6rem; border-radius: .5rem; border: 1px solid #95abb9; background: white; max-width: 100% }
+    select { flex: 1 1 15rem; min-width: 0 }
+    button { flex: 1 1 10rem; background: #086655; color: white; border: none; cursor: pointer }
+    :disabled { opacity: .65; cursor: wait }
+    #status { padding: .85rem 1rem; background: #eaf4f9; border-left: .3rem solid #327497; margin: 0; color: #173449 }
+    #status[data-tone="warning"] { background: #fff2dc; border-color: #ae5300 }
+    #status[data-tone="ok"] { background: #dcf5ed; border-color: #086655 }
+    ol { margin-bottom: 0; padding-left: 1.7rem }
+    li::marker { font-variant-numeric: tabular-nums; color: #647b89 }
+    li:last-child { color: #173449; font-weight: bold }
+    small { display: block; margin-top: .8rem; color: #526579 }
+  </style>
+</head>
+<body>
+<main>
+  <header><strong>JavSP / 系统更新</strong><span>仅离线演练</span></header>
+  <section>
+    <h1>示例版本 A → 版本 B</h1>
+    <p>演练备份、短暂停服、切换和验收。不会连接 NAS、下载镜像或改变任何服务。</p>
+    <label for="scenario">演练场景</label>
+    <div class="actions">
+      <select id="scenario" disabled></select>
+      <button id="run" disabled>一键演练更新</button>
+    </div>
+    <small>每次均从版本 A 开始。刷新将清空模拟记录。实际维护时长取决于备份和验收耗时。</small>
+  </section>
+  <section>
+    <h2>演练进度</h2>
+    <p id="status" role="status">请加载同目录脚本并启用 JavaScript。</p>
+    <ol id="events" aria-label="阶段记录"></ol>
+  </section>
+</main>
+<script src="rehearsal.js"></script>
+<script>
+  'use strict';
+  const messages = {
+    prepare: '准备镜像，检查签名、平台与镜像身份',
+    doctor: '核对旧镜像、空间、挂载、端口、设备与硬解策略',
+    freeze: '冻结入口，等待后台任务和外部写入停止',
+    stopping: '停止版本 A，保留原配置',
+    snapshot: '校验数据副本、媒体、外部库和图片的恢复点',
+    starting: '使用副本启动维护模式，保留原数据',
+    verify: '检查登录、库、任务、预设与冷启动首帧硬解',
+    ready: '放写前复查配置与健康状态',
+    released: '已记录放写边界，尝试启动可写版。此后禁止自动覆盖。',
+    live: '版本 B 健康，确认持久化镜像配置',
+    reopen: '核验外部服务和访问入口恢复情况',
+    restoring: '放写前失败，恢复原数据与版本 A',
+    'checking-old': '检查版本 A 健康与挂载',
+    restored: '旧版健康，核对旧版持久化配置',
+    success: '演练成功 · 版本 B 已开放。重新登录，检查版本、任务与硬解。',
+    untrusted: '已阻断 · 版本 A 未切换。请核对发布签名与可信公钥。',
+    blocked: '已阻断 · 版本 A 未切换。请核对设备映射与组权限。',
+    recovered: '更新未完成 · 已恢复版本 A。排除故障后再安排更新。',
+    manual: '需管理员处理 · 保持隔离，检查事务记录、配置与容器，勿重复切换。',
+    reconcile: '可能已有新增写入 · 禁止自动回滚。冻结写入，保留两侧数据和增量，联系管理员对账。',
+  };
+  const selector = document.getElementById('scenario');
+  const button = document.getElementById('run');
+  const output = document.getElementById('status');
+  const events = document.getElementById('events');
+  for (const [id, label] of scenarios) selector.add(new Option(label, id));
+  const runDemo = createRunner(stage => {
+    const item = document.createElement('li');
+    item.textContent = messages[stage];
+    events.append(item);
+    output.textContent = item.textContent;
+    const warning = ['manual', 'reconcile', 'untrusted', 'blocked', 'recovered', 'restoring'].includes(stage);
+    output.dataset.tone = warning ? 'warning' : stage === 'success' ? 'ok' : '';
+  }, () => new Promise(resolve => setTimeout(resolve, 480)));
+  button.onclick = async () => {
+    if (button.disabled) return;
+    button.disabled = selector.disabled = true;
+    events.replaceChildren();
+    try {
+      await runDemo(selector.value);
+    } catch {
+      output.textContent = '演练中断，请刷新本地页面。';
+      output.dataset.tone = 'warning';
+    } finally {
+      button.disabled = selector.disabled = false;
+    }
+  };
+  button.disabled = selector.disabled = false;
+  output.textContent = '尚未开始 · 版本 A 正在运行（模拟）';
+</script>
+</body>
+</html>

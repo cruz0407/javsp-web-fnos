@@ -30,6 +30,14 @@
 
 项目内独立静态页，双击本地文件即可运行。JS 纯模拟阶段和故障，不调用 Docker、站点、网络或真实钩子，不持有凭据，不模拟授权通过；刷新丢失演练状态。自动测试覆盖成功、预检阻断、放写前恢复、恢复失败、放写后禁止覆盖和重复触发。演练只证明交互与状态决策，不证明数据可恢复。
 
+## 如何演练与验证
+
+保留 [index.html](../../examples/inapp-update/index.html) 和同目录 [rehearsal.js](../../examples/inapp-update/rehearsal.js)，用浏览器打开本地 HTML（无需服务端），选择场景后点「一键演练更新」。默认从 A 到 B，查看阶段记录与顶部结果；再选「候选冷启动硬解失败」观察恢复 A，「放写后启动超时」观察禁止覆盖提示。共 11 个场景。重复点击保护仅限同一页面，状态机用合成事件演示，不读取宿主日志，不执行真实检查。
+
+- Node 24：`node --test tests/inapp_update.test.cjs`，11 通过，0 跳过。覆盖 11 个场景、未知输入、重复触发、日志白名单和放写边界。
+- Python 3.12：`python -m pytest -q tests/test_fnos_upgrade.py tests/test_fnos_doctor.py tests/test_fnos_cutover.py`，32 通过。仅现有工具单测，不代表原型调用了它们。
+- Orca 内置浏览器实际通过本地文件运行正常更新和放写后启动超时，分别显示版本 B 开放与禁止自动回滚。未增加任何生产 API、鉴权服务或代理。
+
 ## 上线前必须完成
 
 管理员批准宿主服务、独立身份与受限 IPC、管理网络和维护窗口；发布方落实受保护版本、签名、公钥轮换及可信候选发现；站点方提供实际 freeze/snapshot/verify、恢复外部入口与写入者、持久化 live/old override 的机制（现有工具不自动解冻）。在隔离 Linux Docker/Compose v2 单实例与副本上验证站点兼容、ACL、磁盘预算、硬解、快照还原、并发、断电重启与下一次升级，再经 fnOS 验收。未满足时不连接生产。当前本机无 Docker CLI，未做以上验证。
