@@ -9,7 +9,7 @@
 - `deploy/oneclick/docker-compose.override.yml`：Compose override（放到用户原 Compose 同目录自动加载）。
   - `javsp-web-fnos`：固定 `image: ghcr.io/cruz0407/javsp-web-fnos:latest`，标签 `com.centurylinklabs.watchtower.enable: "true"`，环境 `JAVSP_UPDATE_URL=http://javsp-watchtower:8080`、`JAVSP_UPDATE_TOKEN=${JAVSP_UPDATE_TOKEN:-javsp-oneclick-local}`、`JAVSP_UPDATE_IMAGE=ghcr.io/cruz0407/javsp-web-fnos`；不覆盖用户原有卷/设备/端口/网络/env。
   - `javsp-watchtower`：固定 `containrrr/watchtower:1.7.1`，`container_name: javsp-watchtower`，`restart: unless-stopped`，仅挂 `/var/run/docker.sock:/var/run/docker.sock`，不发布端口、不挂项目目录；环境 `WATCHTOWER_HTTP_API_UPDATE=true`、与 JavSP 相同的 `WATCHTOWER_HTTP_API_TOKEN`、`WATCHTOWER_LABEL_ENABLE=true`、`TZ=Asia/Shanghai`；标签 `com.centurylinklabs.watchtower.enable: "false"`；不设轮询/清理/定时环境变量。
-- `deploy/oneclick/install.sh`（可执行）：参数为 Compose 目录。检查目录/`docker compose` v2/Compose 文件；`docker-compose.override.yml` 已存在（含软链）直接拒绝不覆盖；用 `docker compose config --services` 确认存在服务 `javsp-web-fnos`（否则不写文件并退出）；复制 override 后执行一次 `docker compose up -d --no-deps javsp-web-fnos javsp-watchtower`；打印后续使用/查看/停止说明；不停其他服务、不触碰 `fnos-personal` 旧助手、不输出 token。
+- `deploy/oneclick/install.sh`（可执行）：参数为 Compose 目录。检查目录/`docker compose` v2/Compose 文件；`docker-compose.override.yml` 已存在（含软链）直接拒绝不覆盖；用 `docker compose config --services` 确认存在服务 `javsp-web-fnos`（否则不写文件并退出）；复制 override 后**先显式执行 `docker compose pull javsp-web-fnos javsp-watchtower`**（本地已有旧 `latest` 时直接 `up` 不会拉新镜像，用户会仍看到旧设置页），再执行一次 `docker compose up -d --no-deps javsp-web-fnos javsp-watchtower`；`pull` 失败时移除本次写入的 override 并退出，不执行 `up`、不重建/停止现有容器；打印后续使用/查看/停止说明；不停其他服务、不触碰 `fnos-personal` 旧助手、不输出 token。
 - `go/internal/sysupdate/service.go`：固定环境变量配置与校验（`http(s)` URL 无凭据/查询串/片段、非空无空白 token、镜像名合法且缺省 `ghcr.io/cruz0407/javsp-web-fnos`）；内存请求状态（`idle/requested/accepted/failed`）；`Begin()` 互斥（并发第二次返回 `ErrBusy`）；后台单次调用 `GET {URL}/v1/update?image={IMAGE}` + `Authorization: Bearer <token>`，不跟随重定向；超时/连接被切断（EOF/reset，容器已被重建的常见表现）记为 `accepted`，连接失败或非 2xx 记为 `failed`（仅记录安全固定文案/状态码，不记录 token/请求头/完整错误）。
 - `go/internal/sysupdate/handlers.go`：`GET /api/system-update/status`（返回 `configured`、`version`、`revision`、`started_at`、`image`、`upgrading`、`state`、`detail`、`last_request_at`、未配置 `hint`；不含 token 与 Watchtower 地址）、`POST /api/system-update/run`（不接受 query/body 参数，非空 400；未配置 503；进行中 409；先写 202 并 Flush，再后台触发）。响应带 `Cache-Control: no-store`。
 - `go/internal/sysupdate/service_test.go`：环境校验（缺 URL/token、错误协议、URL 凭据/查询串、token 控制字符、非法镜像）、状态不泄漏 token/地址、未配置拒绝、并发互斥、固定 GET 路径与 `?image=ghcr.io%2Fcruz0407%2Fjavsp-web-fnos` 与 Bearer 头、上游 500/重定向不跟随/不可达失败、连接切断与超时按 accepted、失败日志不含 token、handler 参数拒绝/202 立即返回/未配置 503、guard 注册参数。
@@ -59,3 +59,20 @@
 ## 本地提交
 
 本报告与全部改动在独立 worktree `cruz0407/oneclick-update` 本地提交（基线 `e580d0ae`），**未 push、未部署、未安装任何宿主组件、未修改生产 NAS/容器/卷/凭据**。提交 SHA 见最终交付消息与 `git log -1`。
+
+## 追加修复：首次安装显式拉取最新镜像
+
+首次启用时若宿主本地已有旧的 `ghcr.io/cruz0407/javsp-web-fnos:latest`，`docker compose up -d` 不会重新拉取该 tag，用户打开仍是旧镜像的旧设置页（没有「一键升级到最新版」按钮）。已在 `deploy/oneclick/install.sh` 的 `up` 前加入：
+
+```sh
+if ! (cd "$dir" && docker compose pull javsp-web-fnos javsp-watchtower); then
+    rm -f "$override"
+    echo "拉取最新镜像失败：已移除本次写入的 $override，原服务未改动。请检查网络/镜像仓库后重试。" >&2
+    exit 1
+fi
+```
+
+- `pull` 只下载镜像，不重建/停止现有容器；失败时脚本以 `set -e` 语义退出并清理本次新写入的 override（运行前已确认其原不存在），不会执行 `up`。
+- `docs/oneclick-update.md` 的首次启用步骤、手工等价命令与排查项（旧界面/无按钮 → 先 `pull` 再 `up`）同步更新。
+- `tests/test_oneclick_update.py` 增加静态断言：`pull` 行存在且位于 `up` 之前、`pull` 失败分支存在并清理 override、文档含该命令；`sh -n deploy/oneclick/install.sh` 通过，`pytest -q tests/test_oneclick_update.py` 4 passed，`ruff` 通过。
+- 该追加修复为独立本地 commit（未 push、未部署）；`pull` 对真实 GHCR/宿主 Docker 的端到端行为仍未在真实 NAS 验证。

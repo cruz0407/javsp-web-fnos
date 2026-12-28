@@ -74,6 +74,13 @@ def test_install_script_is_safe_and_never_overwrites_or_prints_token():
     assert '不会覆盖' in text
     assert ('docker compose up -d --no-deps javsp-web-fnos javsp-watchtower'
             in text)
+    # First install must pull latest explicitly: an existing local latest tag
+    # is not refreshed by `up -d`, leaving users on the old settings page.
+    pull = 'docker compose pull javsp-web-fnos javsp-watchtower'
+    assert pull in text
+    assert text.index(pull) < text.index('docker compose up -d --no-deps')
+    assert 'if ! (cd "$dir" && ' + pull + '); then' in text
+    assert 'rm -f "$override"' in text
     assert 'config --services' in text and 'javsp-web-fnos' in text
     # Never touches the old personal helper/service nor stops other services.
     assert 'deploy/fnos-personal' not in text
@@ -92,6 +99,7 @@ def test_oneclick_doc_covers_personal_steps_and_limits():
         '一键升级到最新版', EXPECTED_REPO, '不做自动备份', '短暂重启', '仓库名',
         '私有 GHCR', 'docker compose stop javsp-watchtower', 'docker compose logs',
         'update-javsp.sh', '一个 Compose 网络', 'Watchtower', '已是最新',
+        'docker compose pull javsp-web-fnos javsp-watchtower',
     ):
         assert required in doc, required
     assert 'http://javsp-watchtower:8080' in doc

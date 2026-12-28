@@ -71,6 +71,15 @@ fi
 install -m 0644 "$src" "$override"
 echo "已写入 $override"
 
+# 先显式拉取最新镜像：本地已有旧 latest 时 `docker compose up -d` 不会重新拉取，
+# 用户会仍看到旧镜像里的旧设置页。pull 只下载镜像、不重建/停止现有容器；失败时
+# 移走本次写入的 override 并退出，不执行 up，原容器保持不动。
+if ! (cd "$dir" && docker compose pull javsp-web-fnos javsp-watchtower); then
+    rm -f "$override"
+    echo "拉取最新镜像失败：已移除本次写入的 $override，原服务未改动。请检查网络/镜像仓库后重试。" >&2
+    exit 1
+fi
+
 (cd "$dir" && docker compose up -d --no-deps javsp-web-fnos javsp-watchtower)
 
 cat <<EOF

@@ -25,10 +25,11 @@
    - 检查该目录**没有** `docker-compose.override.yml`（已存在则拒绝，不覆盖）；
    - 确认服务名是 `javsp-web-fnos`；
    - 复制 override 到 Compose 目录（Compose 会自动加载）；
-   - 执行一次 `docker compose up -d --no-deps javsp-web-fnos javsp-watchtower`，给 JavSP 加标签和固定升级环境变量，并启动 Watchtower 侧车。
+   - 先执行 `docker compose pull javsp-web-fnos javsp-watchtower` 显式拉取最新镜像（本地已有旧 `latest` 时直接 `up` 不会重新拉取，打开仍是旧设置页）；拉取失败会移除本次写入的 override 并退出，不重建任何容器。
+   - 再执行一次 `docker compose up -d --no-deps javsp-web-fnos javsp-watchtower`，把刚拉取的最新镜像装成带本次按钮的版本，给 JavSP 加标签和固定升级环境变量，并启动 Watchtower 侧车。
    脚本不会停止其他服务、不会卸载旧助手、不会打印 token。
 
-   也可以手工完成同样的事：把 `deploy/oneclick/docker-compose.override.yml` 复制为 Compose 目录下的 `docker-compose.override.yml`，然后在该目录执行 `docker compose up -d --no-deps javsp-web-fnos javsp-watchtower`。
+   也可以手工完成同样的事：把 `deploy/oneclick/docker-compose.override.yml` 复制为 Compose 目录下的 `docker-compose.override.yml`，然后在该目录依次执行 `docker compose pull javsp-web-fnos javsp-watchtower` 和 `docker compose up -d --no-deps javsp-web-fnos javsp-watchtower`。首次启用一定要先 `pull`，否则本地旧的 `latest` 不会更新到带按钮的新镜像。
 3. 打开 JavSP（以管理员登录）→「系统设置 → 系统更新」。页面显示当前版本和「一键升级到最新版」按钮即表示已启用；之后每次升级只需点击该按钮。
 
 > 端口/网络：Watchtower 只在 Compose 项目网络内以 `http://javsp-watchtower:8080` 被 JavSP 访问，不映射到宿主端口。如果你的 Compose 给 `javsp-web-fnos` 指定了自定义 `networks`（没有使用默认网络），把 `javsp-watchtower` 也加入同一网络，否则 JavSP 无法连接升级组件（页面会提示升级组件未运行/连接失败）。
@@ -83,6 +84,7 @@ docker compose start javsp-watchtower
 ## 失败排查
 
 - **页面显示未配置 / `run` 返回 503**：确认 Compose 已加载 override 且 JavSP 容器内有 `JAVSP_UPDATE_URL`、`JAVSP_UPDATE_TOKEN`、`JAVSP_UPDATE_IMAGE`（`docker compose config` / `docker inspect` 核对），改完后 `docker compose up -d --no-deps javsp-web-fnos`。
+- **首次启用后设置页还是旧界面、没有「一键升级到最新版」按钮**：宿主本地已有旧的 `ghcr.io/cruz0407/javsp-web-fnos:latest` 镜像，`docker compose up -d` 不会自动重新拉取。在 Compose 目录执行 `docker compose pull javsp-web-fnos javsp-watchtower` 后再 `docker compose up -d --no-deps javsp-web-fnos javsp-watchtower`（重新运行 `install.sh` 前需先移走已存在的 override）。
 - **升级组件未运行 / 连接失败（HTTP 500 或"无法连接升级组件"）**：`docker compose ps` 确认 `javsp-watchtower` 在运行；`docker compose logs javsp-watchtower` 查看启动错误（例如无法拉取 `containrrr/watchtower:1.7.1`、Docker socket 权限问题）。
 - **Watchtower 运行但 JavSP 没升级（一直等到超时）**：
   - 标签是否生效：`docker inspect javsp-web-fnos --format '{{index .Config.Labels "com.centurylinklabs.watchtower.enable"}}'` 应为 `true`（`WATCHTOWER_LABEL_ENABLE=true` 时只处理带标签容器）；
