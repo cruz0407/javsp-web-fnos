@@ -96,7 +96,7 @@ func (a *App) registerWiredRoutes(mux *http.ServeMux) {
 	// Read-only memory monitor (admin diagnostics: cgroup/proc/Go heap JSONL).
 	memmon.RegisterRoutes(mux, a.guard, a.MemoryMonitor)
 
-	// One-click system update (admin only; fixed Watchtower env configuration).
+	// One-click system update (admin only; fixed Docker socket / legacy env).
 	sysupdate.RegisterRoutes(mux, a.guard, a.SystemUpdate)
 
 	// A3 fnos bridge read/write surface.

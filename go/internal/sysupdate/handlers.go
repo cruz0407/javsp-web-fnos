@@ -68,6 +68,64 @@ func (s *Service) statusHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.Status())
 }
 
+// runDockerHandler performs the synchronous pull + helper start, then answers
+// 200 for already-latest or 202 once the helper container is running. Errors
+// are reported honestly (never disguised as success).
+func (s *Service) runDockerHandler(w http.ResponseWriter) {
+	result, err := s.RunDocker()
+	switch {
+	case errors.Is(err, ErrNotConfigured):
+		writeDetail(w, http.StatusServiceUnavailable, "一键升级尚未配置："+strings.TrimPrefix(err.Error(), ErrNotConfigured.Error()+"："))
+		return
+	case errors.Is(err, ErrBusy):
+		writeDetail(w, http.StatusConflict, "升级请求已在进行中，请等待容器重启后再查看")
+		return
+	case err != nil:
+		writeDetail(w, http.StatusBadGateway, "升级失败："+err.Error())
+		return
+	}
+	if result.AlreadyLatest {
+		writeJSON(w, http.StatusOK, struct {
+			Status        string `json:"status"`
+			AlreadyLatest bool   `json:"already_latest"`
+			Detail        string `json:"detail"`
+			Image         string `json:"image"`
+			ImageTag      string `json:"image_tag"`
+			ImageID       string `json:"image_id,omitempty"`
+			TargetNote    string `json:"target_note,omitempty"`
+		}{
+			Status:        "already_latest",
+			AlreadyLatest: true,
+			Detail:        "已是最新版本",
+			Image:         result.ImageRepo,
+			ImageTag:      result.ImageTag,
+			ImageID:       result.ImageID,
+			TargetNote:    result.TargetNote,
+		})
+		return
+	}
+	status := s.Status()
+	writeJSON(w, http.StatusAccepted, struct {
+		Status        string `json:"status"`
+		AlreadyLatest bool   `json:"already_latest"`
+		Detail        string `json:"detail"`
+		Image         string `json:"image"`
+		ImageTag      string `json:"image_tag"`
+		TargetImage   string `json:"target_image"`
+		TargetNote    string `json:"target_note,omitempty"`
+		StartedAt     string `json:"started_at_before"`
+	}{
+		Status:        StateAccepted,
+		AlreadyLatest: false,
+		Detail:        result.Detail,
+		Image:         result.ImageRepo,
+		ImageTag:      result.ImageTag,
+		TargetImage:   result.TargetImage,
+		TargetNote:    result.TargetNote,
+		StartedAt:     status.StartedAt,
+	})
+}
+
 func (s *Service) runHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeDetail(w, http.StatusMethodNotAllowed, "方法不允许")
@@ -89,6 +147,11 @@ func (s *Service) runHandler(w http.ResponseWriter, r *http.Request) {
 			writeDetail(w, http.StatusBadRequest, "一键升级不接受任何请求参数")
 			return
 		}
+	}
+
+	if s.isDockerMode() {
+		s.runDockerHandler(w)
+		return
 	}
 
 	trigger, err := s.Begin()

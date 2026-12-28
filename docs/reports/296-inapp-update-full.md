@@ -1,6 +1,6 @@
 # 296 · 独立一键更新实现与验收记录
 
-> 注（301 起）：飞牛个人自用默认改为[一键升级（Watchtower）](../oneclick-update.md)；本报告的实现与助手保留但非默认，且不要与一键升级同时操作同一 JavSP 容器。
+> 注（302 起）：飞牛个人自用默认改为[一键升级（直接 Docker socket）](../oneclick-update.md)（只需给 JavSP Compose 加一行 `/var/run/docker.sock:/var/run/docker.sock`）；301 Watchtower 方案仍保留但非默认；本报告的实现与助手保留但非默认，且不要与一键升级同时操作同一 JavSP 容器。
 
 **交付状态：已实现本地可安装组件，默认关闭；不等于已通过宿主或生产验收。** 开发前 fetch 核对独立 worktree 的 HEAD 与 origin/main 均为 `6335e2e0`，按[295 设计](295-inapp-update.md)实施。[安装、启用、投递、停用和恢复手册](../inapp-update.md)。未 push、未部署、未安装代理、未接触生产 NAS、容器、卷、数据库、凭据或站点网络配置。
 

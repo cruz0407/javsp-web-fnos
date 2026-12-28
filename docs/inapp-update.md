@@ -1,6 +1,6 @@
 # JavSP 独立系统更新（可选宿主组件）
 
-> **非默认/旧方案（301 起）**：飞牛单机个人自用的默认升级已改为[一键升级（Watchtower）](oneclick-update.md)：在 JavSP「系统设置 → 系统更新」点按钮即可，只需一次 Compose override。
+> **非默认/旧方案（302 起）**：飞牛单机个人自用的默认升级已改为[一键升级（直接 Docker socket）](oneclick-update.md)：只需在现有 JavSP Compose 的 `volumes:` 加一行 `/var/run/docker.sock:/var/run/docker.sock` 并重启一次，之后在「系统设置 → 系统更新」点按钮即可，不再需要 Watchtower、override、install.sh 或环境变量。
 > 本页的独立宿主管理服务、签名发布包与 `deploy/fnos-personal/install.sh` 个人版宿主助手继续保留给企业/严格模式或隔离演练，但与一键升级不要同时操作同一个 JavSP 容器。
 
 **未安装、未验收时保持关闭。** 本页是经授权后在隔离副本演练、再另行申请上线的操作手册，不是要求现在执行。默认镜像、Compose 和业务服务都不启动管理端；不向业务容器挂载 Docker socket、管理密钥、管理 IPC、宿主目录或备份。仅有业务管理员账号不能升级。单实例有停机窗口；无可信签名渠道、可靠冻结或外部恢复机制时沿用[人工流程](upgrade-rollback.md)。

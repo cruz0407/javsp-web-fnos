@@ -1,6 +1,6 @@
 # JavSP WEB 升级、验收与回滚
 
-> 飞牛单机个人自用的默认升级方式是[一键升级（Watchtower）](oneclick-update.md)：JavSP 系统设置里的按钮由 Watchtower 侧车自动拉取 latest 镜像并重建容器。以下人工/受控流程与旧的[独立更新管理服务](inapp-update.md)保留给企业/严格模式、无 Watchtower 或需要受控回滚的场景；不要与一键升级同时操作同一容器。
+> 飞牛单机个人自用的默认升级方式是[一键升级（直接 Docker socket）](oneclick-update.md)：在现有 JavSP Compose 加一行 `/var/run/docker.sock:/var/run/docker.sock`，之后 JavSP 系统设置里的按钮直接通过 Docker socket 拉取 latest 镜像并由一次性助手重建当前容器（失败自动回滚）；不再需要 Watchtower、override 或 install.sh。以下人工/受控流程与旧的[独立更新管理服务](inapp-update.md)保留给企业/严格模式、无 Watchtower 或需要受控回滚的场景；不要与一键升级同时操作同一容器。
 
 可选的[独立一键更新管理服务](inapp-update.md)默认关闭；经授权验收后复用本文工具，另要求强制验签、单站账本及外部恢复钩子。飞牛单机个人自用可改用[飞牛个人版宿主助手](inapp-update.md#飞牛单机个人自用版一键更新无需-nginx独立域名)：一次 root 安装、内置钩子与局域网自签 HTTPS 页面，复用本文同一 `fnos-upgrade`/`fnos_cutover` 语义，但媒体目录不备份、仍须自行停外部写入；当前仅为仓库实现与测试，未在真实 NAS 验证。管理服务接管后禁止同时手工切换。[一键更新离线演练](reports/295-inapp-update.md)不会启动任何宿主操作。旧版内置检查、自动下载和源码覆盖已移除，原更新目录不再加载；不要为清理旧设置删除数据。此文档包含合成样本演练和正式切换步骤。正式切换由 NAS 管理员在预约窗口执行。GitHub Actions 构建并发布镜像，NAS 上的部署独立执行。
 

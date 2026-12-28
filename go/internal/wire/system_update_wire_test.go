@@ -1,9 +1,13 @@
 package wire
 
 import (
+	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +24,9 @@ func systemUpdateApp(t *testing.T, watchtowerURL, token, image string) *App {
 	t.Setenv(sysupdate.EnvToken, token)
 	t.Setenv(sysupdate.EnvImage, image)
 	t.Setenv(sysupdate.EnvRevision, "abc1234")
+	// Deterministic legacy Watchtower mode even on hosts that happen to have
+	// a real /var/run/docker.sock: never probe a real daemon from tests.
+	t.Setenv(sysupdate.EnvDockerSocket, filepath.Join(t.TempDir(), "missing.sock"))
 	return newTestApp(t)
 }
 
@@ -179,12 +186,13 @@ func TestSystemUpdateRoutesAuthAndRun(t *testing.T) {
 	}
 }
 
-// TestSystemUpdateUnconfigured covers the default container without the
-// Watchtower env vars: status is honest and run returns a clear error.
+// TestSystemUpdateUnconfigured covers a container without the Docker socket
+// mount: status is honest with the one-line Compose hint and run returns 503.
 func TestSystemUpdateUnconfigured(t *testing.T) {
 	t.Setenv(sysupdate.EnvURL, "")
 	t.Setenv(sysupdate.EnvToken, "")
 	t.Setenv(sysupdate.EnvImage, "")
+	t.Setenv(sysupdate.EnvDockerSocket, filepath.Join(t.TempDir(), "missing.sock"))
 	app := newTestApp(t)
 	server := httptest.NewServer(app.Handler)
 	defer server.Close()
@@ -198,8 +206,17 @@ func TestSystemUpdateUnconfigured(t *testing.T) {
 	if status["configured"] != false || status["state"] != sysupdate.StateIdle {
 		t.Fatalf("unconfigured status = %v", status)
 	}
-	if hint, _ := status["hint"].(string); !strings.Contains(hint, sysupdate.EnvURL) {
+	if status["docker_available"] != false {
+		t.Fatalf("docker_available = %v", status["docker_available"])
+	}
+	hint, _ := status["hint"].(string)
+	if !strings.Contains(hint, "/var/run/docker.sock:/var/run/docker.sock") {
 		t.Fatalf("unconfigured hint = %v", status["hint"])
+	}
+	for _, legacy := range []string{"install.sh", "docker-compose.override", "Watchtower", sysupdate.EnvURL} {
+		if strings.Contains(hint, legacy) {
+			t.Fatalf("unconfigured hint leaked legacy instruction %q: %s", legacy, hint)
+		}
 	}
 	if _, leaked := status["image"]; leaked {
 		t.Fatalf("unconfigured status must not report an image: %v", status)
@@ -211,5 +228,134 @@ func TestSystemUpdateUnconfigured(t *testing.T) {
 	}
 	if !strings.Contains(string(payload), "未配置") {
 		t.Fatalf("unconfigured run detail = %s", payload)
+	}
+}
+
+// dockerUnixServer serves a minimal Docker Engine API over a temporary Unix
+// socket so the wire test exercises the real unix dialer and env override.
+func dockerUnixServer(t *testing.T, oldID, newID string, started chan<- struct{}) string {
+	t.Helper()
+	socketPath := filepath.Join(t.TempDir(), "docker.sock")
+	listener, err := net.Listen("unix", socketPath)
+	if err != nil {
+		t.Skipf("unix sockets unavailable: %v", err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/_ping", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "OK")
+	})
+	mux.HandleFunc("/containers/json", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode([]map[string]any{{"Id": oldID, "Names": []string{"/javsp-web-fnos"}, "State": "running"}})
+	})
+	mux.HandleFunc("/containers/", func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.Path
+		switch {
+		case r.Method == http.MethodPost && path == "/containers/create":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"Id": "helper-wire"})
+		case strings.HasSuffix(path, "/json"):
+			ref := strings.TrimSuffix(strings.TrimPrefix(path, "/containers/"), "/json")
+			hostname, _ := os.Hostname()
+			if ref != oldID && ref != hostname && ref != "javsp-web-fnos" {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"Id":    oldID,
+				"Name":  "/javsp-web-fnos",
+				"Image": "sha256:oldimage",
+				"Config": map[string]any{
+					"Hostname": hostname,
+					"Image":    sysupdate.DefaultImage + ":latest",
+				},
+				"State": map[string]any{"Running": true, "Status": "running"},
+			})
+		case strings.HasSuffix(path, "/archive"):
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("tar"))
+		case strings.HasSuffix(path, "/start"):
+			select {
+			case started <- struct{}{}:
+			default:
+			}
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	mux.HandleFunc("/images/create", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, "{\"status\":\"Downloaded\"}\n")
+	})
+	mux.HandleFunc("/images/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"Id": newID})
+	})
+	server := &http.Server{Handler: mux}
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(func() {
+		_ = server.Close()
+		_ = os.Remove(socketPath)
+	})
+	return socketPath
+}
+
+// TestSystemUpdateDockerSocketMode exercises the default direct-socket path
+// through the real wire: admin-only status/run, mode=docker, no request
+// parameters, pull of the fixed repository/tag and helper start.
+func TestSystemUpdateDockerSocketMode(t *testing.T) {
+	t.Setenv(sysupdate.EnvURL, "")
+	t.Setenv(sysupdate.EnvToken, "")
+	t.Setenv(sysupdate.EnvImage, "")
+	t.Setenv(sysupdate.EnvRevision, "rev-docker")
+	started := make(chan struct{}, 1)
+	socket := dockerUnixServer(t, "oldcontainer0123456789", "sha256:newimage", started)
+	t.Setenv(sysupdate.EnvDockerSocket, socket)
+	app := newTestApp(t)
+	server := httptest.NewServer(app.Handler)
+	defer server.Close()
+	admin := login(t, server.URL)
+
+	resp, payload := admin.do(t, "GET", "/api/system-update/status", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d body=%s", resp.StatusCode, payload)
+	}
+	status := decodeJSONMap(t, payload)
+	if status["configured"] != true || status["mode"] != sysupdate.ModeDocker || status["docker_available"] != true {
+		t.Fatalf("docker status = %v", status)
+	}
+	if status["image"] != sysupdate.DefaultImage || status["image_tag"] != "latest" || status["target_image"] != sysupdate.DefaultImage+":latest" {
+		t.Fatalf("docker status image fields = %v", status)
+	}
+
+	resp, payload = admin.do(t, "POST", "/api/system-update/run?image=evil/image", nil)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("query run = %d body=%s", resp.StatusCode, payload)
+	}
+	resp, payload = admin.do(t, "POST", "/api/system-update/run", map[string]any{"image": "evil/image"})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("body run = %d body=%s", resp.StatusCode, payload)
+	}
+
+	resp, payload = admin.do(t, "POST", "/api/system-update/run", nil)
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("docker run = %d body=%s", resp.StatusCode, payload)
+	}
+	run := decodeJSONMap(t, payload)
+	if run["already_latest"] != false || run["status"] != sysupdate.StateAccepted {
+		t.Fatalf("docker run body = %v", run)
+	}
+	for _, forbidden := range []string{"Bearer", "sha256:oldimage"} {
+		if strings.Contains(string(payload), forbidden) {
+			t.Fatalf("docker run leaked %q: %s", forbidden, payload)
+		}
+	}
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("helper container was not started")
 	}
 }

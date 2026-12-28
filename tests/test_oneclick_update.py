@@ -88,7 +88,7 @@ def test_install_script_is_safe_and_never_overwrites_or_prints_token():
     assert 'docker compose stop javsp-web-fnos' not in text
     shell = shutil.which('sh')
     if shell:
-        result = subprocess.run([shell, '-n', str(script)], capture_output=True)
+        result = subprocess.run([shell, '-n', str(script)], capture_output=True, check=False)
         assert result.returncode == 0, result.stderr
 
 
@@ -137,3 +137,41 @@ def test_settings_page_uses_simple_panel_and_no_legacy_helper_flow():
     assert 'Authorization' not in panel and 'token' not in panel.lower()
     assert 'localStorage' in panel and 'SYSTEM_UPDATE_MARKER_KEY' in helpers
     assert "state === 'failed'" in helpers and 'timeout' in helpers
+
+
+def test_302_direct_socket_is_the_personal_default():
+    """302: one Compose socket line is the only user action; no scripts/sidecar."""
+    doc = (ROOT / 'docs' / 'oneclick-update.md').read_text(encoding='utf-8')
+    for required in (
+        '/var/run/docker.sock:/var/run/docker.sock',
+        'JAVSP_DOCKER_SOCKET',
+        'docker_self_update.py',
+        'already_latest',
+        'AutoRemove',
+        '回滚',
+        '唯一的一次性动作',
+    ):
+        assert required in doc, required
+    assert doc.index('## 首次启用') < doc.index('## 兼容：已使用 301')
+
+    settings_dir = ROOT / 'frontend' / 'src' / 'features' / 'settings'
+    panel = (settings_dir / 'SystemUpdate.tsx').read_text(encoding='utf-8')
+    helpers = (settings_dir / 'system-update.ts').read_text(encoding='utf-8')
+    # The settings page default view no longer points at Watchtower/override/install.sh.
+    for removed in (
+        'install.sh', 'docker-compose.override.yml', 'Watchtower',
+        'JAVSP_UPDATE_URL', 'JAVSP_UPDATE_TOKEN', 'JAVSP_UPDATE_IMAGE',
+    ):
+        assert removed not in panel, removed
+    assert 'SYSTEM_UPDATE_COMPOSE_SNIPPET' in panel
+    assert 'SYSTEM_UPDATE_SOCKET_HINT' in panel
+    assert 'volumes:\\n  - /var/run/docker.sock:/var/run/docker.sock' in helpers
+    assert '给 javsp-web-fnos 的 Compose volumes 加一行' in helpers
+    assert "rolled_back" in helpers
+    assert '已是最新版本' in panel
+    # Only the admin settings panel renders it (Settings.tsx already tested).
+    errors = (ROOT / 'go' / 'internal' / 'sysupdate' / 'service.go').read_text(encoding='utf-8')
+    docker_api = (ROOT / 'scripts' / 'docker_self_update.py').read_text(encoding='utf-8')
+    assert 'JAVSP_DOCKER_SOCKET' in errors and '/var/run/docker.sock' in errors
+    assert '--old-id' in docker_api and '--new-image' in docker_api
+    assert 'AutoRemove' in docker_api  # HostConfig whitelist copy when present

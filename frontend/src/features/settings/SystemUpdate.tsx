@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { Copy, RefreshCw } from 'lucide-react';
 import { sessionExpired } from '../../api';
 import { Button, State } from '../../ui';
 import {
+  SYSTEM_UPDATE_COMPOSE_SNIPPET,
   SYSTEM_UPDATE_POLL_MS,
   SYSTEM_UPDATE_RUN_PATH,
+  SYSTEM_UPDATE_SOCKET_HINT,
   SYSTEM_UPDATE_STATUS_PATH,
   canStartUpdate,
   clearMarker,
   createMarker,
   evaluateUpdatePhase,
+  parseRunResponse,
   parseStatus,
   readMarker,
   runReaction,
@@ -59,6 +62,7 @@ export function SystemUpdate() {
   const [phase, setPhase] = useState<SystemUpdatePhase>('idle');
   const [busy, setBusy] = useState(false);
   const [overrideMessage, setOverrideMessage] = useState('');
+  const [copied, setCopied] = useState(false);
   const [polling, setPolling] = useState<SystemUpdateMarker | null>(null);
   const loadGeneration = useRef(0);
 
@@ -96,10 +100,6 @@ export function SystemUpdate() {
       setPhase('running');
       setOverrideMessage(updatePhaseMessage('running', result.status));
       setPolling(marker);
-      return;
-    }
-    if (next === 'succeeded') {
-      applyTerminal('succeeded', result.status);
       return;
     }
     applyTerminal(next, result.status);
@@ -161,16 +161,26 @@ export function SystemUpdate() {
       const response = await fetch(SYSTEM_UPDATE_RUN_PATH, {
         method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' },
       });
+      if (response.status === 401) {
+        clearMarker(storage());
+        setBusy(false);
+        setPhase('idle');
+        sessionExpired.dispatchEvent(new Event('expired'));
+        return;
+      }
       if (runReaction(response.status) === 'stop') {
         const payload: unknown = await response.json().catch(() => null);
         const detail = typeof payload === 'object' && payload !== null && 'detail' in payload
           ? (payload as { detail?: unknown }).detail : undefined;
         failure = typeof detail === 'string' && detail ? detail : `服务返回 ${response.status}，请稍后重试。`;
-        if (response.status === 401) {
+      } else if (response.ok) {
+        const payload: unknown = await response.json().catch(() => null);
+        const parsed = parseRunResponse(payload);
+        if (parsed.already_latest) {
           clearMarker(storage());
           setBusy(false);
           setPhase('idle');
-          sessionExpired.dispatchEvent(new Event('expired'));
+          setOverrideMessage(parsed.detail || '已是最新版本');
           return;
         }
       }
@@ -189,10 +199,21 @@ export function SystemUpdate() {
     setPolling(marker);
   }
 
+  async function copySnippet() {
+    try {
+      await navigator.clipboard.writeText(SYSTEM_UPDATE_COMPOSE_SNIPPET);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  }
+
   const installed = status?.version ? status.version : '未知';
   const message = overrideMessage || updatePhaseMessage(phase, status);
-  const alert = phase === 'failed' || phase === 'timeout';
+  const alert = phase === 'failed' || phase === 'rolled_back' || phase === 'timeout';
   const started = startedText(status?.started_at);
+  const target = status?.target_image || (status?.image ? `${status.image}:latest` : '');
 
   return <section className="panel" aria-label="系统更新">
     <h2>系统更新</h2>
@@ -205,18 +226,25 @@ export function SystemUpdate() {
         <div><dt>当前版本</dt><dd>{installed}</dd></div>
         {status?.revision && <div><dt>构建版本</dt><dd title={status.revision}>{status.revision.slice(0, 12)}</dd></div>}
         {started && <div><dt>本次启动</dt><dd>{started}</dd></div>}
+        {target && <div><dt>目标镜像</dt><dd><code>{target}</code></dd></div>}
       </dl>
       {status?.configured ? <>
-        <p>点击后由本机 Watchtower 组件拉取最新 GHCR 镜像并重建 JavSP 容器，保留原有挂载、设备、端口与 Compose 配置；升级期间容器会短暂重启，不做自动备份。</p>
+        <p>点击后通过已挂载的 Docker socket 拉取最新 GHCR 镜像，并由一次性升级助手重建 JavSP 容器，保留原有挂载、设备、端口、网络与 Compose 配置；升级期间容器会短暂重启，不做自动备份。</p>
+        {status.target_note && <p className="notice">{status.target_note}</p>}
         <div className="actions">
           <Button className="primary" disabled={!canStartUpdate(status, phase, busy)} onClick={() => void start()}>
-            <RefreshCw size={16} aria-hidden />{phase === 'running' ? '正在升级…' : '一键升级到最新版'}
+            <RefreshCw size={16} aria-hidden />{phase === 'running' ? '正在拉取/升级中…' : '一键升级到最新版'}
           </Button>
         </div>
       </> : <>
-        <h3>首次启用（只需一次）</h3>
-        <p>尚未启用一键升级。请把 <code>deploy/oneclick/docker-compose.override.yml</code> 放到 NAS 的 Compose 目录，并运行一次 <code>sh deploy/oneclick/install.sh /vol1/1000/javsp/compose-smart-plan</code>（替换为你的 Compose 目录），完成后重新打开本页。步骤、私有镜像认证与排查见 <code>docs/oneclick-update.md</code>。</p>
-        {status?.hint && <p className="notice">当前状态：{status.hint}</p>}
+        <h3>启用一键升级（只需一次）</h3>
+        <p>{SYSTEM_UPDATE_SOCKET_HINT}。容器无法自己替换自己，这是唯一需要授权的挂载；原有挂载、设备、端口、网络和 Compose 配置不会改变。</p>
+        <pre style={{ whiteSpace: 'pre-wrap', margin: '8px 0' }}><code>{SYSTEM_UPDATE_COMPOSE_SNIPPET}</code></pre>
+        <div className="actions">
+          <Button onClick={() => void copySnippet()}><Copy size={16} aria-hidden />{copied ? '已复制' : '复制挂载片段'}</Button>
+        </div>
+        {status?.hint && status.hint !== SYSTEM_UPDATE_SOCKET_HINT && <p className="notice">{status.hint}</p>}
+        <p>步骤与排查见 <code>docs/oneclick-update.md</code>。</p>
       </>}
       {message && <p role={alert ? 'alert' : 'status'} className={alert ? 'error-text' : 'notice'}>{message}</p>}
     </>}

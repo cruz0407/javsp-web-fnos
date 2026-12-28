@@ -1,11 +1,19 @@
 // Package sysupdate implements the personal one-click system update: a tiny
-// admin-only API that asks the fixed Watchtower sidecar to pull the fixed
-// JavSP image and recreate the JavSP container.
+// admin-only API that upgrades the running JavSP container.
+//
+// Default mode uses the mounted Docker socket (/var/run/docker.sock, optional
+// host override JAVSP_DOCKER_SOCKET): the process identifies its own container,
+// pulls the current image repository's fixed latest tag over the Docker Engine
+// API, and starts a one-shot helper container that recreates this container.
+//
+// The legacy Watchtower configuration (JAVSP_UPDATE_URL / JAVSP_UPDATE_TOKEN /
+// JAVSP_UPDATE_IMAGE) is retained for compatibility but is never required and
+// is not shown by the settings page.
 //
 // Security boundary: the browser never sends a URL, command, image or token.
-// The Watchtower base URL, bearer token and image repository come from the
-// process environment only (JAVSP_UPDATE_URL / JAVSP_UPDATE_TOKEN /
-// JAVSP_UPDATE_IMAGE), are validated once at startup, and the token is never
+// The repository is derived from the current container's Config.Image (default
+// ghcr.io/cruz0407/javsp-web-fnos), the tag is always latest, and no request
+// value reaches Docker or the helper. Tokens and configuration are never
 // returned by the API or written to logs.
 package sysupdate
 
@@ -79,6 +87,14 @@ type Options struct {
 	Client  *http.Client
 	Timeout time.Duration
 	Logf    func(format string, args ...any)
+
+	// Direct Docker socket mode. DockerSocket empty means the default path is
+	// checked; Hostname defaults to os.Hostname(); DockerTransport and
+	// DockerTimeout are optional test/operation seams.
+	DockerSocket    string
+	Hostname        string
+	DockerTransport http.RoundTripper
+	DockerTimeout   time.Duration
 }
 
 // Service holds the validated configuration and the in-memory request state.
@@ -87,6 +103,16 @@ type Service struct {
 	token  string
 	image  string
 	reason string // why the service is unconfigured (never contains the token)
+
+	mode          string
+	modeReason    string
+	dockerClient  *DockerClient
+	dockerSocket  string
+	hostname      string
+	dockerTimeout time.Duration
+	dockerSelf    dockerContainer
+	dockerRepo    string
+	dockerNote    string
 
 	version   string
 	revision  string
@@ -162,19 +188,69 @@ func New(opts Options) *Service {
 		s.token = token
 		s.image = image
 	}
+
+	s.hostname = strings.TrimSpace(opts.Hostname)
+	if s.hostname == "" {
+		s.hostname, _ = os.Hostname()
+	}
+	s.dockerTimeout = opts.DockerTimeout
+	socketPath := strings.TrimSpace(opts.DockerSocket)
+	if opts.DockerTransport != nil && socketPath == "" {
+		socketPath = DefaultDockerSocket
+	}
+	if socketPath != "" {
+		s.dockerSocket = socketPath
+		if !socketExists(socketPath) && opts.DockerTransport == nil {
+			s.modeReason = DockerSocketHint
+		} else {
+			s.dockerClient = newDockerClient(socketPath, 10*time.Minute, opts.DockerTransport)
+			if ctr, ok := s.probeDocker(s.hostname); ok {
+				s.mode = ModeDocker
+				s.dockerSelf = ctr
+				s.dockerRepo = selfImageRepo(ctr)
+				s.dockerNote = selfTargetNote(ctr, s.dockerRepo)
+			} else {
+				s.modeReason = DockerUnavailableHint
+			}
+		}
+	}
+	if s.mode == "" {
+		if s.watchtowerConfigured() {
+			s.mode = ModeWatchtower
+		} else if s.modeReason != "" {
+			s.reason = s.modeReason
+		} else if strings.TrimSpace(opts.URL) == "" && strings.TrimSpace(opts.Token) == "" && strings.TrimSpace(opts.Image) == "" {
+			// The personal default no longer asks for Watchtower env vars; show
+			// only the one-line Compose socket mount instruction from a clean
+			// environment. Partially supplied legacy env keeps its validation
+			// hint for the retained 301 tests/operators.
+			s.reason = DockerSocketHint
+		} else if s.reason == "" {
+			s.reason = DockerSocketHint
+		}
+	}
 	return s
+}
+
+func (s *Service) watchtowerConfigured() bool {
+	return s.url != "" && s.token != "" && s.image != ""
 }
 
 // NewFromEnv builds the service from the process environment, the reported
 // application version and the release revision.
 func NewFromEnv(version, revision string) *Service {
+	socket := strings.TrimSpace(os.Getenv(EnvDockerSocket))
+	if socket == "" {
+		socket = DefaultDockerSocket
+	}
 	return New(Options{
-		URL:      os.Getenv(EnvURL),
-		Token:    os.Getenv(EnvToken),
-		Image:    os.Getenv(EnvImage),
-		Version:  version,
-		Revision: revision,
-		Logf:     defaultLogf,
+		URL:          os.Getenv(EnvURL),
+		Token:        os.Getenv(EnvToken),
+		Image:        os.Getenv(EnvImage),
+		Version:      version,
+		Revision:     revision,
+		Logf:         defaultLogf,
+		DockerSocket: socket,
 	})
 }
 
@@ -227,24 +303,34 @@ func validateToken(raw string) (string, string) {
 	return value, ""
 }
 
-// Configured reports whether the fixed Watchtower configuration is valid.
+// Configured reports whether either the direct Docker socket mode or the
+// retained legacy Watchtower configuration is valid.
 func (s *Service) Configured() bool {
-	return s != nil && s.url != "" && s.token != "" && s.image != ""
+	if s == nil {
+		return false
+	}
+	return s.mode == ModeDocker || s.mode == ModeWatchtower
 }
 
 // Status is the browser-visible snapshot. It never contains the token or the
 // Watchtower URL.
 type Status struct {
-	Configured    bool   `json:"configured"`
-	Version       string `json:"version"`
-	Revision      string `json:"revision"`
-	StartedAt     string `json:"started_at"`
-	Image         string `json:"image,omitempty"`
-	Upgrading     bool   `json:"upgrading"`
-	State         string `json:"state"`
-	Detail        string `json:"detail,omitempty"`
-	LastRequestAt string `json:"last_request_at,omitempty"`
-	Hint          string `json:"hint,omitempty"`
+	Configured      bool   `json:"configured"`
+	Mode            string `json:"mode,omitempty"`
+	DockerAvailable bool   `json:"docker_available"`
+	Version         string `json:"version"`
+	Revision        string `json:"revision"`
+	StartedAt       string `json:"started_at"`
+	Image           string `json:"image,omitempty"`
+	ImageTag        string `json:"image_tag,omitempty"`
+	TargetImage     string `json:"target_image,omitempty"`
+	ImageID         string `json:"image_id,omitempty"`
+	TargetNote      string `json:"target_note,omitempty"`
+	Upgrading       bool   `json:"upgrading"`
+	State           string `json:"state"`
+	Detail          string `json:"detail,omitempty"`
+	LastRequestAt   string `json:"last_request_at,omitempty"`
+	Hint            string `json:"hint,omitempty"`
 }
 
 // Status returns the current status snapshot.
@@ -262,20 +348,33 @@ func (s *Service) Status() Status {
 		state = StateIdle
 	}
 	out := Status{
-		Configured: s.Configured(),
-		Version:    s.version,
-		Revision:   s.revision,
-		StartedAt:  s.startedAt.UTC().Format(time.RFC3339Nano),
-		Upgrading:  upgrading,
-		State:      state,
-		Detail:     detail,
+		Configured:      s.Configured(),
+		Mode:            s.mode,
+		DockerAvailable: s.mode == ModeDocker,
+		Version:         s.version,
+		Revision:        s.revision,
+		StartedAt:       s.startedAt.UTC().Format(time.RFC3339Nano),
+		Upgrading:       upgrading,
+		State:           state,
+		Detail:          detail,
 	}
-	if s.Configured() {
+	switch s.mode {
+	case ModeDocker:
+		repo := s.dockerRepo
+		if repo == "" {
+			repo = DefaultImage
+		}
+		out.Image = repo
+		out.ImageTag = "latest"
+		out.TargetImage = repo + ":latest"
+		out.ImageID = s.dockerSelf.Image
+		out.TargetNote = s.dockerNote
+	case ModeWatchtower:
 		out.Image = s.image
-	} else {
+	default:
 		out.Hint = s.reason
 		if out.Hint == "" {
-			out.Hint = "未配置一键升级"
+			out.Hint = DockerSocketHint
 		}
 	}
 	if !at.IsZero() {
@@ -284,9 +383,9 @@ func (s *Service) Status() Status {
 	return out
 }
 
-// Begin records a new upgrade request and returns the trigger that performs
-// the background Watchtower call. The caller must invoke trigger exactly once
-// after the HTTP response has been written.
+// Begin records a new legacy Watchtower upgrade request and returns the
+// trigger that performs the background Watchtower call. The caller must invoke
+// trigger exactly once after the HTTP response has been written.
 func (s *Service) Begin() (func(), error) {
 	if !s.Configured() {
 		reason := s.reason

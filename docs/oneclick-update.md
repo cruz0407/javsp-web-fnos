@@ -1,102 +1,95 @@
-# JavSP 个人版一键升级（Watchtower）
+# JavSP 个人版一键升级（直接 Docker socket）
 
-面向**飞牛 fnOS 个人自用、只部署了一个 JavSP 容器**的默认升级方式：在 JavSP「系统设置 → 系统更新」点一次「一键升级到最新版」，由同项目的 Watchtower 侧车拉取最新 GHCR 镜像并重建 JavSP 容器。
+面向**飞牛 fnOS 个人自用、只部署了一个 JavSP 容器**的默认升级方式：只需要在现有 JavSP 的 Compose 里多挂一行 Docker socket，以后打开 JavSP「系统设置 → 系统更新」，点一次「一键升级到最新版」即可。
 
-- 不需要上传发布包、不需要独立管理页/域名/证书、没有签名/备份/确认号流程。
-- 不修改你原来的 Compose 文件；原有挂载、设备、端口、网络、环境变量全部保留。
-- JavSP 容器**不挂** Docker socket；只有独立的 Watchtower 侧车挂 Docker socket，且不发布任何端口。
-- 只跟随固定镜像 `ghcr.io/cruz0407/javsp-web-fnos:latest`（Watchtower 拉取该 tag 的新 digest）。
-- 升级期间容器会短暂重启（通常几十秒）；**不做自动备份**，也不自动清理旧镜像或数据。
+- **不再需要** Watchtower 侧车、Compose override 文件、`install.sh`、`JAVSP_UPDATE_URL` / `JAVSP_UPDATE_TOKEN` 环境变量或任何命令行步骤。
+- 不需要上传发布包、独立管理页/域名/证书，没有签名/备份/确认号流程。
+- 不修改你原来的 Compose 文件内容；原有挂载、设备、端口、网络、环境变量全部保留。
+- 只跟随**当前容器镜像仓库**的固定 `latest` 标签（缺省 `ghcr.io/cruz0407/javsp-web-fnos`），不接受页面传来的仓库名、命令或路径。
+- 升级期间容器会短暂重启（通常几十秒）；**不做自动备份**，也不自动清理旧镜像、卷或数据。
 
-> 旧的独立宿主助手（`deploy/fnos-personal/install.sh`，见 [inapp-update.md](inapp-update.md)）和企业/严格模式文档仍保留，但**不是个人自用的默认方式**。启用本方案后不要再用旧的 `update-javsp.sh` / 个人助手同时操作 JavSP 容器。
+> 旧的独立宿主助手（`deploy/fnos-personal/install.sh`，见 [inapp-update.md](inapp-update.md)）和 [301 Watchtower 方案](reports/301-oneclick-update.md) 代码仍保留但**不是个人自用的默认方式**；启用本方案后不要再用旧的 `update-javsp.sh` / 个人助手 / Watchtower 同时操作 JavSP 容器。
 
-## 首次启用（只需一次，NAS 上执行）
+## 首次启用（只需一次，在飞牛 UI 里改一行）
 
-前置：你已经用 Compose 部署了 JavSP，服务名 `javsp-web-fnos`，镜像为 `ghcr.io/cruz0407/javsp-web-fnos:latest`；宿主机有 Docker 与 Compose v2。
+1. 打开飞牛 fnOS 的 Docker / Compose 应用，编辑现有的 `javsp-web-fnos` 服务。
+2. 在它的 `volumes:` 下增加这一行（**唯一的一次性动作**）：
 
-1. 在仓库或本目录取得以下两个文件（同一目录）：`deploy/oneclick/docker-compose.override.yml` 与 `deploy/oneclick/install.sh`。
-2. 在 NAS 宿主（root 或 docker 组用户）运行：
-
-   ```sh
-   sh deploy/oneclick/install.sh /vol1/1000/javsp/compose-smart-plan
+   ```yaml
+   volumes:
+     - /var/run/docker.sock:/var/run/docker.sock
    ```
 
-   把参数换成你的 Compose 目录（里面有 `compose.yaml` / `docker-compose.yml`）。脚本会：
-   - 检查该目录**没有** `docker-compose.override.yml`（已存在则拒绝，不覆盖）；
-   - 确认服务名是 `javsp-web-fnos`；
-   - 复制 override 到 Compose 目录（Compose 会自动加载）；
-   - 先执行 `docker compose pull javsp-web-fnos javsp-watchtower` 显式拉取最新镜像（本地已有旧 `latest` 时直接 `up` 不会重新拉取，打开仍是旧设置页）；拉取失败会移除本次写入的 override 并退出，不重建任何容器。
-   - 再执行一次 `docker compose up -d --no-deps javsp-web-fnos javsp-watchtower`，把刚拉取的最新镜像装成带本次按钮的版本，给 JavSP 加标签和固定升级环境变量，并启动 Watchtower 侧车。
-   脚本不会停止其他服务、不会卸载旧助手、不会打印 token。
+   原有 `./data:/app/data`、`/video`、`/trim/*`、`/certs`、`devices:`（如 `/dev/dri/renderD128`、`/dev/fuse`）、`ports:`、`networks:` 全部保持不动。保存后在飞牛 UI 里重启一次该容器即可，不需要执行命令，也不需要创建任何新容器或环境变量。
+3. 以管理员打开 JavSP →「系统设置 → 系统更新」。页面显示当前版本和「一键升级到最新版」按钮即表示已启用。
 
-   也可以手工完成同样的事：把 `deploy/oneclick/docker-compose.override.yml` 复制为 Compose 目录下的 `docker-compose.override.yml`，然后在该目录依次执行 `docker compose pull javsp-web-fnos javsp-watchtower` 和 `docker compose up -d --no-deps javsp-web-fnos javsp-watchtower`。首次启用一定要先 `pull`，否则本地旧的 `latest` 不会更新到带按钮的新镜像。
-3. 打开 JavSP（以管理员登录）→「系统设置 → 系统更新」。页面显示当前版本和「一键升级到最新版」按钮即表示已启用；之后每次升级只需点击该按钮。
-
-> 端口/网络：Watchtower 只在 Compose 项目网络内以 `http://javsp-watchtower:8080` 被 JavSP 访问，不映射到宿主端口。如果你的 Compose 给 `javsp-web-fnos` 指定了自定义 `networks`（没有使用默认网络），把 `javsp-watchtower` 也加入同一网络，否则 JavSP 无法连接升级组件（页面会提示升级组件未运行/连接失败）。
+> **为什么必须挂这一行**：Docker 容器不能直接替换自己，必须通过 Docker Engine API 完成「拉取新镜像 → 重建当前容器」。挂载 `/var/run/docker.sock` 是唯一需要授权的权限；升级助手只做固定动作（检查当前容器、拉取固定仓库镜像、重建当前 JavSP 容器），不执行任意命令或任意 URL。
+>
+> 如果不想给 JavSP 容器 socket，页面会一直只显示上面这一行挂载提示；没有别的脚本或侧车方案需要安装。
 
 ## 使用（日常）
 
 1. 新版本构建发布到 GHCR 的 `latest` 之后，打开「系统设置 → 系统更新」，点击「一键升级到最新版」。
-2. 页面立即显示「正在升级，容器会短暂重启，请稍候…」；JavSP 容器被 Watchtower 重建，页面会断线并自动重试。
-3. 容器回来后页面检测到新的启动时间/版本并显示「升级完成」，同时刷新当前版本。由于登录会话保存在内存中，重启后通常需要重新登录；重新登录后回到「系统设置 → 系统更新」也会识别到完成状态。
-4. 若等待超过 10 分钟仍未重启（例如镜像已是最新 digest，Watchtower 不会重建容器；或 Watchtower 未运行），页面会显示超时提示，可按下面排查后重试。
+2. 后端先通过 Docker API 拉取镜像并比较 Image ID：
+   - 若与当前容器 Image ID 相同，接口返回 `already_latest`，页面直接显示「已是最新版本」，**不会重启容器**。
+   - 若不同，后端启动一次性升级助手容器 `javsp-self-updater-<随机>`；它把当前容器改名备份、用新镜像按原配置创建同名新容器、启动并等待健康检查；成功后删除旧容器，保留旧镜像与所有数据/卷。
+3. 页面立即显示正在拉取/升级中，容器短暂重启期间自动轮询重连。
+4. 重启后页面比较 `revision` / `started_at` / `image_id`：新版本显示「升级完成」；若新容器启动或健康检查失败，助手会停止并移除新容器、把旧容器改回原名并启动，页面显示「升级失败，已恢复旧版本（查看日志）」；超过 10 分钟显示超时提示。
+5. 登录会话保存在内存中，重启后通常需要重新登录；重新登录后回到「系统设置 → 系统更新」也会凭浏览器里的 localStorage 标记识别结果。
 
-页面按钮只有管理员可见；后端两个接口也只允许管理员会话调用（未登录 401、非管理员 403）。
+页面按钮只有管理员可见；两个接口 `GET /api/system-update/status` 与 `POST /api/system-update/run` 也只允许管理员会话调用（未登录 401、非管理员 403）。
 
-## 组成与安全边界
+## 升级过程保留什么
 
-- `deploy/oneclick/docker-compose.override.yml`
-  - `javsp-web-fnos`：固定 `image: ghcr.io/cruz0407/javsp-web-fnos:latest`，标签 `com.centurylinklabs.watchtower.enable: "true"`，环境变量：
-    - `JAVSP_UPDATE_URL=http://javsp-watchtower:8080`
-    - `JAVSP_UPDATE_TOKEN=${JAVSP_UPDATE_TOKEN:-javsp-oneclick-local}`
-    - `JAVSP_UPDATE_IMAGE=ghcr.io/cruz0407/javsp-web-fnos`
-  - `javsp-watchtower`：固定 `containrrr/watchtower:1.7.1`，`restart: unless-stopped`，只挂 `/var/run/docker.sock:/var/run/docker.sock`，不发布端口、不挂项目目录；环境 `WATCHTOWER_HTTP_API_UPDATE=true`、与 JavSP 相同的 `WATCHTOWER_HTTP_API_TOKEN`、`WATCHTOWER_LABEL_ENABLE=true`、`TZ=Asia/Shanghai`；标签 `com.centurylinklabs.watchtower.enable: "false"`。
-- 只按按钮触发：`WATCHTOWER_HTTP_API_UPDATE=true` 启用 HTTP API；Watchtower 在 HTTP API 模式下默认不周期轮询，本方案也不设置 `WATCHTOWER_POLL_INTERVAL` 或其他定时轮询。
-- 后端 `GET /api/system-update/status` 返回 `configured`、当前 `version` / `revision` / `started_at`、`image`、`upgrading`、最近请求状态；不返回 token 或 Watchtower 地址。
-- 后端 `POST /api/system-update/run` 不接受任何请求参数（body/query 非空直接 400）；只使用环境变量里的固定地址和镜像，调用 `GET {JAVSP_UPDATE_URL}/v1/update?image={JAVSP_UPDATE_IMAGE}`，请求头 `Authorization: Bearer <token>`；不跟随重定向；互斥锁防重复触发（并发第二次返回 409）；先返回 202 再在后台调用；token 不写日志、不下发前端。
-- 后端只校验环境变量：`JAVSP_UPDATE_URL` 必须是 `http(s)` 地址（不含凭据/查询串）、`JAVSP_UPDATE_TOKEN` 非空且不含空白/控制字符、`JAVSP_UPDATE_IMAGE` 合法（缺省为 `ghcr.io/cruz0407/javsp-web-fnos`）。任一无效时 `configured=false`，页面显示未配置提示，`run` 返回 503。
+升级助手通过 Docker Engine API 复制旧容器的创建参数，只替换镜像：
 
-## 自定义服务名 / 镜像 / 网络
+- **挂载**：`HostConfig.Binds`（`/app/data`、`/video`、`/trim/*`、`/certs` 等）与 long-syntax `Mounts`；不新增挂载。
+- **设备**：`/dev/dri/renderD128`、`/dev/fuse` 等原 `Devices`；不新增 privileged。
+- **端口与网络**：原 `PortBindings`、`NetworkMode`、`NetworkingConfig.EndpointsConfig`、网络别名（Aliases）和静态 IPAM 配置。
+- **配置**：`Env`、`Cmd`、`Entrypoint`、`User`、`WorkingDir`、`Labels`、`Healthcheck`、`ExposedPorts`、`Volumes`、`RestartPolicy`、`LogConfig`、`Tmpfs`、`Ulimits`、`SecurityOpt`、`CapAdd/CapDrop` 等。
+- **主机名**：原主机名若由 Docker 自动生成（等于旧容器 ID），新容器交给 Docker 重新生成，方便新进程通过主机名识别自己；自定义主机名保留。
+- **不删除**：数据目录、卷、挂载、旧镜像；只清理临时升级助手容器，成功后才删除被替换的旧容器。
+- **不做自动备份**：点击前请自行确认数据；升级不改动 `/app/data` 内容。
 
-- 服务名不是 `javsp-web-fnos`：复制 override 后把其中两个 `javsp-web-fnos` 服务键改成你的服务名，再执行 `docker compose up -d --no-deps <你的服务名> javsp-watchtower`。`install.sh` 会因找不到 `javsp-web-fnos` 而拒绝写入，此时手工放置 override。
-- 镜像不是 `ghcr.io/cruz0407/javsp-web-fnos:latest`：`image`、`JAVSP_UPDATE_IMAGE` 和 Watchtower 标签需与你的镜像一致；`JAVSP_UPDATE_IMAGE` 不写 `:latest`（Watchtower `?image=` 选择器使用仓库名）。
-- 自定义网络：`javsp-watchtower` 需要与 `javsp-web-fnos` 在同一 Docker 网络，`http://javsp-watchtower:8080` 才可解析。
-- **私有 GHCR 镜像**：`containrrr/watchtower` 拉取私有镜像需要它能拿到 registry 认证（例如在 Watchtower 容器可读的路径挂载 Docker `config.json`，或使用具备 `read:packages` 的凭据）。本仓库未提供、也未验证私有镜像认证配置；公开的 `ghcr.io/cruz0407/javsp-web-fnos` 不需要额外认证。
+镜像只允许当前容器 `Config.Image` 的仓库（缺省 `ghcr.io/cruz0407/javsp-web-fnos`），拉取标签固定为 `latest`。若当前镜像是不可变 digest（`repo@sha256:...`）或非 `latest` tag，仍按仓库拉取 `latest`，响应/状态里的 `target_note` 会说明目标。
 
-## 更换 token（可选）
+**公开 GHCR**：`ghcr.io/cruz0407/javsp-web-fnos:latest` 是公开镜像，直接拉取无需认证。若你使用私有 GHCR 镜像，Docker 守护进程需要已有该仓库的登录凭据（例如宿主机已 `docker login ghcr.io`）；本方案不向页面或助手传递任何私有 GHCR 凭据，也未在真实飞牛上验证私有镜像拉取。
 
-默认本地 token 是 `javsp-oneclick-local`，仅用于同一 Compose 网络内的 Watchtower 鉴权；JavSP 与 Watchtower 必须使用同一个值。更换方式：在 Compose 目录的 `.env` 写入 `JAVSP_UPDATE_TOKEN=<你的新值>`（或在执行 `docker compose` 的环境中导出同名变量），然后 `docker compose up -d javsp-web-fnos javsp-watchtower` 重建两个容器。页面不会显示 token，不要把它写进前端或文档。
+## 安全边界
 
-## 查看、停止与卸载
+- `GET /api/system-update/status` 返回 `configured`、`mode=docker`、`docker_available`、当前 `version` / `revision` / `started_at`、`image` / `image_tag` / `target_image` / `image_id`、`upgrading`、最近请求状态与未配置时的最小提示；不返回 Docker daemon 敏感信息、环境变量值、token 或凭据。
+- `POST /api/system-update/run` **不接受任何参数**（query 或非空 body 一律 400）；只允许 `POST`，仅管理员；互斥锁防止重复点击（并发第二次 409）。
+- 仓库从当前容器 `Config.Image` 派生（缺省 `ghcr.io/cruz0407/javsp-web-fnos`），tag 固定 `latest`；不接收请求里的 URL、镜像、命令、路径。
+- 升级助手容器：名称固定前缀 `javsp-self-updater-<随机>`，使用当前容器镜像（若当前旧镜像没有 `/app/scripts/docker_self_update.py` 则自动改用刚拉取的新镜像），只挂 `/var/run/docker.sock`，`NetworkMode=none`（不加入应用网络、不发布端口），`AutoRemove=true`，只接收旧容器 ID/名字、新镜像 ID 等非敏感参数。
+- 启动助手前会校验镜像内确实存在 `/app/scripts/docker_self_update.py`；缺失时清理临时容器并明确报错，现有容器完全不动。
+- 拉取流中的 Docker 错误会如实返回（520/502 等），不会伪装成 202 成功；错误信息经过截断/去控制字符，不包含 token、凭据或环境变量值。
+- 助手失败回滚：新容器创建/启动/健康检查失败时停止并移除新容器、把旧容器 rename 回原名并启动；不会 prune 镜像/卷/数据。旧容器 rename 失败时直接退出，不碰现有容器。
 
-```sh
-cd /vol1/1000/javsp/compose-smart-plan
-docker compose ps
-docker compose logs --tail=100 javsp-watchtower
-# 临时停止 Watchtower（按钮会提示升级组件不可用）
-docker compose stop javsp-watchtower
-# 恢复
-docker compose start javsp-watchtower
-```
-
-卸载：`docker compose stop javsp-watchtower`，移走 Compose 目录中的 `docker-compose.override.yml`，再执行 `docker compose up -d --no-deps javsp-web-fnos`（恢复无标签/无升级环境变量的原服务）。Watchtower 容器和镜像可按需 `docker compose rm javsp-watchtower` / `docker rmi containrrr/watchtower:1.7.1` 清理；不会触碰你的数据。
+可选运维环境变量 `JAVSP_DOCKER_SOCKET` 可覆盖 socket 路径（默认 `/var/run/docker.sock`），**个人用户不需要在 Compose 里设置它**。
 
 ## 失败排查
 
-- **页面显示未配置 / `run` 返回 503**：确认 Compose 已加载 override 且 JavSP 容器内有 `JAVSP_UPDATE_URL`、`JAVSP_UPDATE_TOKEN`、`JAVSP_UPDATE_IMAGE`（`docker compose config` / `docker inspect` 核对），改完后 `docker compose up -d --no-deps javsp-web-fnos`。
-- **首次启用后设置页还是旧界面、没有「一键升级到最新版」按钮**：宿主本地已有旧的 `ghcr.io/cruz0407/javsp-web-fnos:latest` 镜像，`docker compose up -d` 不会自动重新拉取。在 Compose 目录执行 `docker compose pull javsp-web-fnos javsp-watchtower` 后再 `docker compose up -d --no-deps javsp-web-fnos javsp-watchtower`（重新运行 `install.sh` 前需先移走已存在的 override）。
-- **升级组件未运行 / 连接失败（HTTP 500 或"无法连接升级组件"）**：`docker compose ps` 确认 `javsp-watchtower` 在运行；`docker compose logs javsp-watchtower` 查看启动错误（例如无法拉取 `containrrr/watchtower:1.7.1`、Docker socket 权限问题）。
-- **Watchtower 运行但 JavSP 没升级（一直等到超时）**：
-  - 标签是否生效：`docker inspect javsp-web-fnos --format '{{index .Config.Labels "com.centurylinklabs.watchtower.enable"}}'` 应为 `true`（`WATCHTOWER_LABEL_ENABLE=true` 时只处理带标签容器）；
-  - 是否连到同一个 Compose 网络（见上文）；
-  - 是否已经是最新 digest：Watchtower 发现没有新镜像时不会重建容器，页面最终显示超时属正常，刷新本页确认当前版本即可；
-  - Watchtower 日志出现 401/403：两边 `JAVSP_UPDATE_TOKEN` / `WATCHTOWER_HTTP_API_TOKEN` 不一致；
-  - GHCR 拉取失败：检查 NAS 网络/镜像加速与（私有镜像时）registry 认证。
-- **点击后容器重启但页面一直"正在升级"**：重启后会话失效属正常，重新登录并回到「系统设置 → 系统更新」；若仍无结果，确认容器已换到新镜像（`docker inspect javsp-web-fnos --format '{{.Image}}'` / `docker compose ps`）并查看 `docker compose logs --tail=100 javsp-web-fnos`。
-- **不要同时使用**旧的 `update-javsp.sh`、`deploy/fnos-personal/install.sh` 安装的宿主助手或手工 `docker compose pull/up` 操作同一容器，避免两个控制器同时重建。
+- **页面显示“启用一键升级（只需一次）”**：Compose 的 `javsp-web-fnos` 服务 `volumes:` 尚未挂载 `/var/run/docker.sock:/var/run/docker.sock`，或修改后没有重启容器。按页面片段加一行并重启一次。
+- **`configured=false` 且有 socket 提示但不可用**：确认飞牛 UI 里挂的是 `/var/run/docker.sock:/var/run/docker.sock`、容器有权限访问 socket；查看 `docker logs --tail=100 javsp-web-fnos`。
+- **点击后提示“已是最新版本”**：当前 `latest` 镜像 ID 与运行容器相同，没有重建，属正常。
+- **升级失败，已恢复旧版本**：查看 `javsp-web-fnos` 容器日志；助手容器运行中可用 `docker logs javsp-self-updater-<随机>` 查看失败原因（异常退出后会被自动清理）。常见原因：GHCR 网络/拉取失败、端口被占用、健康检查失败、新镜像启动异常。
+- **一直超时**：确认容器是否已重启并查看 `docker ps` 中新容器状态；如果已是最新镜像不会重启，刷新本页确认版本即可。
+- **查看镜像/容器**：`docker inspect javsp-web-fnos --format '{{.Config.Image}} {{.Image}}'`；旧镜像保留，可按需自行 `docker rmi` 清理（本功能不会自动清理）。
+
+## 兼容：已使用 301 Watchtower 如何停用（不强制）
+
+如果之前按 301 方案放过 `deploy/oneclick/docker-compose.override.yml` 并运行过 `install.sh`：
+
+1. 在 Compose 目录移除该 `docker-compose.override.yml`，把 `javsp-web-fnos` 服务中 `JAVSP_UPDATE_URL=http://javsp-watchtower:8080`、`JAVSP_UPDATE_TOKEN`、`JAVSP_UPDATE_IMAGE`、Watchtower 标签和 `WATCHTOWER_HTTP_API_UPDATE` 等旧配置去掉；如需手动回退，可在 Compose 目录执行 `docker compose pull javsp-web-fnos javsp-watchtower` 与 `docker compose up -d --no-deps javsp-web-fnos`。
+2. 停止并移除侧车：`docker compose stop javsp-watchtower`、`docker compose rm javsp-watchtower`；按需清理 `containrrr/watchtower` 镜像。
+3. 按本文开头给 `javsp-web-fnos` 增加 `/var/run/docker.sock:/var/run/docker.sock` 重启一次。
+4. 旧的 Watchtower 日志可用 `docker compose logs --tail=100 javsp-watchtower` 查看；旧方案里 `javsp-watchtower` 与 JavSP 需要在同一个 Compose 网络（JavSP 通过一个 Compose 网络访问 `http://javsp-watchtower:8080`），新方案不再需要这个网络。旧的 `prd/update-javsp.sh` 等手工流程也不要与新按钮同时操作同一容器。
+
+301 Watchtower 代码与测试保留，配置了 `JAVSP_UPDATE_URL` / `JAVSP_UPDATE_TOKEN` 且 Docker socket 不可用时后端仍会使用旧模式；但设置页不展示 Watchtower/override/install.sh 配置。两种模式同时配置时，优先使用可用的 Docker socket。
 
 ## 相关文档
 
+- 301 Watchtower 实现与兼容说明：[reports/301-oneclick-update.md](reports/301-oneclick-update.md)
+- 本轮直接 socket 实现与测试记录：[reports/302-direct-socket-update.md](reports/302-direct-socket-update.md)
 - 旧独立宿主管理服务与企业/严格模式（非默认）：[inapp-update.md](inapp-update.md)
 - 人工升级与回滚流程：[upgrade-rollback.md](upgrade-rollback.md)
-- 本轮实现与测试记录：[reports/301-oneclick-update.md](reports/301-oneclick-update.md)

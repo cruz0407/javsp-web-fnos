@@ -2,14 +2,17 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
+  SYSTEM_UPDATE_COMPOSE_SNIPPET,
   SYSTEM_UPDATE_MARKER_KEY,
   SYSTEM_UPDATE_MARKER_STALE_MS,
+  SYSTEM_UPDATE_SOCKET_HINT,
   SYSTEM_UPDATE_TIMEOUT_MS,
   canStartUpdate,
   clearMarker,
   createMarker,
   detectRestart,
   evaluateUpdatePhase,
+  parseRunResponse,
   parseStatus,
   readMarker,
   runReaction,
@@ -21,10 +24,15 @@ import {
 
 const status: SystemUpdateStatus = {
   configured: true,
+  mode: 'docker',
+  docker_available: true,
   version: '1.1.43',
   revision: 'aaaaaaa',
   started_at: '2026-12-28T10:00:00Z',
   image: 'ghcr.io/cruz0407/javsp-web-fnos',
+  image_tag: 'latest',
+  target_image: 'ghcr.io/cruz0407/javsp-web-fnos:latest',
+  image_id: 'sha256:oldimage',
   upgrading: false,
   state: 'idle',
 };
@@ -41,13 +49,17 @@ function memoryStorage(): StorageLike & { dump(): Map<string, string> } {
 
 test('parseStatus keeps only browser-safe fields and defaults to unconfigured', () => {
   assert.deepEqual(parseStatus(null), {
-    configured: false, version: '', revision: '', started_at: '', upgrading: false, state: 'idle',
+    configured: false, docker_available: false, version: '', revision: '', started_at: '', upgrading: false, state: 'idle',
   });
   assert.deepEqual(parseStatus('<html>502</html>'), {
-    configured: false, version: '', revision: '', started_at: '', upgrading: false, state: 'idle',
+    configured: false, docker_available: false, version: '', revision: '', started_at: '', upgrading: false, state: 'idle',
   });
   const parsed = parseStatus({ ...status, token: 'secret', url: 'http://javsp-watchtower:8080', extra: 1 });
   assert.equal(parsed.configured, true);
+  assert.equal(parsed.mode, 'docker');
+  assert.equal(parsed.docker_available, true);
+  assert.equal(parsed.image_id, 'sha256:oldimage');
+  assert.equal(parsed.target_image, 'ghcr.io/cruz0407/javsp-web-fnos:latest');
   assert.equal(parsed.version, '1.1.43');
   assert.equal(parsed.revision, 'aaaaaaa');
   assert.equal('token' in parsed, false);
@@ -63,7 +75,9 @@ test('marker round-trips through localStorage and rejects malformed or stale ent
   const storage = memoryStorage();
   const now = 1_800_000_000_000;
   const marker = createMarker(status, now);
-  assert.deepEqual(marker, { requested_at: now, started_at: status.started_at, version: '1.1.43', revision: 'aaaaaaa' });
+  assert.deepEqual(marker, {
+    requested_at: now, started_at: status.started_at, version: '1.1.43', revision: 'aaaaaaa', image_id: 'sha256:oldimage',
+  });
   saveMarker(storage, marker);
   assert.deepEqual(readMarker(storage, now + 1000), marker);
   assert.ok(storage.dump().has(SYSTEM_UPDATE_MARKER_KEY));
@@ -102,15 +116,16 @@ test('marker round-trips through localStorage and rejects malformed or stale ent
   assert.doesNotThrow(() => saveMarker(undefined, marker));
 });
 
-test('detectRestart prefers started_at and falls back to revision then version', () => {
+test('detectRestart uses image_id, started_at, revision and version', () => {
   const marker = createMarker(status, 1_800_000_000_000);
   assert.equal(detectRestart(marker, status), false);
+  assert.equal(detectRestart(marker, { ...status, image_id: 'sha256:newimage' }), true);
   assert.equal(detectRestart(marker, { ...status, started_at: '2026-12-28T10:05:00Z', revision: 'bbbbbbb' }), true);
   assert.equal(detectRestart(marker, { ...status, revision: 'bbbbbbb' }), true);
   assert.equal(detectRestart(marker, { ...status, version: '1.1.44' }), true);
   // Empty values never count as a restart (prevents false "succeeded").
-  assert.equal(detectRestart(marker, { ...status, started_at: '', revision: '', version: '' }), false);
-  assert.equal(detectRestart({ requested_at: 1, started_at: '', version: '', revision: '' }, status), false);
+  assert.equal(detectRestart(marker, { ...status, started_at: '', revision: '', version: '', image_id: '' }), false);
+  assert.equal(detectRestart({ requested_at: 1, started_at: '', version: '', revision: '', image_id: '' }, status), false);
 });
 
 test('evaluateUpdatePhase covers idle, running, success, failure and timeout', () => {
@@ -131,16 +146,34 @@ test('evaluateUpdatePhase covers idle, running, success, failure and timeout', (
   // Status endpoint unreachable (container restarting): keep waiting.
   assert.equal(evaluateUpdatePhase(null, marker, now + 1000), 'running');
 
-  // New process identity means the upgrade landed.
-  assert.equal(evaluateUpdatePhase({ ...status, started_at: '2026-12-28T10:07:00Z' }, marker, now + 2000), 'succeeded');
+  // New image ID and process identity mean the upgrade landed.
+  assert.equal(evaluateUpdatePhase({ ...status, started_at: '2026-12-28T10:07:00Z', image_id: 'sha256:newimage' }, marker, now + 2000), 'succeeded');
 
-  // Watchtower was unavailable: the backend reports failure once.
+  // Old image/revision coming back after a restart means the helper rolled back.
+  assert.equal(evaluateUpdatePhase({ ...status, started_at: '2026-12-28T10:07:00Z' }, marker, now + 2000), 'rolled_back');
+  assert.equal(evaluateUpdatePhase(
+    { ...status, started_at: '2026-12-28T10:07:00Z', image_id: '' },
+    { ...marker, image_id: '' },
+    now + 2000,
+  ), 'rolled_back');
+
+  // Backend failure is reported once instead of polling forever.
   assert.equal(evaluateUpdatePhase({ ...status, state: 'failed' }, marker, now + 1000), 'failed');
 
   // Nothing changed and the deadline passed.
   assert.equal(evaluateUpdatePhase(status, marker, now + SYSTEM_UPDATE_TIMEOUT_MS - 1), 'running');
   assert.equal(evaluateUpdatePhase(status, marker, now + SYSTEM_UPDATE_TIMEOUT_MS), 'timeout');
   assert.equal(evaluateUpdatePhase(null, marker, now + SYSTEM_UPDATE_TIMEOUT_MS), 'timeout');
+});
+
+test('parseRunResponse distinguishes already latest from accepted', () => {
+  assert.deepEqual(parseRunResponse({ already_latest: true, status: 'already_latest', detail: '已是最新版本' }), {
+    already_latest: true, status: 'already_latest', detail: '已是最新版本',
+  });
+  assert.deepEqual(parseRunResponse({ already_latest: false, status: 'accepted', detail: '升级中' }), {
+    already_latest: false, status: 'accepted', detail: '升级中',
+  });
+  assert.deepEqual(parseRunResponse(null), { already_latest: false, status: '', detail: '' });
 });
 
 test('start gating and POST response reaction match the backend contract', () => {
@@ -163,15 +196,18 @@ test('start gating and POST response reaction match the backend contract', () =>
 });
 
 test('phase messages stay short, personal and actionable', () => {
-  assert.match(updatePhaseMessage('unconfigured', status), /docs\/oneclick-update\.md/);
-  assert.match(updatePhaseMessage('unconfigured', status), /install\.sh/);
-  assert.match(updatePhaseMessage('running', status), /正在升级/);
+  const unconfigured = updatePhaseMessage('unconfigured', status);
+  assert.match(unconfigured, /docs\/oneclick-update\.md/);
+  assert.ok(unconfigured.includes(SYSTEM_UPDATE_SOCKET_HINT));
+  assert.equal(unconfigured.includes('install.sh'), false);
+  assert.equal(unconfigured.includes('Watchtower'), false);
+  assert.equal(unconfigured.includes('JAVSP_UPDATE_'), false);
+  assert.match(updatePhaseMessage('running', status), /正在拉取最新镜像/);
   assert.match(updatePhaseMessage('running', status), /短暂重启/);
-  assert.match(updatePhaseMessage('running', { ...status, state: 'accepted' }), /已接受请求/);
-  assert.match(updatePhaseMessage('running', { ...status, state: 'accepted' }), /最新镜像/);
   assert.match(updatePhaseMessage('succeeded', status), /升级完成/);
+  assert.match(updatePhaseMessage('rolled_back', status), /升级失败，已恢复旧版本/);
   assert.match(updatePhaseMessage('failed', { ...status, detail: '升级组件返回 HTTP 500' }), /HTTP 500/);
-  assert.match(updatePhaseMessage('failed', { ...status, detail: '' }), /Watchtower/);
+  assert.match(updatePhaseMessage('failed', { ...status, detail: '' }), /容器状态与日志/);
   assert.match(updatePhaseMessage('timeout', status), /超时/);
   assert.equal(updatePhaseMessage('idle', status), '');
 });
@@ -192,6 +228,12 @@ test('settings page uses the simple one-click panel instead of the old helper fl
   assert.ok(panel.includes('一键升级到最新版'));
   assert.ok(panel.includes('SYSTEM_UPDATE_STATUS_PATH') && panel.includes('SYSTEM_UPDATE_RUN_PATH'));
   assert.ok(panel.includes("method: 'POST'"));
+  // The direct-socket panel shows the one-line volume mount and no legacy flow.
+  assert.ok(panel.includes('SYSTEM_UPDATE_COMPOSE_SNIPPET'));
+  assert.ok(panel.includes(SYSTEM_UPDATE_COMPOSE_SNIPPET) === false);
+  for (const legacy of ['install.sh', 'docker-compose.override.yml', 'Watchtower', 'JAVSP_UPDATE_URL', 'JAVSP_UPDATE_TOKEN']) {
+    assert.equal(panel.includes(legacy), false, legacy);
+  }
   // No free-form inputs, no token/password fields and no legacy upload text.
   assert.equal(panel.includes('<input'), false);
   assert.equal(panel.includes('type="password"'), false);

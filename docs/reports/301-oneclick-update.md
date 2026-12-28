@@ -1,3 +1,5 @@
+> 注（302 起）：个人版默认改为[直接 Docker socket 一键升级](../oneclick-update.md)，不再需要 Watchtower 侧车、override、install.sh 或环境变量；本报告的 Watchtower 代码与测试保留但非默认。
+
 # 301 · JavSP 设置页真正一键升级（Watchtower 方案）
 
 **状态：仓库实现与自动化测试完成；未在真实飞牛 NAS / Docker 宿主实装或执行容器重建，未 push、未部署、未触碰生产 NAS、容器、卷或凭据。** 开发前已 `git fetch origin main` 核对：独立 worktree `cruz0407/oneclick-update` 的 `HEAD` 与 `origin/main` 均为 `e580d0ae8fe45faecdb0790b8360f2239ab2d1e6`。基线含 296/299 的独立宿主更新助手代码，本次全部保留未改；系统设置页的「系统更新」从旧说明替换为简洁的一键升级。

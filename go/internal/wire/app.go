@@ -134,9 +134,11 @@ type App struct {
 	MemoryMonitor *memmon.Monitor
 
 	// SystemUpdate is the personal one-click update service: an admin-only
-	// API that asks the fixed Watchtower sidecar (deploy/oneclick) to pull
-	// the fixed GHCR image and recreate the JavSP container. Configured only
-	// through JAVSP_UPDATE_URL / JAVSP_UPDATE_TOKEN / JAVSP_UPDATE_IMAGE.
+	// API that uses the mounted Docker socket (/var/run/docker.sock) to pull
+	// the current container image repository's latest tag and run a one-shot
+	// helper container that recreates JavSP. Legacy Watchtower env config
+	// (JAVSP_UPDATE_URL / JAVSP_UPDATE_TOKEN / JAVSP_UPDATE_IMAGE) remains as
+	// a compatibility fallback only when the socket is unavailable.
 	SystemUpdate *sysupdate.Service
 
 	// A2 scheduler.
@@ -534,8 +536,10 @@ func New(opts Options) (*App, error) {
 	// wired routes need it); it is started asynchronously after startup so a
 	// construction error cannot leak a sampler goroutine.
 	app.MemoryMonitor = memmon.New(memmon.LoadConfig(opts.DataDir))
-	// One-click system update (personal Watchtower sidecar). Configuration is
-	// read from the process environment only; nothing comes from requests.
+	// One-click system update (direct Docker socket; legacy Watchtower env is
+	// an optional fallback). Configuration is read from the process
+	// environment and the mounted container socket only; nothing comes from
+	// requests.
 	app.SystemUpdate = sysupdate.NewFromEnv(systemUpdateVersion(opts), sysupdate.RevisionFromEnv())
 
 	// Outer mux: wired A4/A2/A3 routes first, then the complete httpsrv handler
