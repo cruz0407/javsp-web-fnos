@@ -32,6 +32,7 @@ import (
 	"javsp-go/internal/presets"
 	"javsp-go/internal/profile"
 	"javsp-go/internal/sidecar"
+	"javsp-go/internal/sysupdate"
 	"javsp-go/internal/tasks"
 	"javsp-go/internal/taskscan"
 	"javsp-go/internal/verif"
@@ -131,6 +132,12 @@ type App struct {
 	// It writes bounded JSONL to <dataDir>/memory-monitor.jsonl and serves the
 	// admin-only /api/memory-monitor API plus the system-settings page.
 	MemoryMonitor *memmon.Monitor
+
+	// SystemUpdate is the personal one-click update service: an admin-only
+	// API that asks the fixed Watchtower sidecar (deploy/oneclick) to pull
+	// the fixed GHCR image and recreate the JavSP container. Configured only
+	// through JAVSP_UPDATE_URL / JAVSP_UPDATE_TOKEN / JAVSP_UPDATE_IMAGE.
+	SystemUpdate *sysupdate.Service
 
 	// A2 scheduler.
 	Scheduler   *tasks.Scheduler
@@ -527,6 +534,9 @@ func New(opts Options) (*App, error) {
 	// wired routes need it); it is started asynchronously after startup so a
 	// construction error cannot leak a sampler goroutine.
 	app.MemoryMonitor = memmon.New(memmon.LoadConfig(opts.DataDir))
+	// One-click system update (personal Watchtower sidecar). Configuration is
+	// read from the process environment only; nothing comes from requests.
+	app.SystemUpdate = sysupdate.NewFromEnv(systemUpdateVersion(opts), sysupdate.RevisionFromEnv())
 
 	// Outer mux: wired A4/A2/A3 routes first, then the complete httpsrv handler
 	// (its own mux with 501 stubs + SPA fallback) as the catch-all.
@@ -1289,6 +1299,19 @@ func (a *App) startBackground(ctx context.Context) {
 	if a.DownloadMgr != nil {
 		a.DownloadMgr.Start(ctx)
 	}
+}
+
+// systemUpdateVersion mirrors httpsrv.Server.displayVersion (release label
+// first, then VERSION, without a leading v) for /api/system-update/status.
+func systemUpdateVersion(opts Options) string {
+	label := strings.TrimSpace(opts.ReleaseLabel)
+	if label == "" {
+		label = strings.TrimSpace(os.Getenv("JAVSP_WEB_RELEASE_LABEL"))
+	}
+	if label == "" {
+		label = opts.Version
+	}
+	return strings.TrimLeft(label, "vV")
 }
 
 // guard applies the frozen route auth level before a wired handler runs. The

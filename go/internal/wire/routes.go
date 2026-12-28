@@ -25,6 +25,7 @@ import (
 	"javsp-go/internal/httpsrv"
 	"javsp-go/internal/memmon"
 	"javsp-go/internal/sidecar"
+	"javsp-go/internal/sysupdate"
 	"javsp-go/internal/tasks"
 )
 
@@ -94,6 +95,9 @@ func (a *App) registerWiredRoutes(mux *http.ServeMux) {
 
 	// Read-only memory monitor (admin diagnostics: cgroup/proc/Go heap JSONL).
 	memmon.RegisterRoutes(mux, a.guard, a.MemoryMonitor)
+
+	// One-click system update (admin only; fixed Watchtower env configuration).
+	sysupdate.RegisterRoutes(mux, a.guard, a.SystemUpdate)
 
 	// A3 fnos bridge read/write surface.
 	mux.Handle("GET /api/fnos-bridge/config", a.guard("GET", "/api/fnos-bridge/config", http.HandlerFunc(a.fnosConfigHandler)))

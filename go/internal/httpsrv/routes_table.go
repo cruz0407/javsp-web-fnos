@@ -190,6 +190,8 @@ var allRoutes = []Route{
 	{Method: "DELETE", Path: "/api/subscriptions/{subscription_id}", Auth: AuthUser, Name: "delete_subscription"},
 	{Method: "GET", Path: "/api/subscriptions/{subscription_id}", Auth: AuthUser, Name: "subscription_status"},
 	{Method: "PATCH", Path: "/api/subscriptions/{subscription_id}", Auth: AuthUser, Name: "update_subscription"},
+	{Method: "GET", Path: "/api/system-update/status", Auth: AuthAdmin, Name: "system_update_status"},
+	{Method: "POST", Path: "/api/system-update/run", Auth: AuthAdmin, Name: "system_update_run"},
 	{Method: "GET", Path: "/api/tasks", Auth: AuthUser, Name: "tasks"},
 	{Method: "POST", Path: "/api/tasks", Auth: AuthUser, Name: "start_task"},
 	{Method: "POST", Path: "/api/tasks/clear-batch", Auth: AuthOperator, Name: "clear_selected_task_records"},
