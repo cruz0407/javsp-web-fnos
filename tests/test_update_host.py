@@ -1,0 +1,196 @@
+import importlib
+import json
+import secrets
+import subprocess
+import sys
+import threading
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+host = importlib.import_module('update_host')
+
+OLD = 'sha256:' + '1' * 64
+NEW = 'sha256:' + '2' * 64
+
+
+def release(version='v1.2.4'):
+    return {'schema': 1, 'platform': 'linux/amd64', 'version': version, 'revision': 'a' * 40,
+            'config': NEW, 'manifest': OLD, 'index': NEW, 'size': 8, 'unpack': 10, 'sha256': 'b' * 64}
+
+
+@pytest.fixture
+def signed(tmp_path):
+    private = tmp_path / 'private'
+    pub = tmp_path / 'release.pem'
+    subprocess.run(['openssl', 'genrsa', '-out', private, '2048'], check=True, capture_output=True)
+    subprocess.run(['openssl', 'rsa', '-in', private, '-pubout', '-out', pub], check=True, capture_output=True)
+    (tmp_path / 'image.tar.gz').write_bytes(b'archive!')
+
+    def sign(**updates):
+        path = tmp_path / 'release.json'
+        path.write_text(json.dumps(release() | updates))
+        subprocess.run(['openssl', 'dgst', '-sha256', '-sign', private, '-out', tmp_path / 'release.json.sig', path],
+                       check=True, capture_output=True)
+    sign()
+    return sign
+
+
+def test_real_signature_required_even_with_valid_json(tmp_path, signed):
+    assert host.candidate(tmp_path, 'v1.2.3')['config'] == NEW
+    for change in [{'platform': 'linux/arm64'}, {'version': 'v1.2.3'}, {'version': 'v1.1.99'},
+                   {'version': 'v1.2.4-rc1'}, {'config': 'bad'}, {'minimum_tool': 2}]:
+        signed(**change)
+        with pytest.raises(ValueError):
+            host.candidate(tmp_path, 'v1.2.3')
+    signed()
+    (tmp_path / 'release.json').write_text(json.dumps(release('v9.9.9')))
+    with pytest.raises(subprocess.CalledProcessError):
+        host.candidate(tmp_path, 'v1.2.3')
+    (tmp_path / 'release.json.sig').unlink()
+    with pytest.raises(subprocess.CalledProcessError):
+        host.candidate(tmp_path, 'v1.2.3')
+
+
+def test_doctor_requires_complete_pass():
+    names = 'docker docker_space compose journal site release project inputs no_pull launch container hash devices mounts ports old_image candidate data policy space'
+    checks = {name: {'status': 'ok'} for name in names.split()}
+    report = {'schema': 1, 'status': 'ok', 'checks': checks}
+    host.accept(report)
+    for key, value in [('space', 'fail'), ('hash', 'warn'), ('journal', 'unknown')]:
+        with pytest.raises(ValueError):
+            host.accept(report | {'checks': checks | {key: {'status': value}}})
+    del checks['release']
+    with pytest.raises(ValueError):
+        host.accept(report)
+
+
+class FakeSite:
+    def __init__(self):
+        self.meta = release()
+        self.gate = threading.Event()
+        self.gate.set()
+        self.calls = []
+        self.outcome = 'live'
+
+    def observe(self, current):
+        return current | {'healthy': True}
+
+    def candidate(self, current):
+        return self.meta
+
+    def run_update(self, job, current, stage):
+        self.calls.append(job['id'])
+        self.gate.wait(3)
+        stage('doctor')
+        if self.outcome == 'blocked':
+            raise ValueError('private detail')
+        stage('apply')
+        if self.outcome == 'interrupted':
+            raise RuntimeError('private detail')
+        stage('promote')
+        return self.outcome
+
+
+@pytest.fixture
+def manager(tmp_path):
+    host.initialize(tmp_path, 'v1.2.3', OLD)
+    return host.Manager(tmp_path, FakeSite())
+
+
+def test_replay_conflict_restart(manager, tmp_path):
+    manager.site.gate.clear()
+    ticket = manager.status()['ticket']
+    other = manager.status()['ticket']
+    task = manager.submit(ticket)
+    assert manager.submit(ticket) == task
+    with pytest.raises(host.Conflict):
+        manager.submit(other)
+    assert not manager.status().get('ticket')
+    manager.site.gate.set()
+    manager.worker.join(5)
+    assert manager.site.calls == [task]
+    restarted = host.Manager(tmp_path, manager.site)
+    assert restarted.submit(ticket) == task
+    assert restarted.status()['current']['id'] == NEW
+    assert restarted.status()['job']['stage'] == 'live'
+    assert not restarted.status().get('ticket')
+
+
+def test_candidate_change_and_ticket_forgery(manager):
+    ticket = manager.status()['ticket']
+    manager.site.meta['manifest'] = NEW
+    for value in [ticket, secrets.token_hex(32)]:
+        with pytest.raises(host.Conflict):
+            manager.submit(value)
+    assert not manager.site.calls
+
+
+@pytest.mark.parametrize('outcome,expected', [('interrupted', 'manual'), ('blocked', 'blocked'), ('restored', 'restored')])
+def test_failure_boundary(manager, outcome, expected):
+    manager.site.outcome = outcome
+    manager.submit(manager.status()['ticket'])
+    manager.worker.join(5)
+    status = manager.status()
+    assert status['job']['stage'] == expected
+    assert status['current']['id'] == OLD
+    assert 'private detail' not in json.dumps(status)
+    assert bool(status.get('ticket')) == (expected != 'manual')
+
+
+def test_abandoned_job_never_restarted(manager, tmp_path):
+    manager.site.gate.clear()
+    manager.submit(manager.status()['ticket'])
+    try:
+        after = host.Manager(tmp_path, FakeSite()).status()
+        assert not after.get('ticket') and after['job']['stage'] == 'manual'
+    finally:
+        manager.site.gate.set()
+        manager.worker.join(5)
+
+
+@pytest.mark.parametrize('journal', ['released', 'restoring', 'unknown', 'restored'])
+def test_cutover_failure_does_not_repeat_rollback(journal):
+    tx = Mock()
+    tx.journal = {'stage': 'ready'}
+
+    def fail():
+        tx.journal['stage'] = journal
+        raise RuntimeError()
+
+    tx.promote.side_effect = fail
+    if journal == 'restored':
+        assert host.switch(tx, lambda _: None) == 'restored'
+    else:
+        with pytest.raises(RuntimeError):
+            host.switch(tx, lambda _: None)
+    tx.rollback.assert_not_called()
+
+
+def test_fixed_tool_invocation(tmp_path, monkeypatch):
+    run = Mock(return_value=Mock(stdout=b'{}'))
+    monkeypatch.setattr(host.subprocess, 'run', run)
+    host.invoke('doctor', '--json', '--site', tmp_path / 'site.json')
+    cmd = run.call_args.args[0]
+    assert Path(cmd[2]).name == 'fnos-upgrade'
+    assert cmd[3:] == ['doctor', '--json', '--site', str(tmp_path / 'site.json')]
+    assert run.call_args.kwargs['check'] and not run.call_args.kwargs.get('shell')
+
+
+def test_finish_hook_failure_never_success():
+    tx = Mock()
+    tx.journal = {'stage': 'live', 'new': NEW}
+    tx.record.read_bytes.return_value = json.dumps(tx.journal).encode()
+    tx.healthy_current.return_value = {'Image': NEW, 'Id': 'current',
+                                       'Config': {'Labels': {'com.docker.compose.config-hash': 'hash'}}}
+    tx.compose.return_value = b'hash'
+    tx.service = 'web'
+    tx.rendered.return_value = {'services': {'web': {}}}
+    from unittest.mock import patch
+    with patch.object(host, 'ports', return_value=True), patch.object(host.subprocess, 'run') as run:
+        run.return_value.stdout = b'{"accepted":true,"override_persisted":true,"external_resumed":false}'
+        with pytest.raises(ValueError, match='finish'):
+            host.Site.finish(Mock(), tx, 'live')
+    tx.rollback.assert_not_called()
