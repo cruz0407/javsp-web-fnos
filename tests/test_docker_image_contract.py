@@ -7,7 +7,7 @@ published image can observe:
 * what the container starts, exposes and mounts;
 * that every path the runtime imports or serves still reaches the image;
 * that the size work (font subset, docs/man pruning, vendored-prune list) cannot
-  silently take away Chinese rendering, in-app updates or the preview renderer;
+  silently take away Chinese rendering or the preview renderer;
 * that dependency layers stay ABOVE the application source, so an ordinary
   source update does not rebuild Chromium and the Python packages.
 """
@@ -111,11 +111,6 @@ class DockerImageContract(unittest.TestCase):
         env = ' '.join(args for _, args in self.dockerfile.find('release', 'ENV'))
         self.assertIn('JAVSP_WEB_DOCKER=1', env)
 
-    def test_updater_can_still_see_dockerfile_inside_image(self) -> None:
-        # javsp_web.app_update.enabled() refuses to run without <base>/Dockerfile.
-        copies = ' '.join(args for _, args in self.dockerfile.find('javsp', 'COPY'))
-        self.assertRegex(copies, r'(^|\s)Dockerfile(\s|$)')
-
     def test_every_copy_source_exists(self) -> None:
         for stage in self.dockerfile.stages:
             for keyword, args in stage['instructions']:
@@ -183,7 +178,7 @@ class DockerImageContract(unittest.TestCase):
         stage = self.dockerfile.stage('release-nobrowser')
         cmd = self.dockerfile.find('release-nobrowser', 'CMD')[-1][1]
         self.assertNotIn('docker-entrypoint.sh', cmd)
-        self.assertIn('app_supervisor', cmd)
+        self.assertIn('javsp_web.server', cmd)
         guard = ' '.join(args for keyword, args in stage['instructions'] if keyword == 'RUN')
         self.assertIn('JAVSP_WEB_BROWSER', guard)
 

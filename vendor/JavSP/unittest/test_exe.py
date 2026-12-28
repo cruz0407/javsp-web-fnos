@@ -114,8 +114,6 @@ def test_javsp_version(exe, tmp_path):
     empty_input.mkdir()
     config['scanner']['input_directory'] = str(empty_input)
     config['scanner']['manual'] = False
-    config['other']['check_update'] = False
-    config['other']['auto_update'] = False
     config_path = tmp_path / 'config.yml'
     config_path.write_text(yaml.safe_dump(config, allow_unicode=True, sort_keys=False), encoding='utf-8')
     log_path = tmp_path / 'javsp.log'

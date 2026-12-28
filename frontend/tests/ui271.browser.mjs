@@ -64,7 +64,7 @@ const fixtureForm = {
   },
   translator: { ai_enabled: false, engine: null, translation_engines: [{ name: 'google' }], fields: { title: true, plot: true } },
   copywriting: { fetch: false, translate: false, copy_crawlers: ['example'] },
-  other: { interactive: true, check_update: true, auto_update: false },
+  other: { interactive: true },
 };
 
 try {

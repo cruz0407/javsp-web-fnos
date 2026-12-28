@@ -342,8 +342,10 @@ func TestRetryBatchLimitsAcceptedCount(t *testing.T) {
 	if !ok {
 		t.Fatalf("skipped entry type=%T", skipped[0])
 	}
-	if omString(entry, "id") != "fail-50" || omString(entry, "reason") != "单次最多提交 50 条，请在失败列表分批重试" {
-		t.Fatalf("limit skip entry id=%q reason=%q", omString(entry, "id"), omString(entry, "reason"))
+	id, _ := entry.Get("id")
+	reason, _ := entry.Get("reason")
+	if id != "fail-50" || reason != "单次最多提交 50 条，请在失败列表分批重试" {
+		t.Fatalf("limit skip entry id=%q reason=%q", id, reason)
 	}
 	// The server-side body limit is 50, so the handler rejects 55 up front.
 	rawIDs := make([]any, 0, 55)

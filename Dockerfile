@@ -119,6 +119,6 @@ FROM javsp AS release-nobrowser
 ARG JAVSP_WEB_BROWSER
 RUN test "$JAVSP_WEB_BROWSER" = "0" || { echo "release-nobrowser needs --build-arg JAVSP_WEB_BROWSER=0" >&2; exit 1; }
 ENV JAVSP_GOOGLE_BROWSER_VNC=0
-CMD ["python", "-m", "javsp_web.app_supervisor"]
+CMD ["python", "-m", "javsp_web.server"]
 
 FROM javsp AS release

@@ -996,7 +996,6 @@ def main():
             server.IS_DOCKER = True
             server.CONTAINER_BROWSE_ROOT = args.browse_root.resolve()
 
-        storage.save_update_settings({'check_enabled': False, 'auto_update': False})
         storage.upsert_user('preview', 'javsp-local-preview', 'operator')
         storage.upsert_user('preview-admin', 'javsp-local-preview', 'admin')
         if args.plugins:

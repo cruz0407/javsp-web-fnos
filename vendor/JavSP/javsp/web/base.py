@@ -303,7 +303,7 @@ def is_connectable(url, timeout=3):
         return False
 
 
-# Covers and preview images are small; updater archives also use this interface.
+# Covers and preview images are small.
 MAX_IMAGE_BYTES = 32 * 1024 * 1024
 MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024
 DOWNLOAD_DEADLINE = 120

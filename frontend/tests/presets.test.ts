@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  canSyncPresetDraft, cloneValues, collectUnknownPaths, copyChain, formForApi, getPath, labelForPath, mediaTypeIds, renameCategoryInValues,
+  TABS, canSyncPresetDraft, cloneValues, collectUnknownPaths, copyChain, formForApi, getPath, labelForPath, mediaTypeIds, renameCategoryInValues,
   preparePresetSave, saveDraftOutcome, selectionValues, setPath, validatePreset,
 } from '../src/features/presets/model.ts';
 
@@ -46,6 +46,11 @@ function presetValues(): Record<string, any> {
     other: { interactive: true, check_update: true, auto_update: false },
   };
 }
+
+void test('retired update flags are tolerated in old presets but never editable', () => {
+  assert.deepEqual(TABS.find(tab => tab.id === 'other')?.fields.map(field => field.path), ['other.interactive']);
+  assert.deepEqual(collectUnknownPaths(presetValues()), []);
+});
 
 void test('unknown-key detection accepts dynamic crawler, proxy, engine, and media-type keys', () => {
   const values = presetValues();

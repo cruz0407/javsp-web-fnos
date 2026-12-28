@@ -1,5 +1,7 @@
 # 阶段A·B1（item 189）交付报告：刮削触发 / 智能计划 / 批重试 / 自动刮削 / 刮削状态 / 应用更新
 
+> 历史记录：[295](../../../docs/reports/295-inapp-update.md) 已删除应用更新相关实现、测试、依赖参数、四条路由和定时检查。下文的旧接口和接线示例不适用于现版。
+
 - 分支：`cruz0407/189-b1`（基线 `cruz0407/189-go-dev@0274f36b`，含 A1-A5），交付候选不合 main/dev。
 - 唯一改动：新增 `go/internal/taskscan/`（实现 + 测试 + `testdata/plan_golden.json`）。**未改** `wire` / `main.go` / `contracts` / `httpsrv` / `tasks` / `fnos` / `sidecar` 任何文件；`go.mod` / `go.sum` 无变化（无新增依赖）。
 - 工具链：Go 1.22.12（windows/amd64 本机）+ `GOOS=linux CGO_ENABLED=0` 交叉编译；Python 3.12.10 用于生成 golden（本机已装 fastapi/pydantic/croniter/pyyaml）。

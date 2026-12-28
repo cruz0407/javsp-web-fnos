@@ -31,10 +31,6 @@ type planGolden struct {
 		Name string `json:"name"`
 		Out  string `json:"out"`
 	} `json:"copy_codes"`
-	BlobSHAs []struct {
-		Content string `json:"content"`
-		SHA     string `json:"sha"`
-	} `json:"blob_shas"`
 	Decisions       []map[string]any `json:"decisions"`
 	PlanItems3      any              `json:"plan_items_3"`
 	PlanSummary     any              `json:"plan_summary"`
@@ -128,31 +124,6 @@ func TestIdentifierAndCopyCodeMatchPythonGolden(t *testing.T) {
 		if got := tasks.CopyCodeFor(tc.NFO, tc.Name); got != tc.Out {
 			t.Fatalf("CopyCodeFor(%q, %q) = %q, want %q", tc.NFO, tc.Name, got, tc.Out)
 		}
-	}
-}
-
-func TestGitObjectIDMatchesPythonGolden(t *testing.T) {
-	golden := loadGolden(t)
-	for _, tc := range golden.BlobSHAs {
-		if got := gitObjectID([]byte(tc.Content)); got != tc.SHA {
-			t.Fatalf("gitObjectID(%q) = %q, want %q", tc.Content, got, tc.SHA)
-		}
-	}
-	// Streaming write across the 64-byte block boundary must match one-shot.
-	large := strings.Repeat("abcdefghij", 20) // 200 bytes
-	want := gitObjectID([]byte(large))
-	h := newGitObjectHash()
-	h.Write([]byte("blob " + "200" + "\x00"))
-	for i := 0; i < len(large); i += 7 {
-		end := i + 7
-		if end > len(large) {
-			end = len(large)
-		}
-		h.Write([]byte(large[i:end]))
-	}
-	got := hexString(h.Sum())
-	if got != want {
-		t.Fatalf("streaming git object id = %q, want %q", got, want)
 	}
 }
 

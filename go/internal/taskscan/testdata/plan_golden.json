@@ -151,20 +151,6 @@
    "out": "XYZ-999"
   }
  ],
- "blob_shas": [
-  {
-   "content": "",
-   "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
-  },
-  {
-   "content": "abc",
-   "sha": "f2ba8f84ab5c1bce84a7b441cb1959cfc7093b7f"
-  },
-  {
-   "content": "hello world\n",
-   "sha": "3b18e512dba79e4c8300dd08aeb37f8e728b8dad"
-  }
- ],
  "decisions": [
   {
    "path": "/movies/ABC-123/ABC-123.mp4",

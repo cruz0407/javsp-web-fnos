@@ -25,7 +25,6 @@ const (
 	SubscriptionInterval     = 10 * time.Second
 	JavrankingInterval       = 10 * time.Second
 	CookieCloudInterval      = 15 * time.Second
-	UpdaterInterval          = 60 * time.Second
 	SourceHealthInterval     = 5 * time.Second
 	SourceHealthInitialDelay = 20 * time.Second
 	SubscriptionsCheckPeriod = 6 * time.Hour
@@ -282,7 +281,7 @@ type ScheduledJob struct {
 }
 
 // Scheduler runs periodic jobs with independent cycles (CookieCloud 15s,
-// updater 60s, channel health 5s after 20s, fnos tick deadlines).
+// channel health 5s after 20s, fnos tick deadlines).
 type Scheduler struct {
 	mu      sync.Mutex
 	jobs    []ScheduledJob
@@ -352,15 +351,12 @@ func (s *Scheduler) Stop() {
 }
 
 // AddDefaultJobs registers the mirrored default cycles. Callers wire the
-// actual tick implementations (A4/discovery/fnos/updater).
+// actual tick implementations (A4/discovery/fnos).
 func (s *Scheduler) AddDefaultJobs(
-	cookieCloudTick, updaterTick, sourceHealthTick, subscriptionTick, javrankingTick func(ctx context.Context) error,
+	cookieCloudTick, sourceHealthTick, subscriptionTick, javrankingTick func(ctx context.Context) error,
 ) {
 	if cookieCloudTick != nil {
 		s.Add(ScheduledJob{Name: "cookiecloud-sync", Interval: CookieCloudInterval, Tick: cookieCloudTick})
-	}
-	if updaterTick != nil {
-		s.Add(ScheduledJob{Name: "update-checker", Interval: UpdaterInterval, InitialDelay: UpdaterInterval, Tick: updaterTick})
 	}
 	if sourceHealthTick != nil {
 		s.Add(ScheduledJob{Name: "channel-health-scheduler", Interval: SourceHealthInterval, InitialDelay: SourceHealthInitialDelay, Tick: sourceHealthTick})

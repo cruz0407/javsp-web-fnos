@@ -90,7 +90,6 @@ from .storage import (
     save_qbittorrent_settings,
     save_cookiecloud_settings,
     save_ffmpeg_settings,
-    save_update_settings,
     save_disabled_built_in_crawlers,
     save_downloaders,
     save_path_mappings,
@@ -117,7 +116,6 @@ from .task_store import overview_groups as load_overview_groups, run_counts, sta
 from .movie_copy_api import router as movie_copy_router
 from .channel_health_api import router as channel_health_router
 from . import source_health
-from . import updater
 from . import ffmpeg_hwaccel
 from . import local_preview
 from . import cover_edit
@@ -144,7 +142,6 @@ _apply_saved_ffmpeg_mode()
 recover_interrupted_tasks()
 local_preview.start_recovery()
 start_artwork_path_repair()
-updater.start_scheduler()
 start_cookiecloud_scheduler()
 
 
@@ -438,13 +435,6 @@ class PathMappingsBody(BaseModel):
     mappings: list[PathMappingBody] = Field(default_factory=list, max_length=100)
 
 
-class UpdateSettingsBody(BaseModel):
-    check_enabled: bool = True
-    auto_update: bool = False
-    experience_program: bool = False
-    check_interval_hours: int = Field(default=24, ge=1, le=168)
-
-
 class FfmpegSettingsBody(BaseModel):
     mode: str = Field(min_length=1, max_length=32)
 
@@ -504,38 +494,6 @@ def runtime(_: dict = Depends(current_user)) -> dict:
     from .ai import settings as ai_settings
     config = ai_settings()
     return {"deployment": "docker" if IS_DOCKER else ("exe" if IS_FROZEN else "python"), "docker": IS_DOCKER, "version": _display_version(), "app_version": _app_version(), "timezone": timezone_name(), "ai_enabled": config["enabled"]}
-
-
-@app.get("/api/update")
-def update_status(_: dict = Depends(current_user)) -> dict:
-    return updater.status()
-
-
-@app.put("/api/update/settings")
-def update_settings(body: UpdateSettingsBody, _: dict = Depends(require_admin)) -> dict:
-    switching = body.experience_program != (updater.channel() == 'bata')
-    save_update_settings(body.model_dump())
-    response = updater.status()
-    if switching:
-        try:
-            response['activation'] = updater.apply()
-        except updater.UpdateError as exc:
-            response['activation_error'] = str(exc)
-        response.update(updater.status())
-    return response
-
-
-@app.post("/api/update/check")
-def check_update(_: dict = Depends(require_admin)) -> dict:
-    return updater.check(force=True)
-
-
-@app.post("/api/update/apply")
-def apply_update(_: dict = Depends(require_admin)) -> dict:
-    try:
-        return updater.apply()
-    except updater.UpdateError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 _native_path_lock = threading.Lock()

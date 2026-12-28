@@ -1,6 +1,6 @@
 # JavSP WEB 升级、验收与回滚
 
-此文档包含合成样本演练和正式切换步骤。正式切换由 NAS 管理员在预约窗口执行。GitHub Actions 构建并发布镜像，NAS 上的部署独立执行。
+[一键更新离线演练](reports/295-inapp-update.md)不会启动任何宿主操作。旧版内置检查、自动下载和源码覆盖已移除，原更新目录不再加载；不要为清理旧设置删除数据。此文档包含合成样本演练和正式切换步骤。正式切换由 NAS 管理员在预约窗口执行。GitHub Actions 构建并发布镜像，NAS 上的部署独立执行。
 
 生产镜像由 `Dockerfile.go` 构建。源码验证按 [README](../README.md#本地构建-go-生产镜像仅隔离验证) 在隔离环境运行，不使用指向旧 `Dockerfile` 的 `docker-compose.build.yml` 覆盖原项目。升级保留原 Compose 和环境文件：旧服务运行时用 [scripts/fnos-upgrade](../scripts/fnos-upgrade) 完成 `plan` 和 `prepare`，确认旧镜像可回退；停写后完成一致备份、校验和恢复验证，再切换。以下命令从仓库根目录执行，其他工作目录请改用脚本实际路径。
 
@@ -53,7 +53,7 @@ python3 scripts/fnos-upgrade prepare --release release.json --file "$ARCHIVE" --
 
 宿主管理员提供受限可执行钩子 `hook 阶段 状态目录 容器ID`（无容器时最后一个参数为空），限时 30 分钟，失败非零退出，stdout 只返回 JSON，以下字段必须按核验结果为布尔真。**不能用固定返回成功的脚本**。切换期始终保持宿主入口和外部写入冻结，包括失败时；钩子不能自动解冻。
 
-* `freeze`：关闭入口、自动更新及任务/同步，排空并确认其他写入者已停；核实所有额外挂载/服务 env_file/外置插件的备份、ACL、磁盘和停机预算。返回 `ingress_closed,writers_idle,mounts_approved,space_ok`。记录旧版摘要，不调用旧版硬解验证。
+* `freeze`：关闭入口、外部自动更新器及任务/同步，排空并确认其他写入者已停；核实所有额外挂载/服务 env_file/外置插件的备份、ACL、磁盘和停机预算。返回 `ingress_closed,writers_idle,mounts_approved,space_ok`。记录旧版摘要，不调用旧版硬解验证。
 * `snapshot`：旧容器已停，同点快照媒体、飞牛数据库和图目录，并校验恢复点。返回 `media,database,pictures,consistent,restorable`。恢复凭据及引用由宿主管理，升级器不代替快照系统。
 * `verify`：在候选容器内登录，先 POST `/api/ffmpeg/verify` 空对象而不是打开设置页，对比期望策略、库/任务和预设摘要，返回 `login,library,presets,tasks,cold_policy`，严格模式还要 `hardware` 真和 `backend,device` 匹配。可将 `scripts/fnos_probe.py` 的代码通过 `docker exec -i 容器ID python3 -c` 传入旧/新容器，stdin 由本机密钥服务在内存提供含 `login` 对象的 JSON，禁止写入参数、日志、站点清单或备份。freeze 时不传 `baseline`，输出摘要（预设 ID、概览和任务首 50 个 ID/状态及可用总数）；verify 时传 `baseline` 为这些摘要加 `mode` 期望值，直接返回核验 JSON。摘要不是全库一致性证明。
 
@@ -139,7 +139,7 @@ done
 **真机演练待执行。** 确定候选 SHA 和批准的停机窗口后，在 NAS 保留下列证据。日志和文件清单存入受限目录，分享副本时去除令牌、密码、媒体标题与内部路径。
 
 - [ ] 记录 NAS 实际架构、Docker 版本、核心数、可用 RAM、各挂载 I/O、数据和图片可用空间。用拷贝上的相同代表样本采集冷索引和重启索引耗时、查询 p50/p95、Docker CPU 和 RAM 峰值、数据库与缩略图磁盘增量。候选镜像架构必须与 NAS 匹配。
-- [ ] 在独立端口使用独立数据、媒体、飞牛 SQLite 和图片目录副本。核对容器内绝对路径与历史记录一致，保存挂载与权限清单。在副本设置中禁用刮削计划、下载联动、更新、飞牛定时和刮削后同步，去掉生产服务器地址和凭据。`fnos_bridge.json` 的值优先于环境变量。检查副本不存在指向生产的 symlink、硬链接或嵌套挂载。
+- [ ] 在独立端口使用独立数据、媒体、飞牛 SQLite 和图片目录副本。核对容器内绝对路径与历史记录一致，保存挂载与权限清单。在副本设置中禁用刮削计划、下载联动、外部自动更新器、飞牛定时和刮削后同步，去掉生产服务器地址和凭据。`fnos_bridge.json` 的值优先于环境变量。检查副本不存在指向生产的 symlink、硬链接或嵌套挂载。
 - [ ] 对生产图片的授权副本验证同图、缩放/转码、误报、无结果、换图、文件移动和删除。记录实际 Linux 内核、Landlock、seccomp、Python ABI、插件依赖、启用能力与包哈希。用候选镜像和副本验证插件回退及原有来源可用。
 - [ ] 确认真实飞牛影视直达链接、正确媒体条目/库、封面与剧照、人工修改、同番号不同版本和演员关系。执行鉴权后核对 NAS 本机的扩展与批量助手入口。用副本先试运行，再正式同步一条合成影片，在 SQLite 副本和图片目录验证前后差异。媒体整理必须在独立可写副本验证实际移动、NFO、图片、失败退出及恢复。
 - [ ] 记下实际生产旧镜像 ID、registry digest、候选 registry digest、两份 Compose 配置及数据/媒体/飞牛备份的校验清单。保存历史任务状态与路径、库总数及抽样条目、旧预设、同步检查和可查询的错误状态。
@@ -147,7 +147,7 @@ done
 
 ### 停写和备份
 
-1. 禁止新整理请求并暂停下载自动刮削和所有刮削计划。等待运行中任务结束或经确认停止，记录排队任务 ID 与输入目录。关闭飞牛定时同步和刮削后同步，等待正在同步的任务结束。暂停自动更新或外部镜像自动拉取器。停止旧 JavSP 实例后核验已退出。
+1. 禁止新整理请求并暂停下载自动刮削和所有刮削计划。等待运行中任务结束或经确认停止，记录排队任务 ID 与输入目录。关闭飞牛定时同步和刮削后同步，等待正在同步的任务结束。暂停外部自动更新或镜像自动拉取器。停止旧 JavSP 实例后核验已退出。
 2. 在停写点对 `/app/data` 的宿主挂载、Compose 文件和运行环境做一致备份。记录媒体目录和飞牛数据库/图像的同一时点快照，若业务允许恢复它们，先协调飞牛影视其他写入者。SQLite 只在相关写入者停止时整体复制其目录；在线备份使用 SQLite Backup API 或飞牛支持的一致性快照，保留 WAL 中已提交的内容。备份应保留权限、ACL、导入历史和插件独立数据，备份目标必须位于这些源目录之外。
 
 以下命令备份 JavSP 数据，路径由操作者通过审批后的 NAS 配置传入。使用与 NAS 兼容的 GNU tar，按文件系统补充 ACL 和快照策略。
@@ -171,7 +171,7 @@ printf '%s\n' "$BACKUP"
 
 ### 切换
 
-1. 将经过验证的 `image: ghcr.io/cruz0407/javsp-web-fnos@sha256:…` 固定在候选 Compose 文件。核对 `docker image inspect` 的架构、配置 ID、`RepoDigests` 和 OCI revision。容器自更新或补丁层状态也须与候选一致。
+1. 将经过验证的 `image: ghcr.io/cruz0407/javsp-web-fnos@sha256:…` 固定在候选 Compose 文件。核对 `docker image inspect` 的架构、配置 ID、`RepoDigests` 和 OCI revision。从旧版迁移时，如有源码覆盖层，先核实实际运行版本与镜像差异，备份并在副本验证仅用候选镜像可启动。
 2. 从停写备份解包新数据目录，保持 `/app/data`、`/video` 等既有容器路径。候选切换时仅挂载获准的目录。核对 `docker compose -f "$CANDIDATE_COMPOSE" config` 后，以 `docker compose -f "$CANDIDATE_COMPOSE" up -d --no-build --pull never --no-deps "$SERVICE"` 启动候选。先确认 `/health`、旧 `/`、`/next` 和登录，再核对库、旧预设、配置、历史任务、图片及图搜状态。
 3. 写入启用前完成只读核对，记录数据库和媒体清单与旧实例的差异。用代表性影片核对整理、NFO、封面、剧照和飞牛直达。试运行同步后逐步恢复下载联动、整理计划、飞牛定时和刮削后同步。记录首个实际写入任务及修改路径，保留回滚窗口内的任务和文件变更表。
 

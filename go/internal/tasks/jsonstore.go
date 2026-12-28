@@ -25,7 +25,6 @@ const (
 	FileMediaServers        = "media-servers.json"
 	FileCookieCloud         = "cookiecloud.json"
 	FileCrawlerSettings     = "crawler-settings.json"
-	FileUpdateSettings      = "update-settings.json"
 	FileFFmpegSettings      = "ffmpeg-settings.json"
 	FileCollectionRules     = "collection-rules.json"
 	FileFnosBridge          = "fnos_bridge.json"
@@ -51,7 +50,6 @@ const (
 	DirThumbnails           = "thumbnails"
 	DirCoverBackups         = "cover-backups"
 	DirFanartEdit           = "fanart-edit"
-	DirUpdates              = "updates"
 	DirPreviewCache         = "preview-cache"
 	DirState                = "state"
 	DirFnosDatabaseBackups  = "fnos_database_backups"
@@ -64,7 +62,7 @@ var KnownDataFiles = []string{
 	FileConfig, FileUsers, FileTasksJSON, FileTasksDB, FilePresets,
 	FileQbittorrent, FileQbittorrentManage, FilePathMappings,
 	FileAutoScrapeHistory, FileAutoScrapeSchedules, FileMediaServers,
-	FileCookieCloud, FileCrawlerSettings, FileUpdateSettings,
+	FileCookieCloud, FileCrawlerSettings,
 	FileFFmpegSettings, FileCollectionRules, FileFnosBridge,
 	FileChannelHealth, FileChannelHealthSkip, FileRankingsCache,
 	FileJavrankingAwarded, FileJavrankingMonths, FileJavrankingSchedule,
@@ -76,7 +74,7 @@ var KnownDataFiles = []string{
 // KnownDataDirs enumerates the data/ subdirectories.
 var KnownDataDirs = []string{
 	DirCrawlers, DirTaskConfig, DirTaskCovers, DirTaskCookieCloud, DirTaskLogs,
-	DirThumbnails, DirCoverBackups, DirFanartEdit, DirUpdates, DirPreviewCache,
+	DirThumbnails, DirCoverBackups, DirFanartEdit, DirPreviewCache,
 	DirState, DirFnosDatabaseBackups, DirAIConversations,
 }
 

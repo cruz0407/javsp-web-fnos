@@ -1,5 +1,7 @@
 # 阶段A · A1 httpsrv 交付报告（item 189）
 
+> 历史记录：[295](../../../docs/reports/295-inapp-update.md) 已删除旧应用更新路由；现行接口以 `routes_table.go` 为准。
+
 - 分支：`cruz0407/189-a1-httpsrv`（基线 `cruz0407/189-go-dev` d42e8bbb）
 - 包目录：`go/internal/httpsrv/`（只改本目录与自己的测试；`contracts/`、`main.go`、`go.mod` 未改）
 - 工具链：Go 1.22.12（本机临时安装验证），仅标准库；未引入 `chi`（`go.mod` 由协调者维护；路由用 Go 1.22 `net/http.ServeMux` 的 method+wildcard 模式，路由表与接口契约不变；协调者若加 chi，可直接复用 `routes_table.go` 与 `handlers()`）。

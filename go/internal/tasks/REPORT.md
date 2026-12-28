@@ -1,5 +1,7 @@
 # A2 tasks/storage/scheduler (item 189) — implementation report
 
+> Historical record: [295](../../../docs/reports/295-inapp-update.md) retired the application update scheduler and removed its data layout entries.
+
 Baseline updated: fast-forwarded to `cruz0407/189-go-dev` `e78d1090` (includes A1 httpsrv `6f5b4fdb`, A2 recheck `319867e0`, A3 fnos/imaging `8c535009`, and go.mod direct deps `e78d1090`). All code changes live in `go/internal/tasks/`; `go/go.mod` was not edited by hand (dev already shipped `gopkg.in/yaml.v3 v3.0.1`, `golang.org/x/text v0.21.0`, `golang.org/x/image v0.15.0`, `modernc.org/sqlite v1.34.5`), `go mod tidy` refreshed `go/go.sum` indirect entries. `main.go`, `contracts` and other workstream packages were not modified.
 
 ## Delivered files

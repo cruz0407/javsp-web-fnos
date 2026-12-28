@@ -214,8 +214,6 @@ export const TABS: TabDef[] = [
     id: 'other', section: 'other', label: '其他', description: 'JavSP 命令行选项。',
     fields: [
       { path: 'other.interactive', label: '终端交互模式', kind: 'boolean', description: '在命令行运行 JavSP 时是否等待键盘输入确认。网页任务无需开启。' },
-      { path: 'other.check_update', label: '检查 JavSP 更新', kind: 'boolean' },
-      { path: 'other.auto_update', label: '自动下载新版本', kind: 'boolean' },
     ],
   },
 ];
@@ -226,6 +224,8 @@ export const LABEL_BY_PATH: Record<string, string> = {
 };
 
 const EXTRA_KNOWN_PATHS = [
+  // Older presets may retain these inert keys. Never expose controls or flag them as unknown.
+  'other.check_update', 'other.auto_update',
   'scanner.input_files', 'scanner.media_types', 'network.proxy_free', 'crawler.selection',
   'translator.engine', 'translator.translation_engines', 'summarizer.cover.crop.engine',
   'copywriting.copy_crawlers',

@@ -183,7 +183,6 @@ func TestWiredAppServesCoreSurface(t *testing.T) {
 		// B1 taskscan routes.
 		{"GET", "/api/auto-scrape-schedules", nil},
 		{"GET", "/api/download-auto-scrape-runs", nil},
-		{"GET", "/api/update", nil},
 		// B4 downloaders / media servers / AI chat / profile / fnosdb / path / presets.
 		{"GET", "/api/downloaders", nil},
 		{"GET", "/api/media-servers", nil},
@@ -321,10 +320,6 @@ func TestWiredAppServesCoreSurface(t *testing.T) {
 	resp, _ = anon.do(t, "GET", "/api/auto-scrape-schedules", nil)
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("anonymous GET auto-scrape-schedules status=%d want 401", resp.StatusCode)
-	}
-	resp, _ = anon.do(t, "GET", "/api/update", nil)
-	if resp.StatusCode != http.StatusUnauthorized {
-		t.Errorf("anonymous GET /api/update status=%d want 401", resp.StatusCode)
 	}
 	resp, _ = anon.do(t, "GET", "/api/ai/settings", nil)
 	if resp.StatusCode != http.StatusUnauthorized {
@@ -1232,7 +1227,6 @@ func TestServePlanServesWiredRoutes(t *testing.T) {
 		{"GET", "/api/cookiecloud", http.StatusOK},
 		{"GET", "/api/fnos-bridge/config", http.StatusOK},
 		{"GET", "/api/auto-scrape-schedules", http.StatusOK},
-		{"GET", "/api/update", http.StatusOK},
 		{"GET", "/api/ffmpeg/settings", http.StatusOK},
 		{"GET", "/api/image-search/status", http.StatusOK},
 		{"GET", "/api/sakura/market", http.StatusGone},
@@ -1345,10 +1339,10 @@ func TestScrapeTriggerWiredAndRunsScanHandler(t *testing.T) {
 	}
 }
 
-// TestScrapeStatusPlanRetryAutoScrapeAndUpdaterWired covers the remaining B1
+// TestScrapeStatusPlanRetryAutoScrapeWired covers the remaining B1
 // routes mounted by wire: scrape-status (POST), smart plan, batch retry,
-// auto-scrape schedule CRUD and the updater settings/status surface.
-func TestScrapeStatusPlanRetryAutoScrapeAndUpdaterWired(t *testing.T) {
+// auto-scrape schedule CRUD.
+func TestScrapeStatusPlanRetryAutoScrapeWired(t *testing.T) {
 	app := newTestApp(t)
 	server := httptest.NewServer(app.Handler)
 	defer server.Close()
@@ -1439,36 +1433,6 @@ func TestScrapeStatusPlanRetryAutoScrapeAndUpdaterWired(t *testing.T) {
 	resp, payload = client.do(t, "GET", "/api/download-auto-scrape-runs", nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("download-auto-scrape-runs status=%d body=%s", resp.StatusCode, truncate(string(payload), 200))
-	}
-
-	// Updater status + settings (same experience_program value -> no channel
-	// switch, so no network activation is attempted).
-	resp, payload = client.do(t, "GET", "/api/update", nil)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /api/update status=%d body=%s", resp.StatusCode, truncate(string(payload), 300))
-	}
-	var updateStatus map[string]any
-	if err := json.Unmarshal(payload, &updateStatus); err != nil {
-		t.Fatalf("decode update status: %v", err)
-	}
-	if updateStatus["channel"] != "stable" || updateStatus["settings"] == nil {
-		t.Fatalf("update status=%s", truncate(string(payload), 300))
-	}
-	resp, payload = client.do(t, "PUT", "/api/update/settings", map[string]any{
-		"check_enabled": true, "auto_update": false, "experience_program": false, "check_interval_hours": 24,
-	})
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("PUT /api/update/settings status=%d body=%s", resp.StatusCode, truncate(string(payload), 300))
-	}
-	if !strings.Contains(string(payload), `"check_enabled":true`) {
-		t.Fatalf("update settings payload=%s", truncate(string(payload), 300))
-	}
-	// Invalid interval keeps the 422 contract.
-	resp, payload = client.do(t, "PUT", "/api/update/settings", map[string]any{
-		"check_enabled": true, "auto_update": false, "experience_program": false, "check_interval_hours": 999,
-	})
-	if resp.StatusCode != http.StatusUnprocessableEntity {
-		t.Fatalf("bad interval status=%d body=%s", resp.StatusCode, truncate(string(payload), 200))
 	}
 }
 
@@ -1792,14 +1756,13 @@ func TestAllFrozenRoutesAreNotStubbed(t *testing.T) {
 		"POST /api/ai/test-search":                    true,
 		"POST /api/presets/network/flaresolverr-test": true,
 		"POST /api/presets/network/proxy-test":        true,
-		"POST /api/update/check":                      true,
 		"POST /api/discovery/javranking/refresh":      true,
 		"POST /api/crawler-config/test":               true,
 	}
 
 	routes := httpsrv.Routes()
-	if len(routes) != 239 {
-		t.Fatalf("frozen route table has %d entries, want 239", len(routes))
+	if len(routes) != 235 {
+		t.Fatalf("frozen route table has %d entries, want 235", len(routes))
 	}
 	statuses := map[int]int{}
 	fiveHundred := []string{}

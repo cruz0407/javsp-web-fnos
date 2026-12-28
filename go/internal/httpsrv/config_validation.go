@@ -629,8 +629,6 @@ func validateConfigCollect(data *OrderedMap) []ValidationError {
 	}
 	if other := c.dictField(data, "other", loc(), true); other != nil {
 		c.boolField(other, "interactive", loc("other"), true)
-		c.boolField(other, "check_update", loc("other"), true)
-		c.boolField(other, "auto_update", loc("other"), true)
 	}
 	// copywriting: vendor/JavSP/javsp/config.py:443 rejects translating the plot
 	// before the DMM/FANZA Japanese plot fetch is enabled. The message travels as

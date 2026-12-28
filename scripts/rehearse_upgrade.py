@@ -41,7 +41,6 @@ def seed(data, media, media_path):
     config = 'scanner:\n  minimum_size: 1B\n'
     (data / 'config.yml').write_text(config, encoding='utf-8')
     write_json(data / 'presets.json', [dict(id='default', name='旧式预设', mode='yaml', content=config)])
-    write_json(data / 'update-settings.json', {'check_enabled': False, 'auto_update': False})
     write_json(data / 'qbittorrent.json', {'url': 'http://127.0.0.1:1', 'username': 'fixture', 'password': 'fixture'})
     (media / 'missing-files').mkdir()
     records = []

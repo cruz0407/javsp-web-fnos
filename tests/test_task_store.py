@@ -774,60 +774,10 @@ class TaskStoreTests(unittest.TestCase):
         storage.upsert_task(record)
         self.assertEqual(tasks.get_cover_path('one', 0), jpg)
 
-    def test_update_api_exposes_cached_check_and_worker_status(self):
-        self.enterContext(patch.dict(os.environ, {'JAVSP_WEB_RELEASE_LABEL': 'v1.1.36'}))
+    def test_legacy_update_routes_are_not_registered(self):
         client = self.client()
-        from javsp_web import updater
-        storage.save_update_settings({'experience_program': False})
-        updater.write_state('check', {'channel': 'stable', 'current': updater.current_version(), 'available': True, 'target': '1.1.37'})
-        with patch.object(updater, 'capability', return_value={'supported': True}), patch.object(updater, 'job', return_value={'status': 'pulling', 'message': '正在拉取目标镜像'}):
-            response = client.get('/api/update')
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()['result']['target'], '1.1.37')
-        self.assertEqual(response.json()['job']['status'], 'pulling')
-
-    def test_joining_experience_program_applies_immediately_without_auto_update(self):
-        self.enterContext(patch.dict(os.environ, {'JAVSP_WEB_RELEASE_LABEL': 'v1.1.36'}))
-        client = self.client()
-        from javsp_web import updater
-        storage.save_update_settings({'experience_program': False, 'auto_update': False})
-        with patch.object(updater, 'apply', return_value={'status': 'scheduled', 'target': 'bata.20260924044117'}) as apply:
-            response = client.put('/api/update/settings', json={'experience_program': True, 'auto_update': False})
-        self.assertEqual(response.status_code, 200)
-        self.assertTrue(response.json()['settings']['experience_program'])
-        self.assertEqual(response.json()['activation']['status'], 'scheduled')
-        apply.assert_called_once_with()
-
-    def test_joining_experience_program_reports_install_error_and_keeps_setting(self):
-        self.enterContext(patch.dict(os.environ, {'JAVSP_WEB_RELEASE_LABEL': 'v1.1.36'}))
-        client = self.client()
-        from javsp_web import updater
-        storage.save_update_settings({'experience_program': False})
-        with patch.object(updater, 'apply', side_effect=updater.UpdateError('需要手动更新镜像')):
-            response = client.put('/api/update/settings', json={'experience_program': True})
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()['activation_error'], '需要手动更新镜像')
-        self.assertTrue(storage.get_update_settings()['experience_program'])
-
-    def test_leaving_experience_program_installs_stable_and_preserves_opt_out_on_failure(self):
-        self.enterContext(patch.dict(os.environ, {'JAVSP_WEB_RELEASE_LABEL': 'bata.20261011000000'}))
-        client = self.client()
-        from javsp_web import updater
-        for failure in (False, True):
-            storage.save_update_settings({'experience_program': True, 'auto_update': False})
-            with patch.object(updater, 'apply', return_value={'status': 'scheduled', 'target': '1.1.40'},
-                              side_effect=updater.UpdateError('正在刮削') if failure else None) as apply:
-                response = client.put('/api/update/settings', json={'experience_program': False, 'auto_update': False})
-            self.assertEqual(response.status_code, 200)
-            self.assertFalse(response.json()['settings']['experience_program'])
-            self.assertEqual(response.json()['channel'], 'stable')
-            self.assertEqual(storage.get_update_settings()['experience_program'], False)
-            apply.assert_called_once_with()
-            if failure:
-                self.assertEqual(response.json()['activation_error'], '正在刮削')
-            else:
-                self.assertEqual(response.json()['activation']['target'], '1.1.40')
-            self.assertFalse(client.get('/api/update').json()['settings']['experience_program'])
+        paths = {route.path for route in client.app.routes if hasattr(route, 'path')}
+        self.assertFalse(any(path.startswith('/api/update') for path in paths))
 
     def test_cookiecloud_interval_manual_sync_and_shared_snapshot(self):
         from javsp_web import cookiecloud

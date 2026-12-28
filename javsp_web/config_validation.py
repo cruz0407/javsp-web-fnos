@@ -33,7 +33,7 @@ _FIELD_LABELS = {
     "highres": "优先下载高清封面", "google_search_fallback": "Google 搜索封面兜底", "add_label": "添加水印标签", "crop": "封面裁剪", "on_id_pattern": "启用裁剪的番号规则",
     'sakura_fallback': 'AVMOO 封面与剧照回退',
     "engine": "引擎配置", "translation_engines": "翻译引擎梯队", "fields": "翻译字段", "plot": "剧情简介", "app_id": "应用 ID", "api_key": "API 密钥", "url": "接口地址", "model": "模型名称",
-    "interactive": "终端交互", "check_update": "检查更新", "auto_update": "自动下载更新",
+    "interactive": "终端交互",
     "openai": "OpenAI", "claude": "Claude", "google": "Google", "bing": "必应", "baidu": "百度", "slimeface": "Slimeface",
     "normal": "普通影片", "fc2": "FC2", "getchu": "Getchu", "gyutto": "Gyutto", "cid": "CID",
     "airav": "AirAV", "avsox": "Avsox", "avwiki": "AVWiki", "dl_getchu": "DL Getchu", "fanza": "FANZA",

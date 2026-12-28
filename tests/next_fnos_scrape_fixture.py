@@ -31,7 +31,6 @@ def main():
     from javsp_web import server, storage
     import uvicorn
 
-    storage.save_update_settings({'check_enabled': False, 'auto_update': False})
     storage.upsert_user('preview', 'javsp-local-preview', 'operator')
     storage.upsert_user('preview-admin', 'javsp-local-preview', 'admin')
     server.CONTAINER_BROWSE_ROOT = root

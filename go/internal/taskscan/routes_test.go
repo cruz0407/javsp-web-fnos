@@ -26,10 +26,6 @@ func TestRoutesMatchFrozenTable(t *testing.T) {
 		{"POST", "/api/auto-scrape-schedules/{schedule_id}/run", httpsrv.AuthAdmin},
 		{"DELETE", "/api/auto-scrape-schedules/{schedule_id}/runs/{run_id}", httpsrv.AuthAdmin},
 		{"GET", "/api/download-auto-scrape-runs", httpsrv.AuthAdmin},
-		{"GET", "/api/update", httpsrv.AuthUser},
-		{"POST", "/api/update/check", httpsrv.AuthAdmin},
-		{"POST", "/api/update/apply", httpsrv.AuthAdmin},
-		{"PUT", "/api/update/settings", httpsrv.AuthAdmin},
 	}
 	table := map[string]httpsrv.Route{}
 	for _, route := range httpsrv.Routes() {
@@ -73,9 +69,8 @@ func TestRegisterRoutesHonoursGuard(t *testing.T) {
 
 func TestRouteTableHasNoUnregisteredB1Stubs(t *testing.T) {
 	// Guard against typos: every B1 path is handled by the outer mux (guard or
-	// handler), never falls through to the 501 stub. The updater env keeps the
-	// update routes on a local fake upstream (no real network).
-	env := newUpdaterEnv(t, true)
+	// handler), never falls through to the 501 stub.
+	env := newTestEnv(t)
 	cases := []struct{ method, path string }{
 		{"POST", "/api/tasks"},
 		{"POST", "/api/tasks/plan"},
@@ -88,10 +83,6 @@ func TestRouteTableHasNoUnregisteredB1Stubs(t *testing.T) {
 		{"POST", "/api/auto-scrape-schedules/{schedule_id}/run"},
 		{"DELETE", "/api/auto-scrape-schedules/{schedule_id}/runs/{run_id}"},
 		{"GET", "/api/download-auto-scrape-runs"},
-		{"GET", "/api/update"},
-		{"POST", "/api/update/check"},
-		{"POST", "/api/update/apply"},
-		{"PUT", "/api/update/settings"},
 	}
 	for _, item := range cases {
 		concrete := item.path
@@ -106,6 +97,29 @@ func TestRouteTableHasNoUnregisteredB1Stubs(t *testing.T) {
 		rec := env.do(item.method, concrete, nil)
 		if rec.Code == http.StatusNotImplemented || rec.Header().Get("X-JavSP-Stub") != "" {
 			t.Fatalf("route %s %s fell through to the stub: %d", item.method, item.path, rec.Code)
+		}
+	}
+}
+
+func TestLegacyUpdateRoutesAbsent(t *testing.T) {
+	env := newTestEnv(t)
+	for _, item := range []struct{ method, path string }{
+		{"GET", "/api/update"},
+		{"POST", "/api/update/check"},
+		{"POST", "/api/update/apply"},
+		{"PUT", "/api/update/settings"},
+	} {
+		req, err := http.NewRequest(item.method, item.path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, pattern := env.mux.Handler(req); pattern != "" {
+			t.Errorf("legacy handler registered: %s", pattern)
+		}
+		for _, route := range httpsrv.Routes() {
+			if route.Path == item.path {
+				t.Errorf("legacy route retained: %s", route.Path)
+			}
 		}
 	}
 }

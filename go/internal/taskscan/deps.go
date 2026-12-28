@@ -8,8 +8,6 @@
 //     auto-scrape scheduler tick (tasks created through A2 PrepareTasks)
 //   - GET /api/download-auto-scrape-runs
 //   - POST /api/scrape-status (scrape_status.inspect aggregation)
-//   - updater.py / app_update.py (GET /api/update, POST check/apply,
-//     PUT settings) plus the 60s updater tick
 //
 // The package only imports the exported A1/A2 surfaces (httpsrv response
 // helpers, tasks store/prepare/inspector/scheduler) and never edits them. The
@@ -36,13 +34,11 @@ import (
 
 // Deps carries the collaborators the coordinator wires plus optional seams.
 type Deps struct {
-	DataDir      string // javsp_web DATA_DIR (default: env JAVSP_WEB_DATA_DIR or "data")
-	VendorDir    string // vendor/JavSP (preset config resolution)
-	Version      string // javsp_web.__version__ (httpsrv.DefaultVersion)
-	ReleaseLabel string // JAVSP_WEB_RELEASE_LABEL (updater current_version)
+	DataDir   string // javsp_web DATA_DIR (default: env JAVSP_WEB_DATA_DIR or "data")
+	VendorDir string // vendor/JavSP (preset config resolution)
 
 	Data    *tasks.DataStore  // nil -> tasks.NewDataStore(DataDir)
-	Tasks   *tasks.TaskStore  // required for scan/gap/retry/scrape-status/update ticks
+	Tasks   *tasks.TaskStore  // required for scan/gap/retry/scrape-status
 	Manager *tasks.Manager    // task queue (scan/gap/copy/preview/artwork_repair handlers + enqueue)
 	Media   *tasks.MediaIndex // optional media_index.db (lazily opened when nil)
 
@@ -69,20 +65,8 @@ type Deps struct {
 	// which is only appropriate for package tests.
 	Guard func(method, path string, next http.Handler) http.Handler
 
-	// HTTPClient overrides the updater/app_update network client (tests).
-	HTTPClient *http.Client
-	// Upstream endpoints default to the production URLs; tests point them at
-	// local httptest servers.
-	DockerAuthURL     string // default https://auth.docker.io
-	DockerRegistryURL string // default https://registry-1.docker.io
-	GitHubAPIURL      string // default https://api.github.com/repos/APecme/JavSP-Web
-	// BaseRoot mirrors app_supervisor.BASE_ROOT ("/app").
-	BaseRoot string
-	Now      func() time.Time
-	Env      func(string) string
-	// Sleep/Exit support the app_update restart delay (tests).
-	Sleep func(time.Duration)
-	Exit  func(int)
+	Now func() time.Time
+	Env func(string) string
 
 	// ReservedIDs mirrors task_actions._reserved_ids (running worker processes,
 	// cancel markers, artwork_repair jobs). Optional; nil means none.
@@ -99,20 +83,9 @@ type Service struct {
 	store   *tasks.TaskStore
 	manager *tasks.Manager
 	now     func() time.Time
-	env     func(string) string
-	client  *http.Client
-	base    string
-	authURL string
-	regURL  string
-	ghURL   string
-	sleep   func(time.Duration)
-	exit    func(int)
 
 	// queueMu mirrors tasks._queue_condition for scan/gap/retry submission.
 	queueMu sync.Mutex
-	// updateMu / checkMu mirror updater._lock / _check_lock.
-	updateMu sync.Mutex
-	checkMu  sync.Mutex
 
 	mediaOnce sync.Once
 	media     *tasks.MediaIndex
@@ -143,9 +116,6 @@ func New(deps Deps) *Service {
 	}
 	d.DataDir = tasks.DataDirOrDefault(d.DataDir)
 	d.VendorDir = tasks.VendorDirOrDefault(d.VendorDir)
-	if strings.TrimSpace(d.Version) == "" {
-		d.Version = httpsrv.DefaultVersion
-	}
 	if d.Data == nil {
 		d.Data = tasks.NewDataStore(d.DataDir)
 	}
@@ -155,35 +125,10 @@ func New(deps Deps) *Service {
 	if d.Env == nil {
 		d.Env = os.Getenv
 	}
-	if d.Sleep == nil {
-		d.Sleep = time.Sleep
-	}
-	if d.Exit == nil {
-		d.Exit = os.Exit
-	}
-	if d.HTTPClient == nil {
-		d.HTTPClient = &http.Client{}
-	}
-	if strings.TrimSpace(d.BaseRoot) == "" {
-		d.BaseRoot = "/app"
-	}
-	if strings.TrimSpace(d.DockerAuthURL) == "" {
-		d.DockerAuthURL = "https://auth.docker.io"
-	}
-	if strings.TrimSpace(d.DockerRegistryURL) == "" {
-		d.DockerRegistryURL = "https://registry-1.docker.io"
-	}
-	if strings.TrimSpace(d.GitHubAPIURL) == "" {
-		d.GitHubAPIURL = appUpdateAPI
-	}
 	pythonBin := defaultPythonBin(d)
 	s := &Service{
 		deps: d, data: d.Data, store: d.Tasks, manager: d.Manager,
-		now: d.Now, env: d.Env, client: d.HTTPClient, base: d.BaseRoot,
-		sleep: d.Sleep, exit: d.Exit,
-		authURL: strings.TrimRight(d.DockerAuthURL, "/"),
-		regURL:  strings.TrimRight(d.DockerRegistryURL, "/"),
-		ghURL:   strings.TrimRight(d.GitHubAPIURL, "/"),
+		now:     d.Now,
 		artwork: defaultArtworkService(d), pythonBin: pythonBin,
 		artworkJobs: map[string]bool{},
 	}

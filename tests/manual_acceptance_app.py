@@ -190,7 +190,6 @@ def make_app(port: int, data_dir: Path):
     from javsp_web.auth import require_admin
 
     base = f'http://127.0.0.1:{port}'
-    storage.save_update_settings({'check_enabled': False, 'auto_update': False})
     storage.upsert_user('accept-admin', 'accept-pass', 'admin')
     storage.upsert_user('accept-admin2', 'accept-pass', 'admin')
     storage.upsert_user('accept-operator', 'accept-pass', 'operator')

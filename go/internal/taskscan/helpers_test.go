@@ -3,7 +3,6 @@ package taskscan
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"image"
 	"image/color"
@@ -285,4 +284,3 @@ func readTestdata(t *testing.T, name string) []byte {
 	}
 	return raw
 }
-func hexString(data []byte) string { return hex.EncodeToString(data) }

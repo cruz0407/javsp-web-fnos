@@ -97,8 +97,6 @@ var fieldLabels = map[string]string{
 	"url":                           "接口地址",
 	"model":                         "模型名称",
 	"interactive":                   "终端交互",
-	"check_update":                  "检查更新",
-	"auto_update":                   "自动下载更新",
 	"openai":                        "OpenAI",
 	"claude":                        "Claude",
 	"google":                        "Google",

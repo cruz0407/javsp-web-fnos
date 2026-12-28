@@ -27,4 +27,4 @@ while [ ! -e "$display_path" ]; do
     sleep 0.1
 done
 
-exec python -m javsp_web.app_supervisor
+exec python -m javsp_web.server

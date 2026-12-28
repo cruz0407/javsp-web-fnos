@@ -1547,10 +1547,8 @@ def entry():
 
     colorama.init(autoreset=True)
 
-    # 检查更新
     version_info = 'JavSP ' + getattr(sys, 'javsp_version', '未知版本/从代码运行')
     logger.debug(version_info.center(60, '='))
-    check_update(Cfg().other.check_update, Cfg().other.auto_update)
     scan_target = get_scan_dir(Cfg().scanner.input_directory)
     error_exit(scan_target, '未选择要扫描的文件或文件夹')
     root = os.path.dirname(scan_target) if os.path.isfile(scan_target) else scan_target

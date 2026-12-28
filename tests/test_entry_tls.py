@@ -1,12 +1,11 @@
 """Direct-TLS listener settings stay opt-in and fail closed on partial input."""
-import io
 import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
-from javsp_web import app_supervisor, browser_manager, entry_tls
+from javsp_web import browser_manager, entry_tls
 
 
 class EntryTlsTests(unittest.TestCase):
@@ -81,27 +80,6 @@ class EntryTlsTests(unittest.TestCase):
                                  (str(self.directory / 'missing.crt'), str(self.key), entry_tls.CERT_ENV)):
             with self.assertRaisesRegex(ValueError, label):
                 self.options(cert, key)
-
-    def test_supervisor_health_probe_follows_listener_scheme(self):
-        class Reply(io.BytesIO):
-            status = 200
-
-        child = MagicMock()
-        child.poll.return_value = None
-        opener = MagicMock()
-        opener.open.return_value.__enter__.side_effect = lambda: Reply(b'{"version":"1.0"}')
-        with patch.object(app_supervisor.urllib.request, 'build_opener', return_value=opener), \
-                patch.object(app_supervisor.time, 'sleep'):
-            with patch.dict(os.environ, {entry_tls.CERT_ENV: str(self.cert), entry_tls.KEY_ENV: str(self.key)}):
-                self.assertTrue(app_supervisor.health_ready(child, '1.0', '8443'))
-            self.assertTrue(opener.open.call_args.args[0].startswith('https://127.0.0.1:8443/'))
-            with patch.dict(os.environ, {entry_tls.CERT_ENV: '', entry_tls.KEY_ENV: ''}):
-                self.assertTrue(app_supervisor.health_ready(child, '1.0', '8090'))
-            self.assertTrue(opener.open.call_args.args[0].startswith('http://127.0.0.1:8090/'))
-            with patch.dict(os.environ, {entry_tls.CERT_ENV: str(self.cert), entry_tls.KEY_ENV: str(self.key),
-                                         entry_tls.TLS_PORT_ENV: '8091'}):
-                self.assertTrue(app_supervisor.health_ready(child, '1.0', '8090'))
-            self.assertTrue(opener.open.call_args.args[0].startswith('http://127.0.0.1:8090/'))
 
     def test_manual_browser_loopback_follows_listener_scheme(self):
         manager = browser_manager.BrowserManager()

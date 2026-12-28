@@ -12,20 +12,20 @@ import (
 )
 
 func TestKnownDataLayoutConstants(t *testing.T) {
-	if len(KnownDataFiles) < 30 {
-		t.Fatalf("KnownDataFiles=%d want >=30", len(KnownDataFiles))
-	}
 	required := []string{
 		"config.yml", "users.json", "tasks.json", "tasks.db", "presets.json",
 		"qbittorrent.json", "qbittorrent-management.json", "path-mappings.json",
 		"auto-scrape-history.json", "auto-scrape-schedules.json", "media-servers.json",
-		"cookiecloud.json", "crawler-settings.json", "update-settings.json",
+		"cookiecloud.json", "crawler-settings.json",
 		"ffmpeg-settings.json", "collection-rules.json", "fnos_bridge.json",
 		"channel-health.json", "channel-health-skip.json", "rankings-cache.json",
 		"javranking-awarded.json", "javranking-months.json", "javranking-schedule.json",
 		"subscriptions.json", "path-history.json", "manual-copy.json",
 		"ai-settings.json", "ai-skills.json", "media_index.db", "fnos_sync_state.db",
 		"image-search.sqlite3",
+	}
+	if len(KnownDataFiles) != len(required) {
+		t.Fatalf("KnownDataFiles=%d want %d", len(KnownDataFiles), len(required))
 	}
 	have := map[string]bool{}
 	for _, name := range KnownDataFiles {
@@ -40,7 +40,10 @@ func TestKnownDataLayoutConstants(t *testing.T) {
 	if err := store.EnsureLayout(); err != nil {
 		t.Fatal(err)
 	}
-	for _, dir := range []string{DirCrawlers, DirTaskConfig, DirTaskCovers, DirTaskCookieCloud, DirTaskLogs, DirUpdates, DirPreviewCache, DirState} {
+	if _, err := os.Stat(filepath.Join(store.Dir, "updates")); !os.IsNotExist(err) {
+		t.Fatal("fresh layout must not create a legacy update directory")
+	}
+	for _, dir := range []string{DirCrawlers, DirTaskConfig, DirTaskCovers, DirTaskCookieCloud, DirTaskLogs, DirPreviewCache, DirState} {
 		info, err := os.Stat(filepath.Join(store.Dir, dir))
 		if err != nil || !info.IsDir() {
 			t.Errorf("layout dir %q missing: %v", dir, err)
@@ -454,7 +457,7 @@ func TestAutoScrapeSchedulerParity(t *testing.T) {
 }
 
 func TestScheduledJobCyclesAndSchedulerStop(t *testing.T) {
-	if CookieCloudInterval != 15*time.Second || UpdaterInterval != 60*time.Second ||
+	if CookieCloudInterval != 15*time.Second ||
 		SourceHealthInterval != 5*time.Second || SourceHealthInitialDelay != 20*time.Second ||
 		AutoScrapeInterval != 10*time.Second || SubscriptionsCheckPeriod != 6*time.Hour {
 		t.Fatal("mirrored scheduler period constants drifted")

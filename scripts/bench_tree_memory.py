@@ -7,7 +7,7 @@ process composition* as the shipped entrypoints:
 
 * Python stack: ``python -m javsp_web.browser_manager --desktop-supervisor``
   (Xvfb/x11vnc) + ``python -m uvicorn javsp_web.server:app`` (browser sessions
-  run in-process, exactly like ``docker-entrypoint.sh`` + ``app_supervisor``).
+  run in-process, exactly like ``docker-entrypoint.sh`` + ``javsp_web.server``).
 * Go stack: the same desktop supervisor + ``scripts/go_browser_bridge.py``
   (the Python manual-browser session owner started by
   ``docker-entrypoint-go.sh``) + ``./javsp-go``.

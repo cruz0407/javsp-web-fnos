@@ -20,7 +20,7 @@ os.environ.update(
 )
 from javsp_web import ai, server, storage
 
-storage.save_update_settings({'check_enabled': False, 'auto_update': False})
+
 storage.upsert_user('preview-admin', 'isolated-preview-password', 'admin')
 storage.upsert_user('preview-operator', 'isolated-preview-password', 'operator')
 ai.save_settings(ai.AISettings(enabled=True, model='preview-chat', base_url='https://model.example.test/v1'))

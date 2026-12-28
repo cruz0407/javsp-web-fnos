@@ -20,8 +20,8 @@
 <article class="doc-content"><header class="doc-topic-heading"><p class="eyebrow">使用教程 / 05</p><h1>维护与排错</h1><p class="doc-lede">管理更新、账号和备份，并按任务失败阶段定位常见问题。</p></header>
 <section id="updates"><h2>更新、账号与备份</h2>
         <p class="muted">网页端不再提供软件更新、体验计划或配置文件编辑；这些入口已随经典版退役。请通过发布镜像或安装包更新程序。</p>
-        <h3>Docker 更新</h3><ol><li>查看当前镜像标签与实际运行版本，并备份映射到 <code>/app/data</code> 的数据目录。</li><li>等待扫描、刮削、下载和图片任务结束，在 Compose 所在目录拉取新镜像并重建服务。</li><li>服务恢复后重新登录，核对版本、账号、预设和任务记录。</li></ol>
-        <div class="doc-command doc-command-multiline"><code>docker compose pull javsp-web<br>docker compose up -d --force-recreate javsp-web</code><button class="copy-button" data-copy="docker compose pull javsp-web&#10;docker compose up -d --force-recreate javsp-web">复制命令</button></div>
+        <h3>fnOS / Docker 更新</h3><p>项目内一键更新目前仅提供本地演练，不会操作容器。旧版检查更新、自动下载和源码覆盖已移除，旧配置中的相关选项不再生效。</p>
+        <ol><li>管理员按仓库 <a href="https://github.com/cruz0407/javsp-web-fnos/blob/main/docs/upgrade-rollback.md">升级与回滚指南</a>准备可信镜像，保留原项目、端口、挂载和设备映射。</li><li>安排维护窗口，停写并验证数据、媒体和外部库的恢复点，再切换。</li><li>放写前核对版本、账号、预设、任务和冷启动硬解。放写后发生异常须先保留增量，不要直接覆盖新数据。</li></ol>
         <p>Windows EXE 与源码运行都不再提供网页更新。EXE 退出后手动替换程序；源码按项目安装方式更新代码和依赖，并重新构建 <code>frontend/</code> 静态资源。所有方式都应保留原数据目录。</p>
         <h3>账号与备份</h3><p>管理员在“用户管理”添加、编辑或删除账号。管理员可管理系统设置、自动刮削、爬虫和 AI；操作员没有这些管理入口。首次登录应更改默认密码。</p>
         <p>迁移或更新前备份整个数据目录：Docker 为挂载到 <code>/app/data</code> 的宿主机目录，EXE 默认是程序旁的 <code>data</code>。建议停止应用后复制，避免备份过程中数据库仍在写入。影片与输出图片单独备份，数据目录备份不能代替媒体备份；其中的密钥、Cookie 和账号数据不要公开分享。</p>

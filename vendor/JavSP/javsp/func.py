@@ -3,18 +3,10 @@
 # 如果需要获得配置信息，也应当由外部模块将配置项的值以参数的形式传入
 import os
 import re
-import sys
 import time
-import shutil
-import zipfile
 import logging
-import subprocess
 import platform
-from datetime import datetime
-from packaging import version
-from colorama import Style
 from pathlib import Path
-import importlib.metadata as meta
 
 # 判断系统是否可以使用tk
 USE_GUI = True
@@ -23,13 +15,12 @@ try:
 except ImportError:
     USE_GUI = False
 
-from javsp.web.base import *
 from javsp.lib import re_escape, resource_path
 
 from javsp.prompt import prompt
 
 __all__ = ['select_folder', 'get_scan_dir', 'remove_trail_actor_in_title',
-           'shutdown', 'CLEAR_LINE', 'check_update', 'split_by_punc']
+           'shutdown', 'CLEAR_LINE', 'split_by_punc']
 
 
 CLEAR_LINE = '\r\x1b[K'
@@ -97,34 +88,6 @@ def shutdown(timeout=120):
         return
 
 
-def utc2local(utc_str):
-    """将UTC时间转换为本地时间"""
-    # python不支持 ISO-8601 中的Z后缀
-    now = time.time()
-    offset = datetime.fromtimestamp(now) - datetime.utcfromtimestamp(now)
-    utc_str = utc_str.replace('Z', '+00:00')
-    utc_time = datetime.fromisoformat(utc_str)
-    local_time = utc_time + offset
-    return local_time
-
-
-def get_actual_width(mix_str: str) -> int:
-    """给定一个中英混合的字符串，返回实际的显示宽度"""
-    width = len(mix_str)
-    for c in mix_str:
-        if u'\u4e00' <= c <= u'\u9fa5':
-            width += 1
-    return width
-
-
-def align_center(mix_str: str, total_width: int) -> str:
-    """给定一个中英混合的字符串，根据其实际显示宽度中心对齐"""
-    actual_width = get_actual_width(mix_str)
-    add_space = int((total_width - actual_width) / 2)
-    aligned_str = ' ' * add_space + mix_str
-    return aligned_str
-
-
 # 枚举Unicode各平面内中日韩区块及拉丁字母区块内的所有标点符号
 _punc = (
 " 　",                      # spaces
@@ -149,133 +112,3 @@ def split_by_punc(s):
     else:
         ls = [s]
     return ls
-
-
-def check_update(allow_check=True, auto_update=True):
-    """检查版本更新"""
-
-    def print_header(title, info=[]):
-        title_width = max([get_actual_width(i) for i in title])
-        if info:
-            info_width = max([get_actual_width(i) for i in info])
-        else:
-            info_width = 0
-        terminal_width = shutil.get_terminal_size().columns
-        display_width = min(max(title_width, info_width) + 6, terminal_width)
-        print('=' * display_width)
-        for line in title:
-            print(align_center(line, display_width))
-        if info:
-            print('-' * display_width)
-            for line in info:
-                print(line)
-        print('=' * display_width)
-        print('')
-
-    # 源码内嵌运行或 PyInstaller 环境没有安装包元数据时，使用启动器注入的版本。
-    try:
-        local_version = meta.version('javsp')
-    except meta.PackageNotFoundError:
-        local_version = getattr(sys, 'javsp_version', '1.8.0')
-    if local_version == "":
-        return
-    # 检查更新
-    if allow_check:
-        api_url = 'https://api.github.com/repos/Yuukiy/JavSP/releases/latest'
-        release_url = 'https://github.com/Yuukiy/JavSP/releases/latest'
-        print('正在检查更新...', end='')
-        try:
-            data = request_get(api_url, timeout=3).json()
-            latest_version = data['tag_name']
-            release_time = utc2local(data['published_at'])
-            release_date = release_time.isoformat().split('T')[0]
-            if version.parse(local_version) < version.parse(latest_version):
-                update_status = 'new_version'
-            else:
-                update_status = 'already_latest'
-        except Exception as e:
-            logger.debug('检查版本更新时出错: ' + repr(e))
-            update_status = 'fail_to_check'
-    else:
-        update_status = 'disallow'
-    # 根据检查更新的情况输出软件版本信息和更新信息
-    print(CLEAR_LINE, end='')
-    if update_status == 'disallow':
-        title = f'Jav Scraper Package: {local_version}'
-        print_header([title])
-    elif update_status == 'already_latest':
-        title = f'Jav Scraper Package: {local_version} (已是最新版)'
-        print_header([title])
-    elif update_status == 'fail_to_check':
-        release_url_mirror = 'https://hub.fastgit.xyz/Yuukiy/JavSP/releases/latest'
-        titles = [f'Jav Scraper Package: {local_version}']
-        info = ['检查更新失败，请前往以下地址查看最新版本:', '  '+release_url,
-                '如果你打不开上面的地址，也可以尝试访问镜像站点:', '  '+release_url_mirror]
-        print_header(titles, info)
-    elif update_status == 'new_version':
-        titles = [f'Jav Scraper Package: {local_version}']
-        titles.append(f'↓ 有新版本可下载: {latest_version} ↓')
-        titles.append(release_url)
-        # 提取changelog消息
-        try:
-            enable_msg_head = True
-            lines = data['body'].splitlines()
-            changelog = [f'更新时间: {release_date}']
-            for line in lines:
-                if line.startswith('## '):
-                    enable_msg_head = False
-                    changelog.append(Style.BRIGHT + line[3:] + Style.RESET_ALL)
-                elif line.startswith('- '):
-                    enable_msg_head = False
-                    changelog.append(line)
-                elif enable_msg_head:
-                    changelog.append(line)
-            print_header(titles, changelog)
-        except:
-            print_header(titles)
-        # 尝试自动更新
-        if auto_update:
-            try:
-                logger.info('尝试自动更新到新版本: ' + latest_version + " （按'Ctrl+C'取消）")
-                download_update(data)
-            except KeyboardInterrupt:
-                logger.info('用户取消更新')
-            except Exception as e:
-                logger.warning('自动更新失败，请重启程序再试或者手动下载更新')
-                logger.debug(e, exc_info=True)
-            finally:
-                print()     # 输出空行，作为新旧程序的分隔
-
-
-def download_update(rel_info):
-    """下载版本更新
-
-    Args:
-        rel_info (json): 调用Github API得到的最新版的release信息
-    """
-    if rel_info.get('assets') and getattr(sys, 'frozen', False):
-        down_url = rel_info['assets'][0]['browser_download_url']
-        asset_name = rel_info['assets'][0]['name']
-        desc = '下载更新' if shutil.get_terminal_size().columns < 120 else '下载更新: '+asset_name
-        download(down_url, asset_name, desc=desc)
-        if os.path.exists(asset_name):
-            # 备份原有的程序
-            basepath, ext = os.path.splitext(sys.executable)
-            backup_name = basepath + '_backup' + ext
-            if os.path.exists(backup_name):
-                os.remove(backup_name)
-            os.rename(sys.executable, backup_name)
-            # 解压下载的zip文件
-            with zipfile.ZipFile(asset_name, 'r') as zip_ref:
-                zip_ref.extractall()
-            logger.info('更新完成，启动新版本程序...')
-            args = [sys.executable] + sys.argv[1:]
-            p = subprocess.Popen(args, start_new_session=True)
-            p.wait()
-            p.terminate()
-            sys.exit(0)
-
-
-if __name__ == "__main__":
-    setattr(sys, 'javsp_version', 'v0')
-    check_update()

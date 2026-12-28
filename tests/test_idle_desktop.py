@@ -244,7 +244,7 @@ class DesktopEntrypointTests(unittest.TestCase):
         self.assertEqual([call for call in calls if call.startswith('Xvfb')], [])
         self.assertEqual([call for call in calls if call.startswith('x11vnc')], [])
         supervisors = [call for call in calls if call.startswith('python') and 'desktop-supervisor' in call]
-        servers = [call for call in calls if call.startswith('python') and 'app_supervisor' in call]
+        servers = [call for call in calls if call.startswith('python') and 'javsp_web.server' in call]
         self.assertEqual(len(supervisors), 1, calls)
         self.assertEqual(len(servers), 1, calls)
 

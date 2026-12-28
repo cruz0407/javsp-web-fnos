@@ -499,7 +499,7 @@ class Servers:
             "JAVSP_FNOS_BRIDGE_ENABLED": "0",
         })
         py_env.update(self.py_env)
-        # Production entry: app_supervisor spawns `python -m javsp_web.server`;
+        # Production entry: Python entrypoint runs `python -m javsp_web.server`;
         # GO entry: javsp-go with the same flags as docker-entrypoint-go.sh.
         self.procs.append(subprocess.Popen(
             [sys.executable, "-m", "javsp_web.server"],

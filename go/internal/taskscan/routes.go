@@ -29,7 +29,7 @@ func (s *Service) RegisterHandlers(manager *tasks.Manager) {
 // RegisterRoutes mounts the B1 routes on mux and registers the scan/gap task
 // handlers on Deps.Manager. Each route is wrapped with Deps.Guard (the
 // coordinator's frozen-route auth wrapper) when provided. The returned Service
-// exposes AutoScrapeTick / UpdaterTick for the A2 scheduler and Close.
+// exposes AutoScrapeTick for the A2 scheduler and Close.
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	if mux == nil {
 		return
@@ -49,11 +49,6 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/auto-scrape-schedules/{schedule_id}/run", s.guard("POST", "/api/auto-scrape-schedules/{schedule_id}/run", http.HandlerFunc(s.handleScheduleRun)))
 	mux.Handle("DELETE /api/auto-scrape-schedules/{schedule_id}/runs/{run_id}", s.guard("DELETE", "/api/auto-scrape-schedules/{schedule_id}/runs/{run_id}", http.HandlerFunc(s.handleScheduleRunDelete)))
 	mux.Handle("GET /api/download-auto-scrape-runs", s.guard("GET", "/api/download-auto-scrape-runs", http.HandlerFunc(s.handleDownloadAutoScrapeRuns)))
-
-	mux.Handle("GET /api/update", s.guard("GET", "/api/update", http.HandlerFunc(s.handleUpdateStatus)))
-	mux.Handle("POST /api/update/check", s.guard("POST", "/api/update/check", http.HandlerFunc(s.handleUpdateCheck)))
-	mux.Handle("POST /api/update/apply", s.guard("POST", "/api/update/apply", http.HandlerFunc(s.handleUpdateApply)))
-	mux.Handle("PUT /api/update/settings", s.guard("PUT", "/api/update/settings", http.HandlerFunc(s.handleUpdateSettings)))
 }
 
 // RegisterRoutes builds the service and mounts every B1 route on mux.

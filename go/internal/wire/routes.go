@@ -1515,15 +1515,6 @@ func (a *App) autoScrapeTick(ctx context.Context) error {
 	return err
 }
 
-// updaterTick runs the B1 application-update checker (taskscan.UpdaterTick:
-// check_enabled + interval + auto_update). Nil-safe when B1 is not wired.
-func (a *App) updaterTick(ctx context.Context) error {
-	if a.TaskScan == nil {
-		return nil
-	}
-	return a.TaskScan.UpdaterTick(ctx)
-}
-
 // sourceHealthTick carries the source_health._scheduler_loop body: when
 // auto-probe is enabled, retry open breakers whose cooldown expired (force,
 // origin=probe) and run the periodic active-source trial every

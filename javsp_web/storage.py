@@ -35,7 +35,6 @@ MEDIA_SERVERS_FILE = DATA_DIR / "media-servers.json"
 COOKIECLOUD_FILE = DATA_DIR / "cookiecloud.json"
 CUSTOM_CRAWLERS_DIR = DATA_DIR / "crawlers"
 CRAWLER_SETTINGS_FILE = DATA_DIR / "crawler-settings.json"
-UPDATE_SETTINGS_FILE = DATA_DIR / "update-settings.json"
 FFMPEG_SETTINGS_FILE = DATA_DIR / "ffmpeg-settings.json"
 COLLECTION_RULES_FILE = DATA_DIR / "collection-rules.json"
 _lock = threading.RLock()
@@ -134,26 +133,6 @@ def ensure_seed_data() -> None:
             )
 
 
-def get_update_settings() -> dict[str, Any]:
-    ensure_seed_data()
-    with _lock:
-        saved = _read_json(UPDATE_SETTINGS_FILE, {})
-        if not isinstance(saved, dict):
-            saved = {}
-        try:
-            interval = max(1, min(168, int(saved.get("check_interval_hours", 24))))
-        except (TypeError, ValueError):
-            interval = 24
-        return {
-            "check_enabled": bool(saved.get("check_enabled", True)),
-            "auto_update": bool(saved.get("auto_update", False)),
-            "experience_program": bool(saved.get("experience_program", os.environ.get("JAVSP_WEB_RELEASE_LABEL", "").lstrip("vV").startswith("bata."))),
-            "check_interval_hours": interval,
-            "last_check_at": str(saved.get("last_check_at") or ""),
-            "last_result": saved.get("last_result") if isinstance(saved.get("last_result"), dict) else {},
-        }
-
-
 def get_ffmpeg_settings() -> dict[str, Any]:
     from .ffmpeg_hwaccel import normalize_mode
     with _lock:
@@ -175,22 +154,6 @@ def save_ffmpeg_settings(mode: str) -> dict[str, Any]:
         record = dict(get_ffmpeg_settings(), mode=normalize_mode(mode), updated_at=now_iso())
         _write_json(FFMPEG_SETTINGS_FILE, record)
         return record
-
-
-def save_update_settings(settings: dict[str, Any]) -> dict[str, Any]:
-    with _lock:
-        current = get_update_settings()
-        for key in ('check_enabled', 'auto_update', 'experience_program'):
-            current[key] = bool(settings.get(key, current[key]))
-        current['check_interval_hours'] = max(1, min(168, int(settings.get('check_interval_hours', current['check_interval_hours']))))
-        if current['auto_update']:
-            current['check_enabled'] = True
-        if 'last_check_at' in settings:
-            current['last_check_at'] = str(settings.get('last_check_at') or '')
-        if isinstance(settings.get('last_result'), dict):
-            current['last_result'] = settings['last_result']
-        _write_json(UPDATE_SETTINGS_FILE, current)
-        return current
 
 
 def list_users() -> list[dict[str, Any]]:

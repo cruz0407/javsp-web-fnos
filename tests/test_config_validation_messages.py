@@ -38,6 +38,13 @@ class ConfigValidationMessagesTests(unittest.TestCase):
         validate_config_data(self.config)
         self.assertEqual(self.config, original)
 
+    def test_retired_update_flags_are_not_required_or_consumed(self):
+        self.assertEqual(set(self.config['other']), {'interactive'})
+        self.config['other'].update(check_update=True, auto_update=True)
+        validate_config_data(self.config)
+        from javsp.config import Other
+        self.assertEqual(Other.model_validate(self.config['other']).model_dump(), {'interactive': True})
+
     def test_media_type_list_and_boolean_errors_name_the_fields(self):
         self.config['scanner']['media_types'] = 'private-test-secret'
         self.config['translator']['fields']['plot'] = 'private-test-secret'

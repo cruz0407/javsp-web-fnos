@@ -1,5 +1,7 @@
 # 阶段A·整合 A5（item 189）交付报告：main.go wiring + 契约收敛 + stub 补齐 + 组合验证
 
+> 历史记录：[295](../../../docs/reports/295-inapp-update.md) 已删除旧应用更新路由和定时检查。下文路由表和测试结果仅对应当时版本。
+
 - 分支：`cruz0407/189-a5-integrate`（最终 wiring 轮基线 `cruz0407/189-go-dev@3f8e170a`：A1-A5 + B1 `42c06fd2` + B2 `fc768483` + B3 `241fa362` + B4a/b/c/d 全部包已合入 dev）
 - **最终状态：231 条冻结路由全部挂载，0 条 501 stub**（38 A1 + 193 wire 挂载），诚实缺口见 §4.2。
 - 只改：`go/main.go`、`go/internal/contracts/`（新增 `pyjson` 子包）、新增 `go/internal/wire/`、`go/go.mod`+`go/go.sum`（tidy）、`.gitattributes`（testdata 行尾修复）；第二轮 B2 wiring 另改：`go/internal/wire/{app,routes,discovery,app_test}.go`、新增 `go/internal/wire/serve.go`（真实监听 bug 修复，见 §3.6）、`go/main.go`（改调 `ServePlan`）、`go/internal/discovery/ranking.go`（新增 `RegisterProvider`/`Sources` seam + `provider_seam_test.go`）；第三轮 B1 wiring 只改 `go/internal/wire/{app,routes,adapters,app_test}.go`；第四轮 B3 wiring 改 `go/internal/wire/{app,app_test}.go` **+ 一个 A2 真 bug 修复**：`go/internal/tasks/queue.go`（`Manager.Enqueue` 深拷贝任务，见 §3.9）与新增 `go/internal/tasks/enqueue_copy_test.go`（未改 artwork / imagesearch / httpsrv / main.go / go.mod）；**第五轮（最终 wiring）** 改 `go/internal/wire/{app,adapters,app_test}.go` + `go/internal/httpsrv/{yamlmini.go,config_validation.go}`（两处最小修复，§3.11）+ 新增 `go/internal/httpsrv/config_fixes_test.go`；未改 B4 各包 / tasks / fnos / sidecar / discovery / main.go / go.mod；`httpsrv` / `tasks` 仅做 `contracts/pyjson` 的 **import/别名替换**（不改逻辑）；`httpsrv/library.go` 删除一行 `rawJSON` 类型声明（改为 `pyjson.RawJSON` 别名）；A1/A2/A3/A4 与 B1/B3 其余包内部一律未改。

@@ -75,7 +75,7 @@ type App struct {
 	Verif         *verif.Service
 
 	// B1 collaborator: scrape triggering / smart plan / batch retry /
-	// auto-scrape schedules / scrape status / app updater. It also owns the
+	// auto-scrape schedules / scrape status. It also owns the
 	// "scan" and "gap" task handlers registered on Manager.
 	TaskScan *taskscan.Service
 
@@ -548,8 +548,6 @@ func New(opts Options) (*App, error) {
 	app.TaskScan = taskscan.RegisterRoutes(outer, taskscan.Deps{
 		DataDir:        opts.DataDir,
 		VendorDir:      opts.VendorDir,
-		Version:        opts.Version,
-		ReleaseLabel:   opts.ReleaseLabel,
 		Data:           app.Data,
 		Tasks:          app.Tasks,
 		Manager:        app.Manager,
@@ -1250,7 +1248,6 @@ func (a *App) buildScheduler() {
 			a.CookieSync.SchedulerTick()
 			return nil
 		},
-		a.updaterTick,
 		healthTick,
 		func(ctx context.Context) error {
 			_, err := a.Subscriptions.Enqueue(true)
