@@ -32,7 +32,10 @@ def candidate(root, floor):
     data = (root / 'release.json').read_bytes()
     authenticate(data, None, root / 'release.pem', root / 'release.json.sig')
     meta = upgrade['validate'](json.loads(data))
-    check(version(meta['version']) > version(floor) and meta.get('minimum_tool', 1) == 1, 'version')
+    check(meta['repository'] == 'ghcr.io/' + upgrade['REPO'] and meta['data_schema'] == 'candidate-copy'
+          and meta['rollback'] == 'before-release-only', 'release contract')
+    check(version(meta['version']) > version(floor) and type(meta['minimum_tool']) is int
+          and meta['minimum_tool'] == 1, 'version')
     check(all(type(meta[k]) is int and meta[k] > 0 for k in ('unpack', 'size'))
           and re.fullmatch('[0-9a-f]{64}', meta['sha256'])
           and (root / 'image.tar.gz').stat().st_size == meta['size'], 'archive')
@@ -85,9 +88,16 @@ class Site:
         self.cfg = json.loads((config / 'site.json').read_bytes())
         self.docker = upgrade['docker']
         self.project = Project(self.cfg, state, self.docker, config / 'site.json')
+        self.approved = self.input_hashes()
+
+    def input_hashes(self):
+        from fnos_release import sha
+        return [sha(path) for path in self.project.inputs]
+
+    def isolation(self):
         for source, _ in self.cfg['mounts'].values():
             root = Path(source).resolve(strict=True)
-            for path in [config, state, TOOL.parent, *self.project.inputs]:
+            for path in [self.config, self.state, TOOL.parent, *self.project.inputs]:
                 check(not path.resolve().is_relative_to(root), 'unsafe mount')
 
     def project_for(self, current):
@@ -97,6 +107,8 @@ class Site:
         return Project(cfg, self.state, self.docker, self.config / 'site.json')
 
     def observe(self, current):
+        self.isolation()
+        check(self.input_hashes() == self.approved, 'site approval changed')
         upgrade['local_socket']()
         project = self.project_for(current)
         container = project.healthy_current()
@@ -132,6 +144,23 @@ class Site:
             state.mkdir(mode=0o700)
             result = switch(tx, stage)
             stage('verify_' + result)
+            self.finish(tx, result)
+            return result
+
+    def reconcile(self, job, current):
+        # Local administrator only, after checking freeze and journal out of band.
+        with exclusive(self.project.files[0].parent):
+            self.isolation()
+            upgrade['local_socket']()
+            work = self.state / job['id']
+            tx = Transaction(work / 'site.json', work / 'cutover', self.docker)
+            result = tx.journal.get('stage')
+            check(result in ('live', 'restored') and tx.journal['old'] == current['id']
+                  and tx.journal['new'] == job['meta']['config']
+                  and tx.cfg == self.project_for(current).cfg | {'image': upgrade['tag'](job['meta']),
+                                                               'id': job['meta']['config']}, 'unresolved')
+            tx.unchanged()
+            tx.health('live' if result == 'live' else 'old')
             self.finish(tx, result)
             return result
 
@@ -176,6 +205,9 @@ class Manager:
         self.tickets = {}
         self.ledger = json.loads(self.path.read_bytes())
         self.jobs = self.ledger['jobs']
+        known = {job['id'] for job in self.jobs}
+        check(all(p.name in known or p == self.path for p in state.iterdir()), 'unexpected state entry')
+        check(all(job['stage'] in TERMINAL - {'manual'} for job in self.jobs[:-1]), 'unresolved prior job')
         if self.jobs and self.jobs[-1]['stage'] not in TERMINAL:
             self.record('manual')
 
@@ -183,7 +215,11 @@ class Manager:
         job = self.jobs[-1]
         job['stage'] = stage
         job['events'].append([stage, int(time.time())])
-        save(self.path, self.ledger)
+        try:
+            save(self.path, self.ledger)
+        except Exception:
+            job['stage'] = 'manual'
+            raise
 
     def eligible(self):
         current = self.ledger['current']
@@ -248,8 +284,19 @@ class Manager:
             stage('blocked' if job['stage'] in ('prepare', 'doctor') else 'manual')
             return
         with self.lock:
-            if outcome == 'live':
-                current.update(version=job['meta']['version'], id=job['meta']['config'])
-            mode = 'live' if outcome == 'live' else 'old'
-            current['override'] = str(self.path.parent / job['id'] / 'cutover' / (mode + '.json'))
-            self.record(outcome)
+            self.complete(job, current, outcome)
+
+    def reconcile(self, task):
+        with self.lock:
+            job = self.jobs[-1]
+            check(job['stage'] == 'manual' and job['id'] == task, 'wrong task')
+            current = self.ledger['current']
+            self.complete(job, current, self.site.reconcile(job, current))
+
+    def complete(self, job, current, outcome):
+        check(outcome in ('live', 'restored'), 'unresolved')
+        if outcome == 'live':
+            current.update(version=job['meta']['version'], id=job['meta']['config'])
+        mode = 'live' if outcome == 'live' else 'old'
+        current['override'] = str(self.path.parent / job['id'] / 'cutover' / (mode + '.json'))
+        self.record(outcome)

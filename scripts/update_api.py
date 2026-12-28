@@ -172,6 +172,7 @@ def main(args):
         raise RuntimeError('Linux administrator required')
     with exclusive(STATE):
         if args == ['credential']:
+            check(sys.stdin.isatty(), 'interactive terminal required')
             secret = getpass.getpass('New independent random admin secret (64 hex): ')
             check(re.fullmatch('[0-9a-f]{64}', secret) and secret == getpass.getpass('Confirm: '), 'invalid secret')
             save(CONFIG / 'admin.json', verifier(secret))
@@ -179,7 +180,10 @@ def main(args):
         if len(args) == 3 and args[0] == 'init':
             initialize(STATE, args[1], args[2])
             return
-        check(args == ['serve'], 'expected credential, init VERSION ID, or serve')
+        if len(args) == 2 and args[0] == 'reconcile':
+            Manager(STATE, Site(CONFIG, STATE)).reconcile(args[1])
+            return
+        check(args == ['serve'], 'expected credential, init VERSION ID, reconcile TASK or serve')
         config = settings('manager.json')
         check(config['enabled'] is True, 'management disabled')
         check(os.getenv('LISTEN_PID') == str(os.getpid()) and os.getenv('LISTEN_FDS') == '1', 'socket activation required')

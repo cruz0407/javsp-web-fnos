@@ -18,6 +18,8 @@ NEW = 'sha256:' + '2' * 64
 
 def release(version='v1.2.4'):
     return {'schema': 1, 'platform': 'linux/amd64', 'version': version, 'revision': 'a' * 40,
+            'repository': 'ghcr.io/cruz0407/javsp-web-fnos', 'data_schema': 'candidate-copy',
+            'rollback': 'before-release-only', 'minimum_tool': 1,
             'config': NEW, 'manifest': OLD, 'index': NEW, 'size': 8, 'unpack': 10, 'sha256': 'b' * 64}
 
 
@@ -40,7 +42,8 @@ def signed(tmp_path):
 
 def test_real_signature_required_even_with_valid_json(tmp_path, signed):
     assert host.candidate(tmp_path, 'v1.2.3')['config'] == NEW
-    for change in [{'platform': 'linux/arm64'}, {'version': 'v1.2.3'}, {'version': 'v1.1.99'},
+    for change in [{'repository': 'other.invalid'}, {'rollback': 'always'}, {'platform': 'linux/arm64'},
+                   {'version': 'v1.2.3'}, {'version': 'v1.1.99'},
                    {'version': 'v1.2.4-rc1'}, {'config': 'bad'}, {'minimum_tool': 2}]:
         signed(**change)
         with pytest.raises(ValueError):
@@ -100,6 +103,12 @@ def manager(tmp_path):
     return host.Manager(tmp_path, FakeSite())
 
 
+def test_orphan_state_blocks_startup(manager, tmp_path):
+    (tmp_path / 'abandoned').mkdir()
+    with pytest.raises(ValueError):
+        host.Manager(tmp_path, manager.site)
+
+
 def test_replay_conflict_restart(manager, tmp_path):
     manager.site.gate.clear()
     ticket = manager.status()['ticket']
@@ -117,6 +126,17 @@ def test_replay_conflict_restart(manager, tmp_path):
     assert restarted.status()['current']['id'] == NEW
     assert restarted.status()['job']['stage'] == 'live'
     assert not restarted.status().get('ticket')
+
+
+def test_ticket_bound_to_session_and_expiry(manager, monkeypatch):
+    ticket = manager.status('one')['ticket']
+    with pytest.raises(host.Conflict):
+        manager.submit(ticket, 'two')
+    ticket = manager.status('two')['ticket']
+    monkeypatch.setattr(host.time, 'monotonic', lambda: float('inf'))
+    with pytest.raises(host.Conflict):
+        manager.submit(ticket, 'two')
+    assert not manager.site.calls
 
 
 def test_candidate_change_and_ticket_forgery(manager):
@@ -167,6 +187,46 @@ def test_cutover_failure_does_not_repeat_rollback(journal):
         with pytest.raises(RuntimeError):
             host.switch(tx, lambda _: None)
     tx.rollback.assert_not_called()
+
+
+def test_manual_reconciliation_requires_closed_journal_and_host_evidence(manager, tmp_path):
+    manager.site.outcome = 'interrupted'
+    task = manager.submit(manager.status()['ticket'])
+    manager.worker.join(5)
+    manager.site.reconcile = Mock(side_effect=ValueError('pending'))
+    with pytest.raises(ValueError):
+        manager.reconcile(task)
+    assert not manager.status().get('ticket')
+    manager.site.reconcile = Mock(return_value='restored')
+    with pytest.raises(ValueError):
+        manager.reconcile('different')
+    manager.reconcile(task)
+    assert host.Manager(tmp_path, manager.site).status()['job']['stage'] == 'restored'
+
+
+def test_site_pipeline_passes_only_pinned_local_archive_and_checks_doctor(tmp_path, monkeypatch):
+    from contextlib import nullcontext
+    site = host.Site.__new__(host.Site)
+    site.config = tmp_path
+    site.state = tmp_path
+    site.project = Mock(files=[tmp_path / 'compose'])
+    site.observe = Mock()
+    site.project_for = Mock(return_value=Mock(cfg={'project': 'sample'}))
+    site.candidate = Mock(return_value=release() | {'pin': 'd' * 64})
+    site.finish = Mock()
+    job = {'meta': site.candidate(), 'id': 'task'}
+    site.docker = Mock()
+    monkeypatch.setattr(host, 'exclusive', lambda _: nullcontext())
+    invoke = Mock(side_effect=[b'', b'{"schema":1,"status":"ok","checks":{}}'])
+    monkeypatch.setattr(host, 'invoke', invoke)
+    phases = []
+    with pytest.raises(ValueError):
+        site.run_update(job, {}, phases.append)
+    assert phases == ['doctor'] and not site.finish.called
+    prepare = invoke.call_args_list[0].args
+    assert prepare == ('prepare', '--release', tmp_path / 'release.json', '--key', tmp_path / 'release.pem',
+                       '--pin', 'd' * 64, '--file', tmp_path / 'image.tar.gz')
+    assert invoke.call_args_list[1].args[:2] == ('doctor', '--json')
 
 
 def test_fixed_tool_invocation(tmp_path, monkeypatch):
