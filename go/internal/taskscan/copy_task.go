@@ -447,7 +447,7 @@ func (s *Service) fetchTaskCopy(ctx context.Context, m *tasks.Manager, task task
 		return copyFetched{}, &copyGenericError{message: err.Error(), typeName: "TypeError"}
 	}
 	enabled, timeout := s.taskNetworkOptions(task)
-	runCtx, cancel := context.WithTimeout(ctx, copySidecarTimeout(network, enabled, timeout))
+	runCtx, cancel := context.WithTimeout(tasks.CopyFetchContext(ctx), copySidecarTimeout(network, enabled, timeout))
 	defer cancel()
 	output, runErr := s.copySidecar(runCtx, encoded, s.handlerEnv(m, task))
 	output = strings.ToValidUTF8(output, "\uFFFD")
@@ -475,6 +475,9 @@ func (s *Service) fetchTaskCopy(ctx context.Context, m *tasks.Manager, task task
 		return copyFetched{}, &copyGenericError{message: err.Error(), typeName: "RuntimeError"}
 	}
 	attempts := toAttemptRows(parsed["attempts"])
+	for _, row := range attempts {
+		tasks.CountCopyAttempt(ctx, attemptResultText(row))
+	}
 	errorText := textOf(parsed["error"])
 	switch textOf(parsed["error_kind"]) {
 	case "copy":

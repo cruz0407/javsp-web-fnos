@@ -28,11 +28,14 @@ var opTopLevelKeys = map[string]bool{
 	"anon_before_bytes": true, "anon_after_bytes": true, "anon_delta_bytes": true,
 	"current_before_bytes": true, "current_after_bytes": true, "current_delta_bytes": true,
 	"pages_reduced": true,
-	"samples": true, "burst_ms": true, "end_reason": true,
+	"samples":       true, "burst_ms": true, "end_reason": true,
 	"short_lived_count": true, "short_lived": true, "kinds": true,
 	"cgroup_before": true, "cgroup_after": true, "cgroup_delta": true,
 	"failures": true, "frames": true, "columns": true, "exit_code": true,
 	"index": true, "pid": true, "supported": true,
+	"queue_wait_ms": true, "batch_blocked": true,
+	"copy_success": true, "copy_not_found": true, "copy_empty": true, "copy_mismatch": true, "copy_verification": true,
+	"copy_timeout": true, "copy_network": true, "copy_parse": true, "copy_other": true,
 }
 
 var opDeniedKeys = map[string]bool{
@@ -264,6 +267,18 @@ func buildOpRecord(kind string, fields map[string]any, now time.Time) []byte {
 			continue
 		}
 		var clean any
+		switch {
+		case lower == "batch_blocked":
+			if _, ok := value.(bool); !ok {
+				continue
+			}
+		case lower == "queue_wait_ms" || strings.HasPrefix(lower, "copy_"):
+			switch value.(type) {
+			case int, int64:
+			default:
+				continue
+			}
+		}
 		switch lower {
 		case "task_id", "task_type", "operation", "op", "status", "stage", "kind", "source", "mode", "trigger", "end_reason":
 			text, ok := value.(string)

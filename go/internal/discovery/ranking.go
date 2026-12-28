@@ -3,7 +3,6 @@ package discovery
 import (
 	"encoding/json"
 	"fmt"
-	"hash/fnv"
 	"os"
 	"sort"
 	"strconv"
@@ -28,6 +27,23 @@ type rankingFailure struct {
 	code  string
 }
 
+// Closing done publishes the result to overlapping readers. A zero
+// written generation means the waiter must retry the normal selection loop.
+type rankingFlight struct {
+	done                    chan struct{}
+	forced                  bool
+	url                     string
+	base, snapshot, written int
+	timestamp               float64
+}
+
+func (f *rankingFlight) matches(entry map[string]any, pair [2]string, generation, snapshot int, stamp *float64) bool {
+	if f == nil || f.written == 0 || f.written != generation || f.snapshot != snapshot {
+		return false
+	}
+	return stamp != nil && *stamp == f.timestamp && entry["source"] == pair[0] && entry["period"] == pair[1] && entry["url"] == f.url && entry["is_complete"] == true
+}
+
 // RankingCache mirrors discovery.RankingCache with store vs store_first_page
 // and _supersede_verifications semantics (risk #11).
 type RankingCache struct {
@@ -37,9 +53,9 @@ type RankingCache struct {
 	Clock       func() float64
 	TTL         float64
 	fileLock    sync.Mutex
-	locks       [16]sync.Mutex
+	stateMu     sync.Mutex // shared maps and whole-file read/modify/write; never held for Fetch
 	failures    map[[2]string]rankingFailure
-	inflight    map[[2]string]chan struct{}
+	inflight    map[[2]string]*rankingFlight
 	generations map[string]int
 	providerMu  sync.Mutex
 	providers   []RankingProvider
@@ -49,7 +65,7 @@ func NewRankingCache(path string, fetch func(string) (string, error)) *RankingCa
 	return &RankingCache{
 		Path: path, Fetch: fetch, Clock: func() float64 { return float64(time.Now().UnixNano()) / 1e9 },
 		TTL: RankingTTLSeconds, failures: map[[2]string]rankingFailure{},
-		inflight: map[[2]string]chan struct{}{}, generations: map[string]int{},
+		inflight: map[[2]string]*rankingFlight{}, generations: map[string]int{},
 	}
 }
 
@@ -65,12 +81,6 @@ func (c *RankingCache) ttl() float64 {
 		return RankingTTLSeconds
 	}
 	return c.TTL
-}
-
-func (c *RankingCache) lockIndex(key [2]string) int {
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(key[0] + ":" + key[1]))
-	return int(h.Sum32() % 16)
 }
 
 func (c *RankingCache) provided(source string) (RankingProvider, map[string]any) {
@@ -212,11 +222,12 @@ func (c *RankingCache) writeStoredLocked(stored map[string]any) error {
 	return sidecar.WriteFileAtomic(c.Path, payload, 0o644)
 }
 
-func (c *RankingCache) put(key string, entry map[string]any) {
+func (c *RankingCache) put(key string, entry map[string]any) bool {
 	stored := c.readStored()
 	stored[key] = entry
-	_ = c.writeStoredLocked(stored)
-	c.generations[key] = c.generations[key] + 1
+	err := c.writeStoredLocked(stored)
+	c.generations[key]++
+	return err == nil
 }
 
 // Get mirrors RankingCache.get. refresh bypasses TTL/throttle but still merges
@@ -258,11 +269,11 @@ func (c *RankingCache) Get(source string, period *string, refresh bool) (map[str
 	keyPair := [2]string{source, resolvedPeriod}
 	key := cacheKey(source, resolvedPeriod)
 	url := c.ChartURL(source, resolvedPeriod)
-	lock := &c.locks[c.lockIndex(keyPair)]
+	lock := &c.stateMu
 	paged := PagedSources[source]
 	var generation, snapshotGeneration int
 	var baseTimestamp *float64
-	var ownedWait chan struct{}
+	var ownedWait, joined *rankingFlight
 
 	for {
 		lock.Lock()
@@ -287,6 +298,13 @@ func (c *RankingCache) Get(source string, period *string, refresh bool) (map[str
 			errMsg, _ = entry["error"].(string)
 			code, _ = entry["error_code"].(string)
 		}
+		// Re-read the committed board instead of sharing a mutable response.
+		if !hasFailure && errMsg == "" && code == "" && joined.matches(entry, keyPair, generation, snapshotGeneration, baseTimestamp) {
+			view := c.view(source, resolvedPeriod, url, entry, "", "")
+			lock.Unlock()
+			return view, nil
+		}
+		joined = nil
 		if !refresh && hasFailure && now < failure.at+60 {
 			errMsg, code = failure.error, failure.code
 			if entry == nil {
@@ -333,7 +351,7 @@ func (c *RankingCache) Get(source string, period *string, refresh bool) (map[str
 		}
 		waiting, exists := c.inflight[keyPair]
 		if !exists {
-			waiting = make(chan struct{})
+			waiting = &rankingFlight{done: make(chan struct{}), forced: refresh, url: url, base: generation, snapshot: snapshotGeneration}
 			c.inflight[keyPair] = waiting
 			ownedWait = waiting
 			lock.Unlock()
@@ -341,7 +359,10 @@ func (c *RankingCache) Get(source string, period *string, refresh bool) (map[str
 		}
 		lock.Unlock()
 		select {
-		case <-waiting:
+		case <-waiting.done:
+			if refresh && waiting.forced && waiting.url == url && waiting.base == generation && waiting.snapshot == snapshotGeneration {
+				joined = waiting
+			}
 		case <-time.After(30 * time.Second):
 		}
 	}
@@ -377,7 +398,7 @@ func (c *RankingCache) Get(source string, period *string, refresh bool) (map[str
 		lock.Lock()
 		delete(c.inflight, keyPair)
 		if ownedWait != nil {
-			close(ownedWait)
+			close(ownedWait.done)
 		}
 		lock.Unlock()
 	}()
@@ -473,7 +494,11 @@ func (c *RankingCache) Get(source string, period *string, refresh bool) (map[str
 		"source": source, "period": resolvedPeriod, "is_complete": true,
 		"error": "", "error_code": "",
 	}
-	c.put(key, entry)
+	saved := c.put(key, entry)
+	if saved && !changed && refresh && c.generations[firstPageKey(source, resolvedPeriod)] == snapshotGeneration {
+		ownedWait.written = c.generations[key]
+		ownedWait.timestamp = entry["timestamp"].(float64)
+	}
 	c.dropFirstPage(source, resolvedPeriod)
 	delete(c.failures, keyPair)
 	view := c.view(source, resolvedPeriod, url, entry, "", "")
@@ -637,9 +662,8 @@ func (c *RankingCache) ImportVerified(source, period, content, rawURL string, pa
 	if operationID != "" {
 		entry["operation_id"] = operationID
 	}
-	lock := &c.locks[c.lockIndex([2]string{source, period})]
-	lock.Lock()
-	defer lock.Unlock()
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
 	if notBefore != nil {
 		if current := c.storedTimestampLocked(source, period); current != nil && *current > *notBefore {
 			return c.storedViewLocked(source, period, rawURL), nil
@@ -705,9 +729,8 @@ func (c *RankingCache) ImportVerifiedBoard(source, period string, rows []map[str
 	if operationID != "" {
 		entry["operation_id"] = operationID
 	}
-	lock := &c.locks[c.lockIndex([2]string{source, period})]
-	lock.Lock()
-	defer lock.Unlock()
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
 	if notBefore != nil {
 		if current := c.storedTimestampLocked(source, period); current != nil && *current > *notBefore {
 			return c.storedViewLocked(source, period, rawURL), nil
@@ -829,7 +852,7 @@ func (c *RankingCache) ImportItems(source, period string, items any, rawURL, imp
 	if importedBy != "" {
 		entry["imported_by"] = importedBy
 	}
-	lock := &c.locks[c.lockIndex([2]string{source, period})]
+	lock := &c.stateMu
 	lock.Lock()
 	defer lock.Unlock()
 	if scope == "first_page" {
@@ -843,7 +866,7 @@ func (c *RankingCache) ImportItems(source, period string, items any, rawURL, imp
 }
 
 // storedFailure returns the complete board's recorded refresh failure (if any).
-// Callers hold the per-board cache lock; the file lock guards the read.
+// Callers hold stateMu; the file lock guards the read.
 func (c *RankingCache) storedFailure(source, period string) map[string]any {
 	c.fileLock.Lock()
 	defer c.fileLock.Unlock()

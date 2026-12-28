@@ -561,6 +561,9 @@ func TestCopyHandlerCancelledDuringFetchMarksCancelled(t *testing.T) {
 		if _, err := env.manager.Cancel(context.Background(), "copy-cancel"); err != nil {
 			t.Error(err)
 		}
+		if ctx.Err() != context.Canceled {
+			t.Error("cancel did not interrupt the running copy sidecar")
+		}
 		return "JAVSP_WEB_COPY_TASK {\"ok\":false,\"error\":\"x\",\"error_kind\":\"copy\",\"attempts\":[]}\n", nil
 	}
 	id := env.seedTask(copyTask("copy-cancel", movie, "ABC-123", nil))

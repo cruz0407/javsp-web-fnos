@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"javsp-go/internal/httpsrv"
@@ -57,10 +58,13 @@ type Service struct {
 	cfgPath  string
 	jobsPath string
 
-	mu       sync.Mutex
-	scrapeMu sync.Mutex
-	pollMu   sync.Mutex
-	pairMu   sync.Mutex
+	mu           sync.Mutex
+	scrapeMu     sync.Mutex
+	pollMu       chan struct{} // capacity one, cancellable serial gate
+	pollers      int           // guarded by mu, includes waiters
+	pollReads    map[string]pollReceipt
+	pollSequence atomic.Uint64 // order admissions and GET completions even on coarse clocks
+	pairMu       sync.Mutex
 
 	cfg       Config
 	jobs      map[string]*Job
@@ -108,6 +112,7 @@ func New(deps Deps) *Service {
 	}
 	_ = os.MkdirAll(deps.DataDir, 0o755)
 	s := &Service{
+		pollMu:   make(chan struct{}, 1),
 		deps:     deps,
 		dataDir:  deps.DataDir,
 		cfgPath:  filepath.Join(deps.DataDir, configFileName),
@@ -269,6 +274,7 @@ func (s *Service) bumpJobGenLocked(id string) uint64 {
 	if s.jobGen == nil {
 		s.jobGen = map[string]uint64{}
 	}
+	delete(s.pollReads, id)
 	s.jobGen[id]++
 	return s.jobGen[id]
 }
@@ -956,6 +962,7 @@ func (s *Service) reconcileCreatingJob(ctx context.Context, id string) (PublicJo
 }
 
 func (s *Service) applyServiceJobLocked(job *Job, svc ServiceJob) {
+	delete(s.pollReads, job.ID)
 	if svc.Status != "" {
 		job.Status = normalizeStatus(svc.Status)
 	}
@@ -1238,42 +1245,25 @@ func (s *Service) GetJob(id string) (PublicJob, *httpsrv.HTTPError) {
 // are never contacted. Per-job poll failures are recorded as transient
 // PollError only; the local list is still returned.
 func (s *Service) RefreshActiveJobs(ctx context.Context) []PublicJob {
-	s.pollMu.Lock()
-	updated := s.refreshActiveOnce(ctx)
-	s.pollMu.Unlock()
+	since, ok := s.beginPoll(ctx)
+	if !ok {
+		return s.Jobs()
+	}
+	updated := s.refreshActiveOnce(ctx, since)
+	s.endPoll()
 	for _, id := range updated {
 		s.maybeAutoScrape(ctx, id)
 	}
 	return s.Jobs()
 }
 
-// applyServiceResponseLocked applies a remote job snapshot only when the
-// record instance, generation and service identity are unchanged and no
-// retry/cancel is in flight. It returns false when a late response must be
-// discarded.
-func (s *Service) applyServiceResponseLocked(id string, job *Job, gen uint64, identity string, svc ServiceJob) bool {
-	current := s.jobs[id]
-	if current == nil || current != job || s.currentJobGenLocked(id) != gen || s.currentServiceIdentityLocked() != identity {
-		return false
-	}
-	if s.inflightOpLocked(id) != "" {
-		return false
-	}
-	s.applyServiceJobLocked(current, svc)
-	current.PollError = ""
-	s.saveJobsLocked()
-	return true
-}
-
-func (s *Service) refreshActiveOnce(ctx context.Context) []string {
+func (s *Service) refreshActiveOnce(ctx context.Context, since uint64) []string {
 	s.mu.Lock()
 	if s.jobsFault != nil {
 		s.mu.Unlock()
 		return nil
 	}
 	cfg := s.cfg
-	client := s.client
-	identity := s.currentServiceIdentityLocked()
 	activeIDs := make([]string, 0)
 	if cfg.Enabled && cfg.connected() {
 		for id, job := range s.jobs {
@@ -1309,23 +1299,7 @@ func (s *Service) refreshActiveOnce(ctx context.Context) []string {
 			s.mu.Unlock()
 			continue
 		}
-		gen := s.currentJobGenLocked(id)
-		remoteID := remoteJobID(job)
-		s.mu.Unlock()
-		svc, err := client.getJob(ctx, remoteID)
-		if err != nil {
-			s.mu.Lock()
-			current := s.jobs[id]
-			if current == job && s.currentJobGenLocked(id) == gen && s.currentServiceIdentityLocked() == identity && s.inflightOpLocked(id) == "" {
-				current.PollError = asServiceError(err).Message
-				current.UpdatedAt = nowUnix(s.deps.Now)
-				s.saveJobsLocked()
-			}
-			s.mu.Unlock()
-			continue
-		}
-		s.mu.Lock()
-		if s.applyServiceResponseLocked(id, job, gen, identity, svc) {
+		if s.pollActiveLocked(ctx, since, id, job) {
 			updated = append(updated, id)
 		}
 		s.mu.Unlock()
@@ -1487,8 +1461,11 @@ func (s *Service) ClearJobs(ids []string) (ClearResult, *httpsrv.HTTPError) {
 // PollOnce reconciles every locally tracked active job and runs pending
 // automatic scrapes. Poll failures are recorded as transient PollError only.
 func (s *Service) PollOnce(ctx context.Context) {
-	s.pollMu.Lock()
-	defer s.pollMu.Unlock()
+	since, ok := s.beginPoll(ctx)
+	if !ok {
+		return
+	}
+	defer s.endPoll()
 
 	s.mu.Lock()
 	if s.jobsFault == nil && (!s.cfg.Enabled || !s.cfg.connected()) {
@@ -1555,25 +1532,7 @@ func (s *Service) PollOnce(ctx context.Context) {
 			s.mu.Unlock()
 			continue
 		}
-		client := s.client
-		identity := s.currentServiceIdentityLocked()
-		gen := s.currentJobGenLocked(id)
-		remoteID := remoteJobID(job)
-		s.mu.Unlock()
-		svc, err := client.getJob(ctx, remoteID)
-		if err != nil {
-			s.mu.Lock()
-			current := s.jobs[id]
-			if current == job && s.currentJobGenLocked(id) == gen && s.currentServiceIdentityLocked() == identity && s.inflightOpLocked(id) == "" {
-				current.PollError = asServiceError(err).Message
-				current.UpdatedAt = nowUnix(s.deps.Now)
-				s.saveJobsLocked()
-			}
-			s.mu.Unlock()
-			continue
-		}
-		s.mu.Lock()
-		if s.applyServiceResponseLocked(id, job, gen, identity, svc) {
+		if s.pollActiveLocked(ctx, since, id, job) {
 			if current := s.jobs[id]; current != nil {
 				status := current.Scrape.Status
 				if current.Status == statusLocalDone {

@@ -68,6 +68,13 @@ type ManagerConfig struct {
 	DisableWorkerStart bool
 }
 
+// Keep monotonic queue timing out of the persisted/API task map.
+type pendingTask struct {
+	Task
+	queuedAt     time.Time
+	batchBlocked bool
+}
+
 // Manager owns the fixed worker pool, per-batch concurrency limiter, lazy start,
 // process table, cancellation markers and restart recovery (plan §7.2).
 type Manager struct {
@@ -78,7 +85,8 @@ type Manager struct {
 	stopping       bool
 	workersStarted bool
 	workerCount    int
-	pending        []Task
+	pending        []pendingTask
+	copyRuns       map[*copyRun]struct{}
 	workerBatches  map[string]int
 	// running holds the ids currently owned by a worker. primaryStarted keeps
 	// every primary (non-paired) task id that ever entered execution so its
@@ -245,8 +253,9 @@ func (m *Manager) finishTaskLocked(task Task, batch string, paired bool) {
 // takePendingExLocked mirrors tasks._take_pending_task and reports whether the
 // taken task is a paired preview child (which consumes no batch concurrency
 // slot of its own: it runs alongside its primary film task).
-func (m *Manager) takePendingExLocked() (Task, string, bool, bool) {
-	for index, task := range m.pending {
+func (m *Manager) takePendingExLocked() (pendingTask, string, bool, bool) {
+	for index, entry := range m.pending {
+		task := entry.Task
 		batch := task.String("batch_id")
 		if batch == "" {
 			batch = task.ID()
@@ -257,7 +266,7 @@ func (m *Manager) takePendingExLocked() (Task, string, bool, bool) {
 			}
 			m.pending = append(m.pending[:index], m.pending[index+1:]...)
 			m.markRunningLocked(task)
-			return task, batch, true, true
+			return entry, batch, true, true
 		}
 		limit := 1
 		if raw, ok := task.Int("task_concurrency"); ok && raw > 0 {
@@ -267,16 +276,17 @@ func (m *Manager) takePendingExLocked() (Task, string, bool, bool) {
 			m.pending = append(m.pending[:index], m.pending[index+1:]...)
 			m.workerBatches[batch]++
 			m.markRunningLocked(task)
-			return task, batch, false, true
+			return entry, batch, false, true
 		}
+		m.pending[index].batchBlocked = true
 	}
-	return nil, "", false, false
+	return pendingTask{}, "", false, false
 }
 
 // takePendingLocked mirrors tasks._take_pending_task.
 func (m *Manager) takePendingLocked() (Task, string, bool) {
-	task, batch, _, ok := m.takePendingExLocked()
-	return task, batch, ok
+	entry, batch, _, ok := m.takePendingExLocked()
+	return entry.Task, batch, ok
 }
 
 // TakePending removes the next eligible pending task (test seam).
@@ -308,7 +318,7 @@ func (m *Manager) Enqueue(task Task) {
 		}
 	}
 	m.cond.L.Lock()
-	m.pending = append(m.pending, queued)
+	m.pending = append(m.pending, pendingTask{Task: queued, queuedAt: time.Now()})
 	// A historical paired preview child enqueued after its primary already
 	// finished must still be allowed to run; terminal primaries are indexed
 	// only for this pairing case and released when the child finishes (271 07).
@@ -373,16 +383,17 @@ func (m *Manager) taskWorker(index int) {
 	defer m.wg.Done()
 	for {
 		m.cond.L.Lock()
-		selected, batch, paired, ok := m.takePendingExLocked()
+		entry, batch, paired, ok := m.takePendingExLocked()
 		for !ok {
 			if m.stopping {
 				m.cond.L.Unlock()
 				return
 			}
 			m.cond.Wait()
-			selected, batch, paired, ok = m.takePendingExLocked()
+			entry, batch, paired, ok = m.takePendingExLocked()
 		}
 		m.cond.L.Unlock()
+		selected := entry.Task
 
 		func() {
 			defer func() {
@@ -399,7 +410,7 @@ func (m *Manager) taskWorker(index int) {
 				m.cond.Broadcast()
 				m.mu.Unlock()
 			}()
-			if err := m.RunTask(context.Background(), selected); err != nil {
+			if err := m.runTask(context.Background(), entry); err != nil {
 				selected["status"] = TaskFailed
 				selected["error"] = err.Error()
 				selected["finished_at"] = m.nowISO()
@@ -627,6 +638,11 @@ func (m *Manager) Cancel(ctx context.Context, taskID string) (bool, error) {
 	if err := m.persistTask(ctx, task); err != nil {
 		return true, err
 	}
+	for run := range m.copyRuns {
+		if run.id == taskID {
+			run.cancel()
+		}
+	}
 	m.cancelPairedChildrenLocked(ctx, taskID)
 	m.cond.Broadcast()
 	return true, nil
@@ -648,7 +664,7 @@ func (m *Manager) cancelPairedChildrenLocked(ctx context.Context, primaryID stri
 			continue
 		}
 		m.cancelled[task.ID()] = true
-		m.persistCancelledLocked(ctx, task)
+		m.persistCancelledLocked(ctx, task.Task)
 	}
 	m.pending = kept
 	for childID, primary := range m.pairedRunning {
@@ -813,12 +829,24 @@ func (m *Manager) buildEnv(task Task) ([]string, error) {
 // RunTask mirrors tasks._run_task for the scrape path (plus handler dispatch and
 // incremental_check preflight).
 func (m *Manager) RunTask(ctx context.Context, task Task) error {
+	return m.runTask(ctx, pendingTask{Task: task})
+}
+func (m *Manager) runTask(ctx context.Context, entry pendingTask) error {
+	task := entry.Task
 	taskID := task.ID()
 	taskType := task.String("task_type")
 	startedAt := time.Now()
-	m.emitOperation("task_start", map[string]any{
-		"task_id": taskID, "task_type": taskType, "status": "running",
-	})
+	start := map[string]any{"task_id": taskID, "task_type": taskType, "status": "running"}
+	if !entry.queuedAt.IsZero() {
+		start["queue_wait_ms"] = startedAt.Sub(entry.queuedAt).Milliseconds()
+		start["batch_blocked"] = entry.batchBlocked
+	}
+	m.emitOperation("task_start", start)
+	var copyRunState *copyRun
+	if taskType == "copy" {
+		ctx, copyRunState = m.startCopyRun(ctx, taskID)
+		defer m.finishCopyRun(copyRunState)
+	}
 	defer func() {
 		status := string(task.Status())
 		fields := map[string]any{
@@ -827,6 +855,11 @@ func (m *Manager) RunTask(ctx context.Context, task Task) error {
 		}
 		if status == string(TaskFailed) {
 			fields["error"] = "task_failed"
+		}
+		if copyRunState != nil {
+			for k, v := range copyRunState.counts {
+				fields[k] = v
+			}
 		}
 		m.emitOperation("task_end", fields)
 	}()
