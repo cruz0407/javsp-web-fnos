@@ -4,7 +4,9 @@ import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { build } from 'vite';
 
-const phase = process.argv[2];
+// Append 305 to run the full five-width redesign matrix and its extra checks.
+const redesign = process.argv[3] === '305';
+const phase = process.argv[2] || undefined;
 assert.ok([undefined, 'before', 'after'].includes(phase));
 const origin = 'http://127.0.0.1:3040';
 const logo = await readFile('../docs/assets/javsp-logo.png');
@@ -92,7 +94,7 @@ const failures = [];
 try {
   await Promise.all([[1440,900],[768,1024],[390,844],[320,568],[1024,768]].map(async ([width,height]) => {
     for (const [scene, hash] of Object.entries(scenes)) {
-      const boundary = [320,1024].includes(width) && !['library','work','downloads','s-ffmpeg','s-memory-monitor'].includes(scene);
+      const boundary = !redesign && [320,1024].includes(width) && !['library','work','downloads','s-ffmpeg','s-memory-monitor'].includes(scene);
       if (boundary && phase === 'before') continue;
       const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce', serviceWorkers: 'block' });
       page.on('pageerror', error => failures.push([scene, error.message]));
@@ -118,8 +120,28 @@ try {
       }));
       console.log(scene, width, JSON.stringify(report));
       if (report.width !== width || !report.title || (phase !== 'before' && width <= 390 && report.targets.some(v => v < 44))) failures.push([scene, width, report]);
-      if (phase && !boundary) await page.screenshot({ path: `../docs/reports/304-ui-apple/${phase}/${scene}-${width}.png`, animations: 'disabled' });
+      if (phase && !boundary) await page.screenshot({ path: `../docs/reports/${redesign ? '305' : '304'}-ui-apple/${phase}/${scene}-${width}.png`, animations: 'disabled' });
       if (scene === 'library' && phase !== 'before') await checkLibrary(page, width);
+      if (redesign && (scene === 'library' || scene === 's-ffmpeg')) {
+        const top = await page.locator(scene === 'library' ? '.poster-artwork' : '.settings-content').first().evaluate(n => Math.round(n.getBoundingClientRect().top));
+        console.log('start', scene, width, top);
+        if (phase !== 'before') {
+          if (scene === 'library' && width >= 1024) assert.ok(top < 190, `gallery starts at ${top}`);
+          if (scene === 's-ffmpeg' && width <= 390) {
+            assert.ok(top < 245, `settings start at ${top}`);
+            const toggle = page.getByRole('button', { name: /设置分类/ });
+            assert.ok((await toggle.boundingBox()).height >= 44);
+            await toggle.focus();
+            await page.keyboard.press('Enter');
+            const link = page.locator('.settings-tabs a[href$="tab=account"]');
+            assert.ok((await link.boundingBox()).height >= 44);
+            await link.click();
+            await page.waitForURL(/tab=account$/);
+            assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+            assert.ok(await toggle.evaluate(n => n === document.activeElement));
+          }
+        }
+      }
       await page.close();
     }
   }));
