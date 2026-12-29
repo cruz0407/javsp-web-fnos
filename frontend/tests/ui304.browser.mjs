@@ -55,17 +55,37 @@ async function respond(route, scene) {
     return route.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 430"><rect width="300" height="430" fill="hsl(${195+i*41},25%,36%)"/><circle cx="${80+i*13}" cy="135" r="65" fill="#ffe5c7"/><path fill="#141a2e" opacity=".55" d="M0 240 L140 ${160+i*14} 300 245 V430 H0Z"/><path fill="#182630" d="M0 360 L300 ${170+i*19} V430 H0Z"/></svg>` });
   }
   if (path === '/api/auth/me') return route.fulfill(scene === 'login' ? { status: 401, json: {} } : { json: { username: 'demo', role: 'admin' } });
+  if (path.startsWith('/api/memory-monitor')) return route.fulfill({ json: {
+    enabled: false, lines: [], samples_written: 0, file: 'demo.jsonl', interval_seconds: 60,
+    max_file_bytes: 1048576, max_backups: 2, max_total_bytes: 3145728, max_line_bytes: 65536,
+  } });
   if (fixtures.has(path)) return route.fulfill({ json: fixtures.get(path) });
   if (path === '/api/tasks') {
     if (scene === 'loading') return;
     if (scene === 'error') return route.fulfill({ status: 400, json: { detail: '连接中断，请重试' } });
     const items = scene === 'empty' ? [] : scene === 'library' ? films : films.slice(0, scene === 'search' ? 1 : 3);
-    return route.fulfill({ json: { items, total: items.length, metrics: {}, offset: 0, limit: 12 } });
+    const metrics = { total: items.length, succeeded: items.length, cancelled: 0, executing: 0, queued: 0, failed: 0 };
+    return route.fulfill({ json: { items, total: items.length, metrics, offset: 0, limit: 12 } });
   }
   if (path === '/api/tasks/demo') return route.fulfill({ json: films[0] });
   if (['/api/users','/api/media-servers','/api/presets','/api/ai/conversations'].includes(path)) return route.fulfill({ json: [] });
   if (path === '/api/copy-crawlers') return route.fulfill({ json: { sources: [], defaults: [] } });
   return route.fulfill({ json: empty });
+}
+async function checkLibrary(page, width) {
+  const categories = page.locator('.library-categories a');
+  assert.equal(await categories.count(), 5);
+  assert.equal(await categories.evaluateAll(nodes => new Set(nodes.map(n => n.offsetTop)).size), 1);
+  const card = page.locator('.poster-card a').first();
+  assert.equal(await card.evaluate(node => getComputedStyle(node).transitionDuration), '0s');
+  if (width <= 390) {
+    await page.getByRole('button', { name: '菜单', exact: true }).click();
+    const drawer = page.getByRole('dialog', { name: '全部导航' });
+    await drawer.waitFor();
+    assert.equal(await drawer.locator('nav [aria-current="page"]').innerText(), '影片库');
+    await page.keyboard.press('Escape');
+    await drawer.waitFor({ state: 'hidden' });
+  }
 }
 const browser = await chromium.launch();
 const failures = [];
@@ -82,7 +102,7 @@ try {
       await page.locator('h1, .state-error, .login-card, .workflow-scroller').first().waitFor({ timeout: 5000 });
       await page.waitForTimeout(350);
       if (scene === 'tasks') await page.locator('#workbench-tasks').evaluate(node => node.scrollIntoView()).catch(() => failures.push([scene, width, 'missing tasks']));
-      if (await page.getByText('页面加载失败').count()) failures.push([scene, width, 'error boundary']);
+      if (/页面加载失败|\b(?:undefined|NaN)\b/.test(await page.locator('body').innerText())) failures.push([scene, width, 'render or fixture error']);
       if (scene === 'library') {
         await page.locator('.poster-card').first().waitFor();
         await page.keyboard.press('Tab');
@@ -94,11 +114,12 @@ try {
         width: document.documentElement.scrollWidth,
         title: document.querySelector('h1')?.textContent || document.body.innerText.slice(-50),
         state: document.querySelector('.state')?.innerText,
-        targets: [...new Set([...document.querySelectorAll('.mobile-header button, .library-categories a, .settings-tabs a, .workspace-tabs a, .search-box button, .bottom-nav a, .library-view select, .segments button, .login-card button')].filter(n => n.offsetWidth).map(n => Math.min(n.offsetWidth,n.offsetHeight)))],
+        targets: [...new Set([...document.querySelectorAll('.mobile-header button, .library-categories a, .settings-tabs a, .workspace-tabs a, .search-box button, .bottom-nav a, .library-view select, .segments button, .login-card button, .film-back, .scrape-queue button, .scrape-task-select')].filter(n => n.offsetWidth).map(n => Math.min(n.offsetWidth,n.offsetHeight)))],
       }));
       console.log(scene, width, JSON.stringify(report));
       if (report.width !== width || !report.title || (phase !== 'before' && width <= 390 && report.targets.some(v => v < 44))) failures.push([scene, width, report]);
       if (phase && !boundary) await page.screenshot({ path: `../docs/reports/304-ui-apple/${phase}/${scene}-${width}.png`, animations: 'disabled' });
+      if (scene === 'library' && phase !== 'before') await checkLibrary(page, width);
       await page.close();
     }
   }));

@@ -1,4 +1,4 @@
-import { Component, StrictMode, Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Component, Fragment, StrictMode, Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter, Link, Navigate, Outlet, Route, Routes, useLocation, useMatch } from 'react-router-dom';
@@ -104,6 +104,7 @@ function LibraryStack() {
     <Suspense fallback={<State title="正在加载页面" mode="loading" />}><Outlet /></Suspense>
   </>;
 }
+const navigationSections: Record<string, string> = { '/library': '浏览', '/scrape': '媒体管理', '/ai-scrape': '工具与设置' };
 const links = [
   { to: '/library', name: '影片库', Icon: Clapperboard, primary: true },
   { to: '/discover', name: '发现', Icon: Compass, primary: true },
@@ -205,8 +206,11 @@ function Layout({ user, signOut }: { user: User; signOut: () => void }) {
 
   function navigation(className?: string, onlyPrimary = false) {
     return <nav className={className} aria-label="主导航">{(onlyPrimary ? accessible.filter(link => link.primary) : accessible).map(({ to, name, Icon }) =>
-      <Link key={to} to={to} aria-current={active === to ? 'page' : undefined} className={active === to ? 'current' : ''}
-        onMouseEnter={() => prefetchRoute(to)} onFocus={() => prefetchRoute(to)} onClick={() => setMenu(false)}><Icon size={18} aria-hidden /><span>{name}</span></Link>)}</nav>;
+      <Fragment key={to}>
+        {!onlyPrimary && navigationSections[to] && <span className="navigation-section">{navigationSections[to]}</span>}
+        <Link to={to} aria-current={active === to ? 'page' : undefined} className={active === to ? 'current' : ''}
+        onMouseEnter={() => prefetchRoute(to)} onFocus={() => prefetchRoute(to)} onClick={() => setMenu(false)}><Icon size={18} aria-hidden /><span>{name}</span></Link>
+      </Fragment>)}</nav>;
   }
 
   const account = <div className="account">

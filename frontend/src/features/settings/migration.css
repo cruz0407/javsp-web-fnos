@@ -9,13 +9,27 @@
 .migration-section > summary { font-size: 16px; font-weight: 650; }
 .migration-page [aria-current='page'], .migration-page button[aria-pressed='true'] { background: var(--selected); border-color: var(--accent); color: var(--accent); }
 .migration-tabs { display: flex; flex-wrap: wrap; gap: var(--space-tight); margin-bottom: var(--space-panel); }
+.settings-layout { display: grid; grid-template-columns: 184px minmax(0, 1fr); gap: var(--space-panel); align-items: start; }
+.settings-content { min-width: 0; }
+.settings-layout nav.settings-tabs { display: grid; width: 100%; margin: 0; padding: 6px; }
+.settings-tabs .button { justify-content: flex-start; min-height: 44px; }
+.settings-tabs .button svg { color: var(--accent); }
 @media (max-width: 1040px) {
-  .settings-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .settings-layout { grid-template-columns: minmax(0, 1fr); }
+  .settings-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .settings-tabs .button { justify-content: center; font-size: 13px; }
+  .settings-tabs .button svg { display: none; }
   .migration-tabs .button { padding-inline: 4px; white-space: normal; text-align: center; }
 }
 @media (max-width: 520px) {
   .settings-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings-layout .settings-tabs .button { justify-content: flex-start; padding-left: 8px; gap: 5px; }
+  .settings-tabs .button svg { display: block; }
   .migration-tabs .button { flex: 1 1 auto; }
+}
+@media (max-width: 365px) {
+  .settings-layout .settings-tabs .button { justify-content: center; padding-inline: 3px; }
+  .settings-layout .settings-tabs .button svg { display: none; }
 }
 .migration-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 11px 0; border-bottom: 1px solid var(--line); }
 .migration-item > * { min-width: 0; }
@@ -25,7 +39,9 @@
 .migration-metrics dt { color: var(--muted); font-size: 12px; }
 .migration-metrics dd { margin: 0; font-size: clamp(13px, 2vw, 18px); font-weight: 650; }
 .migration-table { overflow: auto; max-width: 100%; }
-.migration-table table { width: 100%; border-collapse: collapse; }
+.migration-table table { width: 100%; border-collapse: collapse; font-size: .933rem; }
+.migration-table thead { background: var(--rail); }
+.migration-table tbody tr:is(:hover, :focus-within) { background: var(--field); }
 .migration-table :is(th, td) { padding: 10px 8px; border-bottom: 1px solid var(--line); text-align: start; white-space: nowrap; }
 .migration-table tbody th { white-space: normal; min-width: 160px; font-weight: 500; }
 .migration-table thead .button { background: transparent; color: var(--muted); border-color: transparent; padding-inline: 4px; font-weight: 500; }
