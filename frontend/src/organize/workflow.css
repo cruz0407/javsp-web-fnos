@@ -158,13 +158,16 @@
 
 @keyframes workflow-pulse {
   0%, 100% { box-shadow: 0 0 0 1px rgba(241, 170, 158, .25); }
-  50% { box-shadow: 0 0 0 1px rgba(241, 170, 158, .65), 0 0 16px rgba(241, 170, 158, .18); }
+  50% { box-shadow: 0 0 0 1px rgba(241, 170, 158, .65); }
 }
 @keyframes workflow-spin { to { transform: rotate(360deg); } }
 @keyframes workflow-blink { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
 
 @media (max-width: 700px) {
-  .task-workflow { padding: 10px; }
+  .task-workflow { padding: 8px; }
+}
+/* A side panel or tablet rail can leave less space than the viewport suggests. */
+@container (max-width: 660px) {
   .workflow-scroller { overflow-x: visible; padding: 4px 0 6px; }
   .workflow-track { flex-direction: column; align-items: stretch; min-width: 0; }
   .workflow-step { flex-direction: column; align-items: stretch; width: 100%; }

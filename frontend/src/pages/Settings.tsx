@@ -34,9 +34,9 @@ export default function Settings({ user }: { user: User }) {
     return <Navigate replace to={`/downloads?${search}`} />;
   }
   if (legacy === 'ai') return <Navigate replace to="/ai-scrape?section=ai-access" />;
-  return <div className="migration-page"><Header title="系统设置" description="管理媒体连接、合集判定、FFmpeg 解码、以图搜片、内存监控、账号与已挂载插件；下载联动和 AI 接入已迁到对应工作台。" />
+  return <div className="migration-page"><Header title="系统设置" description="下载联动请前往「下载管理」，模型接入请前往「AI 助手」。" />
     {canManage ? <>
-      <nav className="migration-tabs" aria-label="设置分类">{sections.map(([id, label]) => <Link key={id} className="button" to={`/settings?tab=${id}`} aria-current={!legacyMaintenance && id === tab ? 'page' : undefined}>{label}</Link>)}</nav>
+      <nav className="migration-tabs settings-tabs" aria-label="设置分类">{sections.map(([id, label]) => <Link key={id} className="button" to={`/settings?tab=${id}`} aria-current={!legacyMaintenance && id === tab ? 'page' : undefined}>{label}</Link>)}</nav>
       {legacyMaintenance && <section className="panel" role="status"><h2>维护页已移除</h2>
         <p>新版系统设置不再提供软件更新和配置文件编辑。请通过镜像或安装包更新流程升级；全局 <code>config.yml</code> 请直接编辑数据目录中的文件。</p>
       </section>}

@@ -195,8 +195,8 @@ export function LibraryResults({ filters, clear, restore, locationKey, search, a
   let body: ReactNode;
   if (!films) {
     if (isError) body = <Failure title="影片库加载失败" error={error} retry={refetch} />;
-    else body = <><span className="sr-only" role="status">正在加载影片</span><div className="masonry" aria-hidden>
-      {Array.from({ length: 10 }, (_, index) => <div key={index} className="poster-skeleton" />)}</div></>;
+    else body = <div className="masonry" aria-hidden>
+      {Array.from({ length: 10 }, (_, index) => <div key={index} className="poster-skeleton" />)}</div>;
   } else {
     let tailContent: ReactNode;
     if (isFetchingNextPage) tailContent = <p role="status">正在加载更多影片…</p>;
@@ -222,7 +222,7 @@ export function LibraryResults({ filters, clear, restore, locationKey, search, a
     body = <>{warnings}{listBody}</>;
   }
   return <>
-    <div className="results-meta" role="status">{latest && <><strong>{latest.total}</strong> 部影片 {films?.length ? <span>已显示 {films.length} 部</span> : null}</>}</div>
+    <div className="results-meta" role="status">{latest ? <><strong>{latest.total}</strong> 部影片 {films?.length ? <span>已显示 {films.length} 部</span> : null}</> : !isError && '正在加载影片'}</div>
     <section aria-label="影片结果" aria-busy={isFetching && !isFetchingNextPage}>
       {body}
     </section>

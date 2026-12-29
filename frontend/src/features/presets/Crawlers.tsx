@@ -120,7 +120,7 @@ export function Crawlers({ canManage }: { canManage: boolean }) {
     <div className="section-heading"><div><h2>资料来源</h2><p>维护内置与自定义爬虫。实际启用哪些来源由刮削预设决定。</p></div>
       {canManage && <Button onClick={startNew}><Plus size={16} aria-hidden />新建自定义爬虫</Button>}</div>
     <div className="preset-layout">
-      <div>
+      {(items.length > 0 || catalog.data.disabled_built_ins.length > 0) && <div>
         <ul className="preset-list" aria-label="爬虫列表">{items.map(item => <li key={item.name}>
           <Button aria-pressed={selected === item.name} className={selected === item.name ? 'preset-current' : undefined} onClick={() => { setCreating(false); setSelected(item.name); }}>
             {item.name}<small>{item.kind === 'custom' ? '自定义' : '内置'}{item.conflict ? ` · 同名冲突` : ''}</small>
@@ -130,21 +130,22 @@ export function Crawlers({ canManage }: { canManage: boolean }) {
           <ul className="preset-list">{catalog.data.disabled_built_ins.map(value => <li key={value}><span>{value}</span>
             {canManage && <Button onClick={() => void restore(value)}>恢复</Button>}</li>)}</ul>
         </details>}
-      </div>
+      </div>}
       <div className="preset-editor">
         <div className="section-heading"><h3>{original ? `编辑 ${original}` : '新建自定义爬虫'}</h3>
           {canManage && original && <Button onClick={() => setRemove({ name: original, kind })}><Trash2 size={15} aria-hidden />{kind === 'custom' ? '删除' : '停用'}</Button>}</div>
-        {original && <div className="crawler-versions" aria-label="同名版本">
+        {original && <div className="crawler-versions" role="group" aria-label="同名版本">
           {(['built_in', 'custom'] as const).filter(version => Boolean(
             (version === 'built_in' ? (catalog.data?.crawlers.find(item => item.name === original)?.built_in) : (catalog.data?.crawlers.find(item => item.name === original)?.custom))
           )).map(version => {
             const item = catalog.data?.crawlers.find(entry => entry.name === original);
             const info = version === 'built_in' ? item?.built_in : item?.custom;
-            const active = (version === 'built_in' ? item?.choice : item?.choice) === version;
+            const active = item?.choice === version;
+            const unavailable = info?.reason || (info?.exists ? '不可用' : '文件不存在');
             return <div key={version} className={`crawler-version-card${active ? ' current' : ''}`}>
               <strong>{version === 'built_in' ? '内置版本' : '自定义版本'}{active ? ' · 当前生效' : ''}</strong>
               <code>{info?.short_sha256 || '无可用文件'}</code>
-              <small>{info?.exists ? (info.available === false ? (info.reason || '不可用') : '可加载') : (info?.reason || '文件不存在')}</small>
+              <small>{info?.exists && info.available !== false ? '可加载' : unavailable}</small>
               {canManage && info?.exists && info.available !== false && !active && <Button disabled={busy} onClick={() => void switchVersion(original, version)}>切换到此版本</Button>}
             </div>;
           })}

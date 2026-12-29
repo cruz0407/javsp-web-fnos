@@ -52,7 +52,7 @@ function Tasks({ snapshot, canManage, refresh }: { snapshot: DownloadSnapshot; c
     <dl className="migration-metrics"><div><dt>已接管任务</dt><dd>{items.length}</dd></div>
       <div><dt>下载</dt><dd>{bytes(items.reduce((total, item) => total + item.download_speed, 0))}/s</dd></div>
       <div><dt>上传</dt><dd>{bytes(items.reduce((total, item) => total + item.upload_speed, 0))}/s</dd></div></dl>
-    {items.length > 0 && <div className="filter-bar" aria-label="下载任务筛选">
+    {items.length > 0 && <div className="filter-bar download-filters" aria-label="下载任务筛选">
       <label>搜索名称<input type="search" value={name} onChange={event => setName(event.target.value)} placeholder="输入任务名称" /></label>
       <label>分类<select value={selectedCategory} onChange={event => setCategory(event.target.value)}><option value="">全部分类</option>{categories.map(value => <option key={value}>{value}</option>)}</select></label>
       <label>标签<select value={selectedTag} onChange={event => setTag(event.target.value)}><option value="">全部标签</option>{tags.map(value => <option key={value}>{value}</option>)}</select></label>

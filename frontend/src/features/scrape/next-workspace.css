@@ -1,16 +1,16 @@
 .scrape-workspace {
   display: grid;
   grid-template-columns: minmax(340px, 410px) minmax(0, 1fr);
-  gap: 20px;
+  gap: var(--space-section);
   align-items: start;
 }
 .scrape-workspace-left,
-.scrape-workspace-right { display: grid; gap: 18px; min-width: 0; }
+.scrape-workspace-right { display: grid; gap: var(--space-panel); min-width: 0; }
 .scrape-new-panel .section-heading p,
-.scrape-schedule-section .section-heading p { margin-top: 5px; font-size: 12px; }
-.scrape-new-panel .organize-form { margin-top: 14px; }
+.scrape-schedule-section .section-heading p { margin-top: var(--space-tight); font-size: 12px; }
+.scrape-new-panel .organize-form { margin-top: var(--space-panel); }
 .scrape-schedule-section { min-width: 0; }
-.scrape-schedule-section .automation-manager { margin: 0; }
+.scrape-schedule-section .automation-manager { margin: var(--space-group) 0 0; }
 .scrape-schedule-section .preset-layout { grid-template-columns: minmax(0, 1fr); }
 .scrape-log-panel .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .scrape-log-panel .scrape-log-facts { margin-top: 0; }

@@ -18,7 +18,7 @@ export default function Discover() {
     });
   }
   return <>
-    <Header title="发现" description="在排行榜与订阅之间切换；榜单筛选和订阅操作与原页面一致。" />
+    <Header title="发现" description="按来源和周期查看榜单，或通过订阅跟踪入库进度。" />
     <div className="segments discovery-tabs" role="group" aria-label="发现页面">
       {tabs.map(([value, name]) => <Button key={value} aria-pressed={value === tab} onClick={() => select(value)}>{name}</Button>)}
     </div>
