@@ -1,0 +1,104 @@
+## UI Pro Max Search Results
+**Domain:** color | **Query:** mahogany brass parchment dark luxury academic
+**Source:** colors.csv | **Found:** 5 results
+
+### Result 1
+- **Product Type:** Auction Platform
+- **Primary:** #0F172A
+- **On Primary:** #FFFFFF
+- **Secondary:** #1E293B
+- **On Secondary:** #FFFFFF
+- **Accent:** #16A34A
+- **On Accent:** #0F172A
+- **Background:** #020617
+- **Foreground:** #F8FAFC
+- **Card:** #0E1223
+- **Card Foreground:** #F8FAFC
+- **Muted:** #1A1E2F
+- **Muted Foreground:** #94A3B8
+- **Border:** #334155
+- **Destructive:** #DC2626
+- **On Destructive:** #FFFFFF
+- **Ring:** #FFFFFF
+- **Notes:** Dark luxury + bid green + outbid red + urgency
+
+### Result 2
+- **Product Type:** E-commerce Luxury
+- **Primary:** #1C1917
+- **On Primary:** #FFFFFF
+- **Secondary:** #44403C
+- **On Secondary:** #FFFFFF
+- **Accent:** #A16207
+- **On Accent:** #FFFFFF
+- **Background:** #FAFAF9
+- **Foreground:** #0C0A09
+- **Card:** #FFFFFF
+- **Card Foreground:** #0C0A09
+- **Muted:** #E8ECF0
+- **Muted Foreground:** #475569
+- **Border:** #D6D3D1
+- **Destructive:** #DC2626
+- **On Destructive:** #FFFFFF
+- **Ring:** #1C1917
+- **Notes:** Premium dark + gold accent [Accent adjusted from #CA8A04]
+
+### Result 3
+- **Product Type:** Academic Journal / Scholarly Publishing
+- **Primary:** #1E3A5F
+- **On Primary:** #FFFFFF
+- **Secondary:** #334155
+- **On Secondary:** #FFFFFF
+- **Accent:** #B45309
+- **On Accent:** #FFFFFF
+- **Background:** #F8FAFC
+- **Foreground:** #0F172A
+- **Card:** #FFFFFF
+- **Card Foreground:** #0F172A
+- **Muted:** #E9EEF5
+- **Muted Foreground:** #475569
+- **Border:** #CBD5E1
+- **Destructive:** #DC2626
+- **On Destructive:** #FFFFFF
+- **Ring:** #1E3A5F
+- **Notes:** Scholarly navy + citation gold + serif accent
+
+### Result 4
+- **Product Type:** Conference / Symposium Landing Page
+- **Primary:** #1E3A5F
+- **On Primary:** #FFFFFF
+- **Secondary:** #2563EB
+- **On Secondary:** #FFFFFF
+- **Accent:** #A16207
+- **On Accent:** #FFFFFF
+- **Background:** #F8FAFC
+- **Foreground:** #0F172A
+- **Card:** #FFFFFF
+- **Card Foreground:** #0F172A
+- **Muted:** #E9EEF5
+- **Muted Foreground:** #475569
+- **Border:** #CBD5E1
+- **Destructive:** #DC2626
+- **On Destructive:** #FFFFFF
+- **Ring:** #1E3A5F
+- **Notes:** Academic navy + gold keynote + track chips
+
+### Result 5
+- **Product Type:** Beauty/Spa/Wellness Service
+- **Primary:** #EC4899
+- **On Primary:** #000000
+- **Secondary:** #F9A8D4
+- **On Secondary:** #0F172A
+- **Accent:** #8B5CF6
+- **On Accent:** #000000
+- **Background:** #FDF2F8
+- **Foreground:** #831843
+- **Card:** #FFFFFF
+- **Card Foreground:** #831843
+- **Muted:** #F1EEF5
+- **Muted Foreground:** #475569
+- **Border:** #FBCFE8
+- **Destructive:** #DC2626
+- **On Destructive:** #FFFFFF
+- **Ring:** #EC4899
+- **Notes:** Soft pink + lavender luxury
+

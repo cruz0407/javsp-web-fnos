@@ -1,0 +1,104 @@
+╔═════════════════════════════════════════════════════════════════════════════════════════╗
+║  TARGET: JavSP Lumen - RECOMMENDED DESIGN SYSTEM                                        ║
+╚═════════════════════════════════════════════════════════════════════════════════════════╝
+┌─────────────────────────────────────────────────────────────────────────────────────────┐
+├─── DESIGN DIALS ────────────────────────────────────────────────────────────────────────┤
+│  Variance: 6/10 — Balanced / Modern                                                     │
+│  Motion:   6/10 — Standard                                                              │
+│  Density:  5/10 — Standard                                                              │
+├─── PATTERN ─────────────────────────────────────────────────────────────────────────────┤
+│  Name: Hero + Testimonials + CTA                                                        │
+│     Conversion: Social proof before CTA. Use a concise set of verified testimonials     │
+│     with photo, name, and role. CTA after social proof. Provide previous/next and       │
+│     pause controls; stop rotation on focus, hover, and reduced motion; announce slide   │
+│     position. Previous/next buttons and keyboard controls must expose every slide       │
+│     without dragging.                                                                   │
+│     CTA: Hero (sticky) + Post-testimonials                                              │
+│     Sections:                                                                           │
+│       1. Hero                                                                           │
+│       2. Problem statement                                                              │
+│       3. Solution overview                                                              │
+│       4. Testimonials carousel                                                          │
+│       5. CTA                                                                            │
+├─── STYLE ───────────────────────────────────────────────────────────────────────────────┤
+│  Name: Dark Mode (OLED)                                                                 │
+│     Mode Support: Light not-recommended | Dark supported                                │
+│     Keywords: Dark theme, low light, high contrast, deep black, midnight blue,          │
+│     eye-friendly, OLED, night mode, power efficient                                     │
+│     Best For: Night-mode apps, coding platforms, entertainment, eye-strain prevention,  │
+│     OLED devices, low-light                                                             │
+│     Performance: cost:low|drivers:none | Accessibility:                                 │
+│     risk:low|requires:contrast-text-4.5,keyboard,visible-focus,reduced-motion           │
+├─── COLORS ──────────────────────────────────────────────────────────────────────────────┤
+│     Primary:           #4338CA    (--color-primary)                                     │
+│     On Primary:        #FFFFFF    (--color-on-primary)                                  │
+│     Secondary:         #6366F1    (--color-secondary)                                   │
+│     On Secondary:      #000000    (--color-on-secondary)                                │
+│     Accent/CTA:        #7C3AED    (--color-accent)                                      │
+│     On Accent/CTA:     #FFFFFF    (--color-on-accent)                                   │
+│     Background:        #0F172A    (--color-background)                                  │
+│     Foreground:        #FFFFFF    (--color-foreground)                                  │
+│     Card:              #192134    (--color-card)                                        │
+│     Card Foreground:   #FFFFFF    (--color-card-foreground)                             │
+│     Muted:             #131936    (--color-muted)                                       │
+│     Muted Foreground:  #94A3B8    (--color-muted-foreground)                            │
+│     Border:            rgba(255,255,255,0.08) (--color-border)                          │
+│     Destructive:       #DC2626    (--color-destructive)                                 │
+│     On Destructive:    #FFFFFF    (--color-on-destructive)                              │
+│     Ring:              #FFFFFF    (--color-ring)                                        │
+│     Notes: Night indigo + dream violet on dark                                          │
+├─── TYPOGRAPHY ──────────────────────────────────────────────────────────────────────────┤
+│  Inter / Inter                                                                          │
+│     Mood: dark, cinematic, technical, precision, clean, premium, developer,             │
+│     professional, high-end utility                                                      │
+│     Best For: Developer tools, fintech/trading, AI dashboards, streaming platforms,     │
+│     high-end productivity apps                                                          │
+│     Google Fonts:                                                                       │
+│     https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=sw  │
+│     ap                                                                                  │
+│     CSS Import: @import url('https://fonts.googleapis.com/css2?family=Inter:wght@30...  │
+├─── KEY EFFECTS ─────────────────────────────────────────────────────────────────────────┤
+│     Minimal glow (text-shadow: 0 0 10px), dark-to-light transitions, low white          │
+│     emission, high readability, visible focus                                           │
+├─── MOTION ──────────────────────────────────────────────────────────────────────────────┤
+│  Ambient / Continuous Decoration (Standard)                                             │
+│     Trigger: always-on (no user trigger) | Duration: 2 layers (3-8s/rev primary +       │
+│     20-24s drift + occasional pulse) | Easing: none (rotation) + sine.inOut             │
+│     (drift/pulse)                                                                       │
+│     GSAP: const reduced = matchMedia('(prefers-reduced-motion: reduce)'); const toggle  │
+│     = root.querySelector('[data-ambient-motion]'); const select =                       │
+│     gsap.utils.selector(root); let onscreen = true; const tweens =                      │
+│     [gsap.to(select('.orb-core'), { rotation: 360, duration: 6, ease: 'none', repeat:   │
+│     -1, paused: true }), gsap.to(select('.orb-core'), { scale: 1.07, duration: 2.5,     │
+│     repeatDelay: 7.5, yoyo: true, repeat: -1, ease: 'sine.inOut', paused: true }),      │
+│     gsap.to(select('.orb-drift'), { xPercent: 10, yPercent: -8, duration: 22, yoyo:     │
+│     true, repeat: -1, ease: 'sine.inOut', paused: true })]; const sync = () => { const  │
+│     run = toggle?.checked !== false && !reduced.matches && !document.hidden &&          │
+│     onscreen; tweens.forEach((t) => run ? t.resume() : t.pause()); if (!run)            │
+│     gsap.set([...select('.orb-core'), ...select('.orb-drift')], { rotation: 0, scale:   │
+│     1, xPercent: 0, yPercent: 0 }); }; const observer = new IntersectionObserver(([e])  │
+│     => { onscreen = e.isIntersecting; sync(); }); observer.observe(root);               │
+│     toggle?.addEventListener('change', sync);                                           │
+│     document.addEventListener('visibilitychange', sync);                                │
+│     reduced.addEventListener('change', sync); sync(); return () => {                    │
+│     observer.disconnect(); toggle?.removeEventListener('change', sync);                 │
+│     document.removeEventListener('visibilitychange', sync);                             │
+│     reduced.removeEventListener('change', sync); tweens.forEach((t) => t.kill()); };    │
+│     Framework: Speed layering across 2 layers: readable primary rotation (3-8s/rev) +   │
+│     slow drift (20s+) + occasional pulse at 60 fps (<=2ms/frame CPU); user-controlled   │
+│     off switch (inside root use <label><input type=checkbox data-ambient-motion         │
+│     checked> Animate decoration</label>) + prefers-reduced-motion resets transforms;    │
+│     IntersectionObserver + visibilitychange pause and tweens.forEach(t => t.kill());    │
+│     verify frame-difference metric (>=2% changed pixels across 250-500ms) and human     │
+│     check ('which way is it rotating?')                                                 │
+├─── AVOID ───────────────────────────────────────────────────────────────────────────────┤
+│     Pure white backgrounds                                                              │
+├─── PRE-DELIVERY CHECKLIST ──────────────────────────────────────────────────────────────┤
+│     [ ] No emojis as icons (use SVG: Heroicons/Lucide)                                  │
+│     [ ] cursor-pointer on all clickable elements                                        │
+│     [ ] Hover states with smooth transitions (150-300ms)                                │
+│     [ ] Light mode: text contrast 4.5:1 minimum                                         │
+│     [ ] Focus states visible for keyboard nav                                           │
+│     [ ] prefers-reduced-motion respected                                                │
+│     [ ] Responsive: 375px, 768px, 1024px, 1440px                                        │
+└─────────────────────────────────────────────────────────────────────────────────────────┘

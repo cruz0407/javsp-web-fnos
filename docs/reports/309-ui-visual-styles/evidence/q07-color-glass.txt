@@ -1,0 +1,104 @@
+## UI Pro Max Search Results
+**Domain:** color | **Query:** glass translucent frosted blue violet light UI
+**Source:** colors.csv | **Found:** 5 results
+
+### Result 1
+- **Product Type:** Spatial Computing OS / App
+- **Primary:** #FFFFFF
+- **On Primary:** #0F172A
+- **Secondary:** #E5E5E5
+- **On Secondary:** #0F172A
+- **Accent:** #FFFFFF
+- **On Accent:** #0F172A
+- **Background:** #888888
+- **Foreground:** #000000
+- **Card:** #999999
+- **Card Foreground:** #000000
+- **Muted:** #E5E7EB
+- **Muted Foreground:** #5F6673
+- **Border:** #CCCCCC
+- **Destructive:** #FF3B30
+- **On Destructive:** #000000
+- **Ring:** #000000
+- **Notes:** Glass white + system blue [Accent adjusted from #007AFF]
+
+### Result 2
+- **Product Type:** Sleep Tracker
+- **Primary:** #4338CA
+- **On Primary:** #FFFFFF
+- **Secondary:** #6366F1
+- **On Secondary:** #000000
+- **Accent:** #7C3AED
+- **On Accent:** #FFFFFF
+- **Background:** #0F172A
+- **Foreground:** #FFFFFF
+- **Card:** #192134
+- **Card Foreground:** #FFFFFF
+- **Muted:** #131936
+- **Muted Foreground:** #94A3B8
+- **Border:** rgba(255,255,255,0.08)
+- **Destructive:** #DC2626
+- **On Destructive:** #FFFFFF
+- **Ring:** #FFFFFF
+- **Notes:** Night indigo + dream violet on dark
+
+### Result 3
+- **Product Type:** Diary & Journal App
+- **Primary:** #92400E
+- **On Primary:** #FFFFFF
+- **Secondary:** #A16207
+- **On Secondary:** #FFFFFF
+- **Accent:** #6366F1
+- **On Accent:** #000000
+- **Background:** #FFFBEB
+- **Foreground:** #0F172A
+- **Card:** #FFFFFF
+- **Card Foreground:** #0F172A
+- **Muted:** #F8F3F0
+- **Muted Foreground:** #475569
+- **Border:** #F1E8E2
+- **Destructive:** #DC2626
+- **On Destructive:** #FFFFFF
+- **Ring:** #92400E
+- **Notes:** Warm journal brown + ink violet
+
+### Result 4
+- **Product Type:** Photo Editor & Filters
+- **Primary:** #7C3AED
+- **On Primary:** #FFFFFF
+- **Secondary:** #6366F1
+- **On Secondary:** #000000
+- **Accent:** #0891B2
+- **On Accent:** #000000
+- **Background:** #0F172A
+- **Foreground:** #FFFFFF
+- **Card:** #192134
+- **Card Foreground:** #FFFFFF
+- **Muted:** #171939
+- **Muted Foreground:** #94A3B8
+- **Border:** rgba(255,255,255,0.08)
+- **Destructive:** #DC2626
+- **On Destructive:** #FFFFFF
+- **Ring:** #7C3AED
+- **Notes:** Editor violet + filter cyan on dark
+
+### Result 5
+- **Product Type:** GIS / Web Map Dashboard
+- **Primary:** #0F766E
+- **On Primary:** #FFFFFF
+- **Secondary:** #334155
+- **On Secondary:** #FFFFFF
+- **Accent:** #EA580C
+- **On Accent:** #000000
+- **Background:** #F8FAFC
+- **Foreground:** #0F172A
+- **Card:** #FFFFFF
+- **Card Foreground:** #0F172A
+- **Muted:** #F1F5F9
+- **Muted Foreground:** #475569
+- **Border:** #CBD5E1
+- **Destructive:** #DC2626
+- **On Destructive:** #FFFFFF
+- **Ring:** #0F766E
+- **Notes:** Teal chrome + orange selection accent; data layers use colorblind-safe ramps and keep these UI hues out of them
+

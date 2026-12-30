@@ -1,0 +1,74 @@
+## UI Pro Max Stack Guidelines
+**Stack:** react | **Query:** theme context dark mode
+**Source:** stacks/react.csv | **Found:** 5 results
+
+### Result 1
+- **Category:** Context
+- **Guideline:** Use context for global data
+- **Description:** Context for theme auth locale
+- **Do:** Context for app-wide state
+- **Don't:** Context for frequently changing data
+- **Code Good:** <ThemeContext.Provider>
+- **Code Bad:** Context for form field values
+- **Severity:** Medium
+- **Docs URL:** https://react.dev/learn/passing-data-deeply-with-context
+- **Applies To:** react 19.2.x
+- **Status:** active
+- **Verified At:** 2026-08-13
+
+### Result 2
+- **Category:** Context
+- **Guideline:** Memoize context values
+- **Description:** Prevent unnecessary re-renders with useMemo
+- **Do:** useMemo for context value object
+- **Don't:** New object reference every render
+- **Code Good:** value={useMemo(() => ({...}), [])}
+- **Code Bad:** value={{ user, theme }}
+- **Severity:** High
+- **Docs URL:** https://react.dev/reference/react/useMemo
+- **Applies To:** react 19.2.x
+- **Status:** active
+- **Verified At:** 2026-08-13
+
+### Result 3
+- **Category:** Context
+- **Guideline:** Split contexts by concern
+- **Description:** Separate contexts for different domains
+- **Do:** ThemeContext + AuthContext
+- **Don't:** One giant AppContext
+- **Code Good:** <ThemeProvider><AuthProvider>
+- **Code Bad:** <AppProvider value={{theme user...}}>
+- **Severity:** Medium
+- **Docs URL:** 
+- **Applies To:** react 19.2.x
+- **Status:** active
+- **Verified At:** 2026-08-13
+
+### Result 4
+- **Category:** Props
+- **Guideline:** Avoid prop drilling
+- **Description:** Use context or composition for deeply nested data
+- **Do:** Context for global data composition for UI
+- **Don't:** Passing props through 5+ levels
+- **Code Good:** <UserContext.Provider>
+- **Code Bad:** <A user={u}><B user={u}><C user={u}>
+- **Severity:** Medium
+- **Docs URL:** https://react.dev/learn/passing-data-deeply-with-context
+- **Applies To:** react 19.2.x
+- **Status:** active
+- **Verified At:** 2026-08-13
+
+### Result 5
+- **Category:** Hooks
+- **Guideline:** Use an Effect Event for non-reactive effect logic
+- **Description:** Use useEffectEvent to separate event-like logic from reactive Effect dependencies.
+- **Do:** Read latest props and state inside useEffectEvent callbacks
+- **Don't:** Use useEffectEvent to hide missing dependencies
+- **Code Good:** const onConnected = useEffectEvent(() => showNotification('Connected!', theme))
+- **Code Bad:** useEffect(() => { log(theme) }, [])
+- **Severity:** High
+- **Docs URL:** https://react.dev/reference/react/useEffectEvent
+- **Applies To:** react 19.2.x
+- **Status:** active
+- **Verified At:** 2026-08-13
+

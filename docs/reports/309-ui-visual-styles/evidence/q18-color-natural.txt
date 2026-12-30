@@ -1,0 +1,124 @@
+## UI Pro Max Search Results
+**Domain:** color | **Query:** wellness organic nature skincare calm
+**Source:** colors.csv | **Found:** 6 results
+
+### Result 1
+- **Product Type:** Plant Care Tracker
+- **Primary:** #15803D
+- **On Primary:** #FFFFFF
+- **Secondary:** #059669
+- **On Secondary:** #000000
+- **Accent:** #D97706
+- **On Accent:** #000000
+- **Background:** #F0FDF4
+- **Foreground:** #0F172A
+- **Card:** #FFFFFF
+- **Card Foreground:** #0F172A
+- **Muted:** #F0F7F3
+- **Muted Foreground:** #475569
+- **Border:** #E2EFE7
+- **Destructive:** #DC2626
+- **On Destructive:** #FFFFFF
+- **Ring:** #15803D
+- **Notes:** Nature green + sun yellow
+
+### Result 2
+- **Product Type:** Beauty/Spa/Wellness Service
+- **Primary:** #EC4899
+- **On Primary:** #000000
+- **Secondary:** #F9A8D4
+- **On Secondary:** #0F172A
+- **Accent:** #8B5CF6
+- **On Accent:** #000000
+- **Background:** #FDF2F8
+- **Foreground:** #831843
+- **Card:** #FFFFFF
+- **Card Foreground:** #831843
+- **Muted:** #F1EEF5
+- **Muted Foreground:** #475569
+- **Border:** #FBCFE8
+- **Destructive:** #DC2626
+- **On Destructive:** #FFFFFF
+- **Ring:** #EC4899
+- **Notes:** Soft pink + lavender luxury
+
+### Result 3
+- **Product Type:** Healthcare App
+- **Primary:** #0891B2
+- **On Primary:** #000000
+- **Secondary:** #22D3EE
+- **On Secondary:** #0F172A
+- **Accent:** #059669
+- **On Accent:** #000000
+- **Background:** #ECFEFF
+- **Foreground:** #164E63
+- **Card:** #FFFFFF
+- **Card Foreground:** #164E63
+- **Muted:** #E8F1F6
+- **Muted Foreground:** #475569
+- **Border:** #A5F3FC
+- **Destructive:** #DC2626
+- **On Destructive:** #FFFFFF
+- **Ring:** #0891B2
+- **Notes:** Calm cyan + health green
+
+### Result 4
+- **Product Type:** Meditation & Mindfulness
+- **Primary:** #7C3AED
+- **On Primary:** #FFFFFF
+- **Secondary:** #8B5CF6
+- **On Secondary:** #000000
+- **Accent:** #059669
+- **On Accent:** #000000
+- **Background:** #FAF5FF
+- **Foreground:** #0F172A
+- **Card:** #FFFFFF
+- **Card Foreground:** #0F172A
+- **Muted:** #F7F3FD
+- **Muted Foreground:** #475569
+- **Border:** #EFE7FC
+- **Destructive:** #DC2626
+- **On Destructive:** #FFFFFF
+- **Ring:** #7C3AED
+- **Notes:** Calm lavender + mindful green
+
+### Result 5
+- **Product Type:** Yoga & Stretching Guide
+- **Primary:** #6B7280
+- **On Primary:** #FFFFFF
+- **Secondary:** #78716C
+- **On Secondary:** #FFFFFF
+- **Accent:** #0891B2
+- **On Accent:** #000000
+- **Background:** #F5F5F0
+- **Foreground:** #0F172A
+- **Card:** #FFFFFF
+- **Card Foreground:** #0F172A
+- **Muted:** #F6F6F7
+- **Muted Foreground:** #475569
+- **Border:** #EDEEEF
+- **Destructive:** #DC2626
+- **On Destructive:** #FFFFFF
+- **Ring:** #6B7280
+- **Notes:** Sage neutral + calm teal
+
+### Result 6
+- **Product Type:** Mental Health App
+- **Primary:** #8B5CF6
+- **On Primary:** #000000
+- **Secondary:** #C4B5FD
+- **On Secondary:** #0F172A
+- **Accent:** #059669
+- **On Accent:** #000000
+- **Background:** #FAF5FF
+- **Foreground:** #4C1D95
+- **Card:** #FFFFFF
+- **Card Foreground:** #4C1D95
+- **Muted:** #EDEFF9
+- **Muted Foreground:** #475569
+- **Border:** #EDE9FE
+- **Destructive:** #DC2626
+- **On Destructive:** #FFFFFF
+- **Ring:** #8B5CF6
+- **Notes:** Calming lavender + wellness green [Accent adjusted from #10B981]
+

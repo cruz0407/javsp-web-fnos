@@ -1,0 +1,100 @@
+## UI Pro Max Search Results
+**Domain:** typography | **Query:** apple system font clean modern UI sans display
+**Source:** typography.csv | **Found:** 8 results
+
+### Result 1
+- **Font Pairing Name:** Neumorphism Mobile (Plus Jakarta Sans + System)
+- **Category:** Geometric Sans (System Fallback)
+- **Heading Font:** Plus Jakarta Sans
+- **Body Font:** Plus Jakarta Sans
+- **Mood/Style Keywords:** neumorphism, soft ui, monochromatic, cool grey, minimal, physical, depth, ceramic, system font, utility
+- **Best For:** Smart home controls, minimal tools, aesthetic dashboards, health monitors, brand showcase pages
+- **Google Fonts URL:** https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,700;1,400
+- **CSS Import:** @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,700;1,400&display=swap');
+- **Tailwind Config:** fontFamily: { sans: ['Plus Jakarta Sans', 'sans-serif'] }
+- **Notes:** Single-family or System fallback: Plus Jakarta Sans Bold/Medium pairs beautifully with the monochromatic #E0E5EC surface — subtle geometry without competing with the depth effect. Heading: 24–32px Bold (700), letterSpacing -0.5 for modern premium feel. Body: 16px Medium (500), lineHeight 1.4. Captio...
+
+### Result 2
+- **Font Pairing Name:** Flat Design Mobile (System Bold)
+- **Category:** Sans + Sans
+- **Heading Font:** Inter
+- **Body Font:** Inter
+- **Mood/Style Keywords:** flat, clean, system, bold, geometric, cross-platform, icon, poster, minimal, functional, responsive
+- **Best For:** Cross-platform apps, dashboards, system UI, onboarding, marketing pages, informational apps, icon-heavy interfaces
+- **Google Fonts URL:** https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap
+- **CSS Import:** @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap');
+- **Tailwind Config:** fontFamily: { sans: ['Inter', 'sans-serif'] }
+- **Notes:** System-first strategy: Inter as primary, falls back to system SF/Roboto on iOS/Android. Scale: Headlines fontWeight 800 letterSpacing -0.5; Subheadings fontWeight 600 fontSize 18; Body fontWeight 400 lineHeight 24; Labels fontWeight 700 uppercase letterSpacing 1. Thick weights carry all hierarchy si...
+
+### Result 3
+- **Font Pairing Name:** Modern Dark Cinema (Inter System)
+- **Category:** Sans + Mono
+- **Heading Font:** Inter
+- **Body Font:** Inter
+- **Mood/Style Keywords:** dark, cinematic, technical, precision, clean, premium, developer, professional, high-end utility
+- **Best For:** Developer tools, fintech/trading, AI dashboards, streaming platforms, high-end productivity apps
+- **Google Fonts URL:** https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap
+- **CSS Import:** @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+- **Tailwind Config:** fontFamily: { sans: ['Inter', 'sans-serif'] }
+- **Notes:** Single-family precision system: Inter 700 (-1.5 tracking) for Display 48pt; Inter 600 (-0.5 tracking) for H1 32pt / H2 24pt; Inter 400 for body 16pt; Inter 500 uppercase +1.2 tracking for labels/mono. Gradient text via mask-view + react-native-linear-gradient (#FFFFFF → rgba(255,255,255,0.7)) on maj...
+
+### Result 4
+- **Font Pairing Name:** Spatial Clear
+- **Category:** Sans + Sans
+- **Heading Font:** Inter
+- **Body Font:** Inter
+- **Mood/Style Keywords:** spatial, legible, glass, system, clean, neutral
+- **Best For:** Spatial computing, AR/VR, glassmorphism interfaces
+- **Google Fonts URL:** https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap
+- **CSS Import:** @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap');
+- **Tailwind Config:** fontFamily: { sans: ['Inter', 'sans-serif'] }
+- **Notes:** Optimized for readability on dynamic backgrounds.
+
+### Result 5
+- **Font Pairing Name:** Geometric Modern
+- **Category:** Sans + Sans
+- **Heading Font:** Outfit
+- **Body Font:** Work Sans
+- **Mood/Style Keywords:** geometric, modern, clean, balanced, contemporary, versatile
+- **Best For:** General purpose, portfolios, agencies, modern brands, landing pages
+- **Google Fonts URL:** https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Work+Sans:wght@300;400;500;600;700&display=swap
+- **CSS Import:** @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Work+Sans:wght@300;400;500;600;700&display=swap');
+- **Tailwind Config:** fontFamily: { heading: ['Outfit', 'sans-serif'], body: ['Work Sans', 'sans-serif'] }
+- **Notes:** Both geometric but Outfit more distinctive for headings.
+
+### Result 6
+- **Font Pairing Name:** Modern Professional
+- **Category:** Sans + Sans
+- **Heading Font:** Poppins
+- **Body Font:** Open Sans
+- **Mood/Style Keywords:** modern, professional, clean, corporate, friendly, approachable
+- **Best For:** SaaS, corporate sites, business apps, startups, professional services
+- **Google Fonts URL:** https://fonts.googleapis.com/css2?family=Open+Sans:wght@300;400;500;600;700&family=Poppins:wght@400;500;600;700&display=swap
+- **CSS Import:** @import url('https://fonts.googleapis.com/css2?family=Open+Sans:wght@300;400;500;600;700&family=Poppins:wght@400;500;600;700&display=swap');
+- **Tailwind Config:** fontFamily: { heading: ['Poppins', 'sans-serif'], body: ['Open Sans', 'sans-serif'] }
+- **Notes:** Geometric Poppins for headings, humanist Open Sans for readability.
+
+### Result 7
+- **Font Pairing Name:** Premium Sans (DM Sans)
+- **Category:** Sans + Sans
+- **Heading Font:** DM Sans
+- **Body Font:** DM Sans
+- **Mood/Style Keywords:** premium, modern, clean, sophisticated, versatile, balanced
+- **Best For:** Premium brands, modern agencies, SaaS, portfolios, startups
+- **Google Fonts URL:** https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap
+- **CSS Import:** @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap');
+- **Tailwind Config:** fontFamily: { sans: ['DM Sans', 'sans-serif'] }
+- **Notes:** Single importable Google family with balanced weights for premium sans layouts.
+
+### Result 8
+- **Font Pairing Name:** Korean Modern
+- **Category:** Sans + Sans
+- **Heading Font:** Noto Sans KR
+- **Body Font:** Noto Sans KR
+- **Mood/Style Keywords:** korean, modern, clean, professional, multilingual, readable
+- **Best For:** Korean sites, K-beauty, K-pop, Korean businesses, multilingual
+- **Google Fonts URL:** https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700&display=swap
+- **CSS Import:** @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700&display=swap');
+- **Tailwind Config:** fontFamily: { sans: ['Noto Sans KR', 'sans-serif'] }
+- **Notes:** Clean Korean typography. Single font with weight variations.
+

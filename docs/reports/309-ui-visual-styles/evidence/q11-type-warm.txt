@@ -1,0 +1,64 @@
+## UI Pro Max Search Results
+**Domain:** typography | **Query:** warm humanist rounded editorial soft
+**Source:** typography.csv | **Found:** 5 results
+
+### Result 1
+- **Font Pairing Name:** Soft Rounded
+- **Category:** Sans + Sans
+- **Heading Font:** Varela Round
+- **Body Font:** Nunito Sans
+- **Mood/Style Keywords:** soft, rounded, friendly, approachable, warm, gentle
+- **Best For:** Children's products, pet apps, friendly brands, wellness, soft UI
+- **Google Fonts URL:** https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@300;400;500;600;700&family=Varela+Round&display=swap
+- **CSS Import:** @import url('https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@300;400;500;600;700&family=Varela+Round&display=swap');
+- **Tailwind Config:** fontFamily: { heading: ['Varela Round', 'sans-serif'], body: ['Nunito Sans', 'sans-serif'] }
+- **Notes:** Both rounded and friendly. Perfect for soft UI designs.
+
+### Result 2
+- **Font Pairing Name:** Claymorphism Mobile (Nunito + DM Sans)
+- **Category:** Display Rounded + Geometric Sans
+- **Heading Font:** Nunito
+- **Body Font:** DM Sans
+- **Mood/Style Keywords:** claymorphism, clay, rounded, playful, candy, bubbly, soft, 3d, children, education, tactile, spring, nunito, dm sans
+- **Best For:** Children education apps, teen social, brand mascot apps, creative tools, fintech gamification
+- **Google Fonts URL:** https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,400;0,500;0,700;1,400&family=Nunito:ital,wght@0,700;0,800;0,900;1,700
+- **CSS Import:** @import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,400;0,500;0,700;1,400&family=Nunito:ital,wght@0,700;0,800;0,900;1,700&display=swap');
+- **Tailwind Config:** fontFamily: { display: ['Nunito', 'sans-serif'], body: ['DM Sans', 'sans-serif'] }
+- **Notes:** Dual-stack: Nunito Black (900) or ExtraBold (800) for ALL headings — rounded terminals are mandatory. DM Sans Medium (500) for body text — clean and geometric. Scale: Hero 48px lineHeight 52 letterSpacing -1. Section Title 32px lineHeight 38. Card Title 22px lineHeight 28. Body 16px lineHeight 24. N...
+
+### Result 3
+- **Font Pairing Name:** SaaS Mobile Boutique (Calistoga + Inter)
+- **Category:** Display Serif + Sans + Mono
+- **Heading Font:** Calistoga
+- **Body Font:** Inter
+- **Mood/Style Keywords:** saas, boutique, electric, warm, editorial, bold, premium, fintech, business, dual font, human warmth
+- **Best For:** B2B SaaS mobile, fintech apps, analytics dashboards, marketing tools, operations platforms
+- **Google Fonts URL:** https://fonts.googleapis.com/css2?family=Calistoga:ital@0;1&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap
+- **CSS Import:** @import url('https://fonts.googleapis.com/css2?family=Calistoga:ital@0;1&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+- **Tailwind Config:** fontFamily: { display: ['Calistoga', 'serif'], body: ['Inter', 'sans-serif'], mono: ['JetBrains Mono', 'monospace'] }
+- **Notes:** Tri-stack: Calistoga (adds human warmth) for heroes 36–42pt leading-1.1; Inter 400–600 for body/UI 16–18pt; JetBrains Mono 12pt uppercase tracking-[1.5] for data labels and section badges. Scale: Hero 36–42pt, Section H2 28–32pt, Body 16–18pt, Label 12pt. Avoid italic Calistoga except editorial call...
+
+### Result 4
+- **Font Pairing Name:** News Editorial
+- **Category:** Serif + Sans
+- **Heading Font:** Newsreader
+- **Body Font:** Roboto
+- **Mood/Style Keywords:** news, editorial, journalism, trustworthy, readable, informative
+- **Best For:** News sites, blogs, magazines, journalism, content-heavy sites
+- **Google Fonts URL:** https://fonts.googleapis.com/css2?family=Newsreader:wght@400;500;600;700&family=Roboto:wght@300;400;500;700&display=swap
+- **CSS Import:** @import url('https://fonts.googleapis.com/css2?family=Newsreader:wght@400;500;600;700&family=Roboto:wght@300;400;500;700&display=swap');
+- **Tailwind Config:** fontFamily: { serif: ['Newsreader', 'serif'], sans: ['Roboto', 'sans-serif'] }
+- **Notes:** Newsreader designed for long-form reading. Roboto for UI.
+
+### Result 5
+- **Font Pairing Name:** Magazine Style
+- **Category:** Serif + Sans
+- **Heading Font:** Libre Bodoni
+- **Body Font:** Public Sans
+- **Mood/Style Keywords:** magazine, editorial, publishing, refined, journalism, print
+- **Best For:** Magazines, online publications, editorial content, journalism
+- **Google Fonts URL:** https://fonts.googleapis.com/css2?family=Libre+Bodoni:wght@400;500;600;700&family=Public+Sans:wght@300;400;500;600;700&display=swap
+- **CSS Import:** @import url('https://fonts.googleapis.com/css2?family=Libre+Bodoni:wght@400;500;600;700&family=Public+Sans:wght@300;400;500;600;700&display=swap');
+- **Tailwind Config:** fontFamily: { serif: ['Libre Bodoni', 'serif'], sans: ['Public Sans', 'sans-serif'] }
+- **Notes:** Bodoni's editorial elegance. Public Sans for clean UI.
+

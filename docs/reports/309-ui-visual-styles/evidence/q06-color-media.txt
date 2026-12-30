@@ -1,0 +1,164 @@
+## UI Pro Max Search Results
+**Domain:** color | **Query:** media library photo gallery video organizer
+**Source:** colors.csv | **Found:** 8 results
+
+### Result 1
+- **Product Type:** Museum/Gallery
+- **Primary:** #18181B
+- **On Primary:** #FFFFFF
+- **Secondary:** #27272A
+- **On Secondary:** #FFFFFF
+- **Accent:** #18181B
+- **On Accent:** #FFFFFF
+- **Background:** #FAFAFA
+- **Foreground:** #09090B
+- **Card:** #FFFFFF
+- **Card Foreground:** #09090B
+- **Muted:** #E8ECF0
+- **Muted Foreground:** #475569
+- **Border:** #E4E4E7
+- **Destructive:** #DC2626
+- **On Destructive:** #FFFFFF
+- **Ring:** #18181B
+- **Notes:** Gallery black + white space [Accent adjusted from #F8FAFC]
+
+### Result 2
+- **Product Type:** Short Video Editor
+- **Primary:** #EC4899
+- **On Primary:** #000000
+- **Secondary:** #DB2777
+- **On Secondary:** #FFFFFF
+- **Accent:** #2563EB
+- **On Accent:** #FFFFFF
+- **Background:** #0F172A
+- **Foreground:** #FFFFFF
+- **Card:** #192134
+- **Card Foreground:** #FFFFFF
+- **Muted:** #201A32
+- **Muted Foreground:** #94A3B8
+- **Border:** rgba(255,255,255,0.08)
+- **Destructive:** #DC2626
+- **On Destructive:** #FFFFFF
+- **Ring:** #EC4899
+- **Notes:** Video pink on dark + timeline blue
+
+### Result 3
+- **Product Type:** Social Media App
+- **Primary:** #E11D48
+- **On Primary:** #FFFFFF
+- **Secondary:** #FB7185
+- **On Secondary:** #0F172A
+- **Accent:** #2563EB
+- **On Accent:** #FFFFFF
+- **Background:** #FFF1F2
+- **Foreground:** #881337
+- **Card:** #FFFFFF
+- **Card Foreground:** #881337
+- **Muted:** #F0ECF2
+- **Muted Foreground:** #475569
+- **Border:** #FECDD3
+- **Destructive:** #DC2626
+- **On Destructive:** #FFFFFF
+- **Ring:** #E11D48
+- **Notes:** Vibrant rose + engagement blue
+
+### Result 4
+- **Product Type:** News/Media Platform
+- **Primary:** #DC2626
+- **On Primary:** #FFFFFF
+- **Secondary:** #EF4444
+- **On Secondary:** #000000
+- **Accent:** #1E40AF
+- **On Accent:** #FFFFFF
+- **Background:** #FEF2F2
+- **Foreground:** #450A0A
+- **Card:** #FFFFFF
+- **Card Foreground:** #450A0A
+- **Muted:** #F0EDF1
+- **Muted Foreground:** #475569
+- **Border:** #FECACA
+- **Destructive:** #DC2626
+- **On Destructive:** #FFFFFF
+- **Ring:** #DC2626
+- **Notes:** Breaking red + link blue
+
+### Result 5
+- **Product Type:** Photo Editor & Filters
+- **Primary:** #7C3AED
+- **On Primary:** #FFFFFF
+- **Secondary:** #6366F1
+- **On Secondary:** #000000
+- **Accent:** #0891B2
+- **On Accent:** #000000
+- **Background:** #0F172A
+- **Foreground:** #FFFFFF
+- **Card:** #192134
+- **Card Foreground:** #FFFFFF
+- **Muted:** #171939
+- **Muted Foreground:** #94A3B8
+- **Border:** rgba(255,255,255,0.08)
+- **Destructive:** #DC2626
+- **On Destructive:** #FFFFFF
+- **Ring:** #7C3AED
+- **Notes:** Editor violet + filter cyan on dark
+
+### Result 6
+- **Product Type:** AI Photo & Avatar Generator
+- **Primary:** #7C3AED
+- **On Primary:** #FFFFFF
+- **Secondary:** #6366F1
+- **On Secondary:** #000000
+- **Accent:** #EC4899
+- **On Accent:** #000000
+- **Background:** #FAF5FF
+- **Foreground:** #0F172A
+- **Card:** #FFFFFF
+- **Card Foreground:** #0F172A
+- **Muted:** #F7F3FD
+- **Muted Foreground:** #475569
+- **Border:** #EFE7FC
+- **Destructive:** #DC2626
+- **On Destructive:** #FFFFFF
+- **Ring:** #7C3AED
+- **Notes:** AI purple + generation pink
+
+### Result 7
+- **Product Type:** Video Streaming/OTT
+- **Primary:** #0F0F23
+- **On Primary:** #FFFFFF
+- **Secondary:** #1E1B4B
+- **On Secondary:** #FFFFFF
+- **Accent:** #E11D48
+- **On Accent:** #FFFFFF
+- **Background:** #000000
+- **Foreground:** #F8FAFC
+- **Card:** #0C0C0D
+- **Card Foreground:** #F8FAFC
+- **Muted:** #181818
+- **Muted Foreground:** #94A3B8
+- **Border:** #312E81
+- **Destructive:** #EF4444
+- **On Destructive:** #000000
+- **Ring:** #FFFFFF
+- **Notes:** Cinema dark + play red
+
+### Result 8
+- **Product Type:** Telemedicine Platform
+- **Primary:** #0891B2
+- **On Primary:** #000000
+- **Secondary:** #22D3EE
+- **On Secondary:** #0F172A
+- **Accent:** #16A34A
+- **On Accent:** #000000
+- **Background:** #F0FDFA
+- **Foreground:** #134E4A
+- **Card:** #FFFFFF
+- **Card Foreground:** #134E4A
+- **Muted:** #E8F1F6
+- **Muted Foreground:** #475569
+- **Border:** #CCFBF1
+- **Destructive:** #DC2626
+- **On Destructive:** #FFFFFF
+- **Ring:** #0891B2
+- **Notes:** Medical teal + video green + waiting amber
+

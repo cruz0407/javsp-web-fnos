@@ -1,0 +1,792 @@
+[
+  {
+    "style": "lumen",
+    "scheme": "light",
+    "results": [
+      {
+        "name": "ink / canvas",
+        "fg": "#0f172a",
+        "bg": "#eef2fb",
+        "kind": "text",
+        "note": "",
+        "ratio": 15.92,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "ink / surface",
+        "fg": "#0f172a",
+        "bg": "#ffffff",
+        "kind": "text",
+        "note": "",
+        "ratio": 17.85,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "label-2 / canvas",
+        "fg": "#47536b",
+        "bg": "#eef2fb",
+        "kind": "text",
+        "note": "",
+        "ratio": 6.89,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "label-2 / surface",
+        "fg": "#47536b",
+        "bg": "#ffffff",
+        "kind": "text",
+        "note": "",
+        "ratio": 7.73,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "label-3 (captions) / surface",
+        "fg": "#5f6b82",
+        "bg": "#ffffff",
+        "kind": "text",
+        "note": "",
+        "ratio": 5.37,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "label-3 / canvas",
+        "fg": "#5f6b82",
+        "bg": "#eef2fb",
+        "kind": "text",
+        "note": "",
+        "ratio": 4.79,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "accent text / surface",
+        "fg": "#005ec4",
+        "bg": "#ffffff",
+        "kind": "text",
+        "note": "links, search submit",
+        "ratio": 6.18,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "accent text / canvas",
+        "fg": "#005ec4",
+        "bg": "#eef2fb",
+        "kind": "text",
+        "note": "",
+        "ratio": 5.51,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "on-accent / accent-fill",
+        "fg": "#ffffff",
+        "bg": "#0066d6",
+        "kind": "text",
+        "note": "primary button",
+        "ratio": 5.42,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "selected-ink / selected",
+        "fg": "#004c9f",
+        "bg": "#e3edff",
+        "kind": "text",
+        "note": "current nav / table",
+        "ratio": 7.03,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "chip ink / chip bg",
+        "fg": "#33405a",
+        "bg": "#eef3fb",
+        "kind": "text",
+        "note": "",
+        "ratio": 9.32,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "notice ink / notice bg",
+        "fg": "#7a4d00",
+        "bg": "#fff6e5",
+        "kind": "text",
+        "note": "",
+        "ratio": 6.77,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "success / surface",
+        "fg": "#0f7a3d",
+        "bg": "#ffffff",
+        "kind": "text",
+        "note": "",
+        "ratio": 5.42,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "warn / surface",
+        "fg": "#8a5a00",
+        "bg": "#ffffff",
+        "kind": "text",
+        "note": "",
+        "ratio": 5.93,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "danger / surface",
+        "fg": "#c0261c",
+        "bg": "#ffffff",
+        "kind": "text",
+        "note": "",
+        "ratio": 5.94,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "control border / surface",
+        "fg": "#7486a4",
+        "bg": "#ffffff",
+        "kind": "ui-boundary",
+        "note": "",
+        "ratio": 3.69,
+        "threshold": 3,
+        "pass": true
+      },
+      {
+        "name": "control border / canvas",
+        "fg": "#7486a4",
+        "bg": "#eef2fb",
+        "kind": "ui-boundary",
+        "note": "",
+        "ratio": 3.29,
+        "threshold": 3,
+        "pass": true
+      },
+      {
+        "name": "focus ring / surface",
+        "fg": "#0a66d8",
+        "bg": "#ffffff",
+        "kind": "text",
+        "note": "focus indicator 3:1+",
+        "ratio": 5.38,
+        "threshold": 4.5,
+        "pass": true
+      }
+    ]
+  },
+  {
+    "style": "lumen",
+    "scheme": "dark (prefers-color-scheme)",
+    "results": [
+      {
+        "name": "ink / canvas",
+        "fg": "#f2f5fb",
+        "bg": "#0b1018",
+        "kind": "text",
+        "note": "",
+        "ratio": 17.46,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "ink / surface",
+        "fg": "#f2f5fb",
+        "bg": "#121926",
+        "kind": "text",
+        "note": "",
+        "ratio": 16.12,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "label-2 / canvas",
+        "fg": "#b3bfd2",
+        "bg": "#0b1018",
+        "kind": "text",
+        "note": "",
+        "ratio": 10.26,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "label-2 / surface",
+        "fg": "#b3bfd2",
+        "bg": "#121926",
+        "kind": "text",
+        "note": "",
+        "ratio": 9.47,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "label-3 / surface",
+        "fg": "#8d9ab0",
+        "bg": "#121926",
+        "kind": "text",
+        "note": "",
+        "ratio": 6.19,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "accent text / surface",
+        "fg": "#6fb2ff",
+        "bg": "#121926",
+        "kind": "text",
+        "note": "",
+        "ratio": 7.95,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "on-accent / accent-fill",
+        "fg": "#06121f",
+        "bg": "#6fb2ff",
+        "kind": "text",
+        "note": "",
+        "ratio": 8.52,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "selected-ink / selected",
+        "fg": "#a8d0ff",
+        "bg": "#1b2c47",
+        "kind": "text",
+        "note": "",
+        "ratio": 8.77,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "chip ink / chip bg",
+        "fg": "#c3cede",
+        "bg": "#1a2333",
+        "kind": "text",
+        "note": "",
+        "ratio": 9.91,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "notice ink / notice bg",
+        "fg": "#f0c987",
+        "bg": "#33291a",
+        "kind": "text",
+        "note": "",
+        "ratio": 9.1,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "control border / surface",
+        "fg": "#5c6b82",
+        "bg": "#121926",
+        "kind": "ui-boundary",
+        "note": "",
+        "ratio": 3.25,
+        "threshold": 3,
+        "pass": true
+      }
+    ]
+  },
+  {
+    "style": "clay",
+    "scheme": "light",
+    "results": [
+      {
+        "name": "ink / canvas",
+        "fg": "#2b2117",
+        "bg": "#f4eee2",
+        "kind": "text",
+        "note": "",
+        "ratio": 13.64,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "ink / surface",
+        "fg": "#2b2117",
+        "bg": "#fffdf8",
+        "kind": "text",
+        "note": "",
+        "ratio": 15.5,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "label-2 / canvas",
+        "fg": "#5c4d3b",
+        "bg": "#f4eee2",
+        "kind": "text",
+        "note": "",
+        "ratio": 7.05,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "label-2 / surface",
+        "fg": "#5c4d3b",
+        "bg": "#fffdf8",
+        "kind": "text",
+        "note": "",
+        "ratio": 8.01,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "label-3 / surface",
+        "fg": "#7a6a55",
+        "bg": "#fffdf8",
+        "kind": "text",
+        "note": "",
+        "ratio": 5.14,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "label-3 / canvas",
+        "fg": "#7a6a55",
+        "bg": "#f4eee2",
+        "kind": "text",
+        "note": "",
+        "ratio": 4.52,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "accent text / surface",
+        "fg": "#3f5c1f",
+        "bg": "#fffdf8",
+        "kind": "text",
+        "note": "",
+        "ratio": 7.48,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "accent text / canvas",
+        "fg": "#3f5c1f",
+        "bg": "#f4eee2",
+        "kind": "text",
+        "note": "",
+        "ratio": 6.58,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "on-accent / accent-fill",
+        "fg": "#fffdf8",
+        "bg": "#476a22",
+        "kind": "text",
+        "note": "",
+        "ratio": 6.16,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "selected-ink / selected",
+        "fg": "#334d17",
+        "bg": "#e6eed6",
+        "kind": "text",
+        "note": "",
+        "ratio": 7.93,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "chip ink / chip bg",
+        "fg": "#4a3c2c",
+        "bg": "#f5eedf",
+        "kind": "text",
+        "note": "",
+        "ratio": 9.21,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "notice ink / notice bg",
+        "fg": "#7c4a0e",
+        "bg": "#fdf2df",
+        "kind": "text",
+        "note": "",
+        "ratio": 6.66,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "success / surface",
+        "fg": "#3c6b2e",
+        "bg": "#fffdf8",
+        "kind": "text",
+        "note": "",
+        "ratio": 6.19,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "warn / surface",
+        "fg": "#9a4f18",
+        "bg": "#fffdf8",
+        "kind": "text",
+        "note": "",
+        "ratio": 5.89,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "danger / surface",
+        "fg": "#a03224",
+        "bg": "#fffdf8",
+        "kind": "text",
+        "note": "",
+        "ratio": 6.94,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "control border / surface",
+        "fg": "#9a876a",
+        "bg": "#fffdf8",
+        "kind": "ui-boundary",
+        "note": "",
+        "ratio": 3.42,
+        "threshold": 3,
+        "pass": true
+      },
+      {
+        "name": "control border / canvas",
+        "fg": "#9a876a",
+        "bg": "#f4eee2",
+        "kind": "ui-boundary",
+        "note": "",
+        "ratio": 3.01,
+        "threshold": 3,
+        "pass": true
+      },
+      {
+        "name": "focus ring / surface",
+        "fg": "#2f6a2f",
+        "bg": "#fffdf8",
+        "kind": "text",
+        "note": "",
+        "ratio": 6.41,
+        "threshold": 4.5,
+        "pass": true
+      }
+    ]
+  },
+  {
+    "style": "clay",
+    "scheme": "dark (prefers-color-scheme)",
+    "results": [
+      {
+        "name": "ink / canvas",
+        "fg": "#f3ecdd",
+        "bg": "#1c1913",
+        "kind": "text",
+        "note": "",
+        "ratio": 14.9,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "ink / surface",
+        "fg": "#f3ecdd",
+        "bg": "#26221a",
+        "kind": "text",
+        "note": "",
+        "ratio": 13.46,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "label-2 / canvas",
+        "fg": "#cbbda5",
+        "bg": "#1c1913",
+        "kind": "text",
+        "note": "",
+        "ratio": 9.49,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "label-2 / surface",
+        "fg": "#cbbda5",
+        "bg": "#26221a",
+        "kind": "text",
+        "note": "",
+        "ratio": 8.57,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "label-3 / surface",
+        "fg": "#a99a80",
+        "bg": "#26221a",
+        "kind": "text",
+        "note": "",
+        "ratio": 5.75,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "accent text / surface",
+        "fg": "#cfe39a",
+        "bg": "#26221a",
+        "kind": "text",
+        "note": "",
+        "ratio": 11.39,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "on-accent / accent-fill",
+        "fg": "#141a0b",
+        "bg": "#b4cf77",
+        "kind": "text",
+        "note": "",
+        "ratio": 10.26,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "selected-ink / selected",
+        "fg": "#dbe9b6",
+        "bg": "#384024",
+        "kind": "text",
+        "note": "",
+        "ratio": 8.48,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "chip ink / chip bg",
+        "fg": "#d8cbb4",
+        "bg": "#332d21",
+        "kind": "text",
+        "note": "",
+        "ratio": 8.53,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "notice ink / notice bg",
+        "fg": "#f0c98d",
+        "bg": "#352a1c",
+        "kind": "text",
+        "note": "",
+        "ratio": 8.97,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "control border / surface",
+        "fg": "#7a6f5c",
+        "bg": "#26221a",
+        "kind": "ui-boundary",
+        "note": "",
+        "ratio": 3.21,
+        "threshold": 3,
+        "pass": true
+      }
+    ]
+  },
+  {
+    "style": "brass",
+    "scheme": "dark (single appearance)",
+    "results": [
+      {
+        "name": "ink / canvas",
+        "fg": "#ece2d3",
+        "bg": "#1c1714",
+        "kind": "text",
+        "note": "",
+        "ratio": 13.86,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "ink / surface",
+        "fg": "#ece2d3",
+        "bg": "#251e19",
+        "kind": "text",
+        "note": "",
+        "ratio": 12.82,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "label-2 / surface",
+        "fg": "#c4b49c",
+        "bg": "#251e19",
+        "kind": "text",
+        "note": "",
+        "ratio": 8.1,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "label-2 / canvas",
+        "fg": "#c4b49c",
+        "bg": "#1c1714",
+        "kind": "text",
+        "note": "",
+        "ratio": 8.76,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "label-3 / surface",
+        "fg": "#a3947e",
+        "bg": "#251e19",
+        "kind": "text",
+        "note": "",
+        "ratio": 5.55,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "label-3 / rail",
+        "fg": "#a3947e",
+        "bg": "#17120f",
+        "kind": "text",
+        "note": "",
+        "ratio": 6.28,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "accent text / surface",
+        "fg": "#d5b56c",
+        "bg": "#251e19",
+        "kind": "text",
+        "note": "",
+        "ratio": 8.33,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "accent text / canvas",
+        "fg": "#d5b56c",
+        "bg": "#1c1714",
+        "kind": "text",
+        "note": "",
+        "ratio": 9.01,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "on-accent / accent-fill",
+        "fg": "#1c1714",
+        "bg": "#c9a962",
+        "kind": "text",
+        "note": "primary button",
+        "ratio": 7.9,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "selected-ink / selected",
+        "fg": "#e2c27c",
+        "bg": "#3a2c1e",
+        "kind": "text",
+        "note": "",
+        "ratio": 7.85,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "chip ink / chip bg",
+        "fg": "#d5c2a4",
+        "bg": "#2e2620",
+        "kind": "text",
+        "note": "",
+        "ratio": 8.54,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "notice ink / notice bg",
+        "fg": "#f0b9a8",
+        "bg": "#33231c",
+        "kind": "text",
+        "note": "",
+        "ratio": 8.73,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "success / surface",
+        "fg": "#a9c487",
+        "bg": "#251e19",
+        "kind": "text",
+        "note": "",
+        "ratio": 8.55,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "warn / surface",
+        "fg": "#e0ad5a",
+        "bg": "#251e19",
+        "kind": "text",
+        "note": "",
+        "ratio": 8.05,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "danger / surface",
+        "fg": "#e89898",
+        "bg": "#251e19",
+        "kind": "text",
+        "note": "",
+        "ratio": 7.33,
+        "threshold": 4.5,
+        "pass": true
+      },
+      {
+        "name": "control border / surface",
+        "fg": "#8c7a62",
+        "bg": "#251e19",
+        "kind": "ui-boundary",
+        "note": "",
+        "ratio": 3.97,
+        "threshold": 3,
+        "pass": true
+      },
+      {
+        "name": "control border / canvas",
+        "fg": "#8c7a62",
+        "bg": "#1c1714",
+        "kind": "ui-boundary",
+        "note": "",
+        "ratio": 4.29,
+        "threshold": 3,
+        "pass": true
+      },
+      {
+        "name": "focus ring / surface",
+        "fg": "#f0d38a",
+        "bg": "#251e19",
+        "kind": "text",
+        "note": "",
+        "ratio": 11.26,
+        "threshold": 4.5,
+        "pass": true
+      }
+    ]
+  }
+]

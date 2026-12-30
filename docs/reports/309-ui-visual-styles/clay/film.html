@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>海岸 · 影片详情 · JavSP 和光陶土</title>
+<link rel="stylesheet" href="../_shared/layout.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main-content">跳到主要内容</a>
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-clapper" viewBox="0 0 24 24"><path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3Z"/><path d="m6.2 5.3 3.1 3.9"/><path d="m12.4 3.4 3.1 4"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+  <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="m22 8-7 4 7 4Z"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1"/><path d="M2 13h10"/><path d="m9 16 3-3-3-3"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2Z"/><path d="m19 3 .9 2.1L22 6l-2.1.9L19 9l-.9-2.1L16 6l2.1-.9Z"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></symbol>
+  <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 1 1 0 10h-2"/><path d="M8 12h8"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18"/><path d="M17 3v18"/><path d="M3 8h4"/><path d="M3 16h4"/><path d="M17 8h4"/><path d="M17 16h4"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></symbol>
+</svg>
+<aside class="sidebar" aria-label="主导航">
+    <a class="brand" href="library.html"><img src="../_fixtures/javsp-logo.png" alt="" width="34" height="34"><span class="brand-name">JavSP</span><span class="brand-sub">WEB</span></a>
+    <div class="navigation-section">浏览</div>
+    <nav aria-label="浏览">
+      <a href="library.html" class="current" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#i-clapper"/></svg><span>影片库</span></a>
+      <a href="#"><svg class="icon" aria-hidden="true"><use href="#i-compass"/></svg><span>发现</span></a>
+      <a href="#"><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg><span>图搜</span></a>
+    </nav>
+    <div class="navigation-section">媒体管理</div>
+    <nav aria-label="媒体管理">
+      <a href="work.html"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span>整理与刮削</span></a>
+      <a href="#"><svg class="icon" aria-hidden="true"><use href="#i-sync"/></svg><span>飞牛同步</span></a>
+      <a href="#"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span>下载管理</span></a>
+    </nav>
+    <div class="navigation-section">工具与设置</div>
+    <nav aria-label="工具与设置">
+      <a href="#"><svg class="icon" aria-hidden="true"><use href="#i-spark"/></svg><span>AI 助手</span></a>
+      <a href="settings.html"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span>系统设置</span></a>
+    </nav>
+    <div class="account">
+      <div class="account-name"><span class="avatar" aria-hidden="true">D</span><span>demo</span></div>
+      <label class="privacy-toggle"><input type="checkbox" aria-label="隐私模式"><span class="privacy-label">隐私模式</span><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></label>
+      <a class="logout" href="#"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-logout"/></svg><span>退出</span></a>
+    </div>
+  </aside>
+<header class="mobile-header">
+    <button class="nav-button" type="button" aria-label="打开导航"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg></button>
+    <a class="brand" href="library.html"><img src="../_fixtures/javsp-logo.png" alt="" width="34" height="34"><span class="brand-name">JavSP</span><span class="brand-sub">WEB</span></a>
+    <label class="privacy-toggle compact"><input type="checkbox" aria-label="隐私模式"><span class="sr-only">隐私模式</span><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></label>
+  </header>
+<main id="main-content" tabindex="-1">
+<div class="film-detail">
+  <div class="film-detail-backdrop" aria-hidden="true">
+    <div class="film-detail-backdrop-image"></div>
+    <div class="film-detail-veil"></div>
+  </div>
+  <div class="film-detail-shell">
+    <a class="film-back" href="library.html" aria-label="返回影片库"><svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg></a>
+    <div class="film-detail-hero">
+      <div class="film-artwork"><img src="../_fixtures/cover-01.png" alt="海岸 横图"></div>
+      <div class="film-poster-thumb"><img src="../_fixtures/cover-01.png" alt="海岸 封面"></div>
+    </div>
+    <div class="film-detail-heading">
+      <h1>海岸</h1>
+      <div class="film-meta-line">
+        <span class="film-hint">未找到可用的外部播放入口。</span>
+        <span class="chip">已完成</span>
+      </div>
+    </div>
+    <div class="film-detail-body">
+      <section class="film-detail-section film-detail-stills">
+        <div class="section-heading"><h2>剧照</h2><span>0 张</span></div>
+        <p>暂无剧照。</p>
+      </section>
+      <section class="film-detail-section">
+        <h2>影片预览</h2>
+        <div class="film-preview-empty">
+          <div><strong>尚未生成预览</strong><p>生成后显示 40 帧拼图；不会修改影片文件。</p></div>
+          <button class="button primary" type="button">生成预览</button>
+        </div>
+      </section>
+      <section class="film-detail-section">
+        <h2>简介</h2>
+        <p>暂无简介。</p>
+      </section>
+      <section class="film-detail-section">
+        <h2>影片资料</h2>
+        <dl class="facts">
+          <div><dt>演员</dt><dd class="demo-value">Demo</dd></div>
+          <div><dt>系列</dt><dd>未记录</dd></div>
+          <div><dt>发行日期</dt><dd>未记录</dd></div>
+          <div><dt>制作商</dt><dd>未记录</dd></div>
+          <div><dt>发行商</dt><dd>未记录</dd></div>
+          <div><dt>导演</dt><dd>未记录</dd></div>
+        </dl>
+      </section>
+    </div>
+  </div>
+</div>
+</main>
+<nav class="bottom-nav" aria-label="底部导航">
+    <nav>
+      <a href="library.html" class="current" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#i-clapper"/></svg><span>影片库</span></a>
+      <a href="#"><svg class="icon" aria-hidden="true"><use href="#i-compass"/></svg><span>发现</span></a>
+      <a href="work.html"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span>整理与刮削</span></a>
+      <a href="#"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span>下载管理</span></a>
+    </nav>
+  </nav>
+</body>
+</html>

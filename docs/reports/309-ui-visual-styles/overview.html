@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>309 · JavSP UI 视觉风格对比</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0d0f13; color: #eef1f6; font-family: "Segoe UI", system-ui, sans-serif; padding: 22px 24px 32px; }
+  h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: -.01em; }
+  p.lead { margin: 0 0 16px; color: #9aa4b5; font-size: 13px; }
+  .row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+  h2 { font-size: 13px; font-weight: 600; color: #aab4c6; margin: 14px 0 8px; text-transform: uppercase; letter-spacing: .08em; }
+  .ov-card { margin: 0; background: #141821; border: 1px solid #252c3a; border-radius: 12px; overflow: hidden; }
+  .ov-card img { display: block; width: 100%; height: auto; }
+  .ov-card figcaption { padding: 7px 10px 8px; font-size: 11.5px; color: #b9c3d4; border-top: 1px solid #222937; }
+  .ov-card.baseline { border-color: #4a3d3a; }
+  .ov-card.baseline figcaption { color: #e8b3a6; }
+  .ov-card.lumen figcaption { color: #7fb6f0; }
+  .ov-card.clay figcaption { color: #b9cf8c; }
+  .ov-card.brass figcaption { color: #d9ba74; }
+  .four { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .two img { width: 100%; height: auto; display: block; }
+  .two figure { margin: 0; background: #141821; border: 1px solid #252c3a; border-radius: 12px; overflow: hidden; }
+  .two figcaption { padding: 7px 10px; font-size: 11.5px; color: #b9c3d4; border-top: 1px solid #222937; }
+</style>
+</head>
+<body>
+  <h1>309 · 同一布局（306 海报墙）下的三个 UI 视觉风格</h1>
+  <p class="lead">所有页面为本地静态 HTML/CSS，在 Chromium 1440×900 / 768×1024 / 390×844 真实渲染；布局骨架与 306 一致，仅视觉语言（色彩、材质、字体、形状、层次、动效）不同。</p>
+  <h2>影片库 · 1440×900：306 现状 vs 三个方向</h2>
+  <div class="row">
+    <figure class="ov-card baseline"><img src="baseline/306-library-1440.png" alt="306 现状 · 深炭灰 + 珊瑚" loading="lazy"><figcaption>306 现状 · 深炭灰 + 珊瑚</figcaption></figure>
+    <figure class="ov-card lumen"><img src="lumen/shots/library-1440.png" alt="A 流光玻璃 Lumen Glass" loading="lazy"><figcaption>A 流光玻璃 Lumen Glass</figcaption></figure>
+    <figure class="ov-card clay"><img src="clay/shots/library-1440.png" alt="B 和光陶土 Warm Clay" loading="lazy"><figcaption>B 和光陶土 Warm Clay</figcaption></figure>
+    <figure class="ov-card brass"><img src="brass/shots/library-1440.png" alt="C 玄木铜金 Nocturne Brass" loading="lazy"><figcaption>C 玄木铜金 Nocturne Brass</figcaption></figure>
+  </div>
+  <h2>整理与刮削 · 1440×900</h2>
+  <div class="row">
+    <figure class="ov-card baseline"><img src="baseline/306-work-1440.png" alt="306 现状" loading="lazy"><figcaption>306 现状</figcaption></figure>
+    <figure class="ov-card lumen"><img src="lumen/shots/work-1440.png" alt="A 流光玻璃" loading="lazy"><figcaption>A 流光玻璃</figcaption></figure>
+    <figure class="ov-card clay"><img src="clay/shots/work-1440.png" alt="B 和光陶土" loading="lazy"><figcaption>B 和光陶土</figcaption></figure>
+    <figure class="ov-card brass"><img src="brass/shots/work-1440.png" alt="C 玄木铜金" loading="lazy"><figcaption>C 玄木铜金</figcaption></figure>
+  </div>
+  <h2>系统设置 · 1440×900</h2>
+  <div class="row">
+    <figure class="ov-card baseline"><img src="baseline/306-settings-1440.png" alt="306 现状" loading="lazy"><figcaption>306 现状</figcaption></figure>
+    <figure class="ov-card lumen"><img src="lumen/shots/settings-1440.png" alt="A 流光玻璃" loading="lazy"><figcaption>A 流光玻璃</figcaption></figure>
+    <figure class="ov-card clay"><img src="clay/shots/settings-1440.png" alt="B 和光陶土" loading="lazy"><figcaption>B 和光陶土</figcaption></figure>
+    <figure class="ov-card brass"><img src="brass/shots/settings-1440.png" alt="C 玄木铜金" loading="lazy"><figcaption>C 玄木铜金</figcaption></figure>
+  </div>
+  <h2>影片详情 · 1440×900（基线为 305 的同布局详情页）</h2>
+  <div class="row">
+    <figure class="ov-card baseline"><img src="baseline/305-film-1440.png" alt="305/306 现状" loading="lazy"><figcaption>305/306 现状</figcaption></figure>
+    <figure class="ov-card lumen"><img src="lumen/shots/film-1440.png" alt="A 流光玻璃" loading="lazy"><figcaption>A 流光玻璃</figcaption></figure>
+    <figure class="ov-card clay"><img src="clay/shots/film-1440.png" alt="B 和光陶土" loading="lazy"><figcaption>B 和光陶土</figcaption></figure>
+    <figure class="ov-card brass"><img src="brass/shots/film-1440.png" alt="C 玄木铜金" loading="lazy"><figcaption>C 玄木铜金</figcaption></figure>
+  </div>
+  <h2>手机 390×844 · 影片库</h2>
+  <div class="row">
+    <figure class="ov-card baseline"><img src="baseline/306-library-390.png" alt="306 现状" loading="lazy"><figcaption>306 现状</figcaption></figure>
+    <figure class="ov-card lumen"><img src="lumen/shots/library-390.png" alt="A 流光玻璃" loading="lazy"><figcaption>A 流光玻璃</figcaption></figure>
+    <figure class="ov-card clay"><img src="clay/shots/library-390.png" alt="B 和光陶土" loading="lazy"><figcaption>B 和光陶土</figcaption></figure>
+    <figure class="ov-card brass"><img src="brass/shots/library-390.png" alt="C 玄木铜金" loading="lazy"><figcaption>C 玄木铜金</figcaption></figure>
+  </div>
+</body>
+</html>

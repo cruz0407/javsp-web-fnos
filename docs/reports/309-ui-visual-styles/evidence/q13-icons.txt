@@ -1,0 +1,88 @@
+## UI Pro Max Search Results
+**Domain:** icons | **Query:** image gallery film camera home library
+**Source:** icons.csv | **Found:** 7 results
+
+### Result 1
+- **Category:** Media
+- **Icon Name:** image
+- **Keywords:** photo picture gallery thumbnail
+- **Library:** Phosphor
+- **Import Code:** import { Image } from '@phosphor-icons/react'
+- **Usage:** <Image size={20} weight="regular" />; Context is chosen by use: if decorative beside visible text, set aria-hidden="true"; if meaningful without equivalent visible text, provide a text alternative; if inside an interactive control, give the control an accessible name and expose applicable state (for...
+- **Best For:** Image photo gallery
+- **Style:** Outline
+- **Semantic Role:** meaningful
+- **Allowed Contexts:** decorative|meaningful|interactive
+
+### Result 2
+- **Category:** Media
+- **Icon Name:** camera
+- **Keywords:** photo capture snapshot picture
+- **Library:** Phosphor
+- **Import Code:** import { Camera } from '@phosphor-icons/react'
+- **Usage:** <Camera size={20} weight="regular" />; Context is chosen by use: if decorative beside visible text, set aria-hidden="true"; if meaningful without equivalent visible text, provide a text alternative; if inside an interactive control, give the control an accessible name and expose applicable state (fo...
+- **Best For:** Camera photo capture
+- **Style:** Outline
+- **Semantic Role:** meaningful
+- **Allowed Contexts:** decorative|meaningful|interactive
+
+### Result 3
+- **Category:** Layout
+- **Icon Name:** grid-four
+- **Keywords:** tiles gallery layout dashboard
+- **Library:** Phosphor
+- **Import Code:** import { GridFour } from '@phosphor-icons/react'
+- **Usage:** <GridFour size={20} weight="regular" />; Context is chosen by use: if decorative beside visible text, set aria-hidden="true"; if meaningful without equivalent visible text, provide a text alternative; if inside an interactive control, give the control an accessible name and expose applicable state (...
+- **Best For:** Grid layout gallery
+- **Style:** Outline
+- **Semantic Role:** meaningful
+- **Allowed Contexts:** decorative|meaningful|interactive
+
+### Result 4
+- **Category:** Media
+- **Icon Name:** video
+- **Keywords:** movie film play record
+- **Library:** Phosphor
+- **Import Code:** import { Video } from '@phosphor-icons/react'
+- **Usage:** <Video size={20} weight="regular" />; Context is chosen by use: if decorative beside visible text, set aria-hidden="true"; if meaningful without equivalent visible text, provide a text alternative; if inside an interactive control, give the control an accessible name and expose applicable state (for...
+- **Best For:** Video player media
+- **Style:** Outline
+- **Semantic Role:** interactive
+- **Allowed Contexts:** decorative|meaningful|interactive
+
+### Result 5
+- **Category:** Navigation
+- **Icon Name:** house
+- **Keywords:** homepage main dashboard start
+- **Library:** Phosphor
+- **Import Code:** import { House } from '@phosphor-icons/react'
+- **Usage:** <House size={20} weight="regular" />; Context is chosen by use: if decorative beside visible text, set aria-hidden="true"; if meaningful without equivalent visible text, provide a text alternative; if inside an interactive control, give the control an accessible name and expose applicable state (for...
+- **Best For:** Home navigation main page
+- **Style:** Outline
+- **Semantic Role:** meaningful
+- **Allowed Contexts:** decorative|meaningful|interactive
+
+### Result 6
+- **Category:** Guideline
+- **Icon Name:** icon-context-accessibility
+- **Keywords:** decorative icon aria hidden, meaningful icon text alternative, icon button accessible label, accessible name, aria pressed, aria expanded, semantic context, phosphor, heroicons
+- **Library:** Phosphor (primary) + Heroicons (fallback)
+- **Import Code:** import { Question } from '@phosphor-icons/react'; import { QuestionMarkCircleIcon } from '@heroicons/react/24/outline';
+- **Usage:** Prefer the most semantically precise Phosphor icon, even if it is outside this curated subset. Use Heroicons only as a consistent fallback. Keep one visual family per surface. Context is chosen by use: if decorative beside visible text, set aria-hidden="true"; if meaningful without equivalent visibl...
+- **Best For:** Contextual icon semantics, icon accessibility, and library fallback rules
+- **Style:** Outline
+- **Semantic Role:** guideline
+- **Allowed Contexts:** decorative|meaningful|interactive
+
+### Result 7
+- **Category:** Style Config
+- **Icon Name:** academia-icon-system
+- **Keywords:** academia, library, brass, ornate, phosphor, weight thin, muted warm, scholarly, mobile
+- **Library:** Phosphor (react-native)
+- **Import Code:** import { BookOpen } from 'phosphor-react-native'
+- **Usage:** <BookOpen size={22} weight="thin" color={colors.brass} />; Context is chosen by use: if decorative beside visible text, set aria-hidden="true"; if meaningful without equivalent visible text, provide a text alternative; if inside an interactive control, give the control an accessible name and expose ...
+- **Best For:** Academia (Scholarly Mobile) style: weight="thin" (thin engraved feel), color={colors.brass} (#C9A962). No sharp geometric or tech-inspired icons. Prefer book, scroll, key, quill-type icon metaphors. Wrap in circular View with 1px brass border. Avoid neon or saturated colored icons. All icon-only nav...
+- **Style:** Outline
+- **Semantic Role:** meaningful
+- **Allowed Contexts:** decorative|meaningful|interactive
+
