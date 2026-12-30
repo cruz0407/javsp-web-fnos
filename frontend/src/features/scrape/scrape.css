@@ -2,7 +2,7 @@
 .scrape-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .scrape-title-row .button { min-height: 28px; padding: 3px 9px; font-size: 12px; }
 /* The queue is a list on the desk, not a form inside another panel. */
-.panel.scrape-queue { background: transparent; padding: 0; border: none; }
+.panel.scrape-queue { background: transparent; padding: 0; border: none; box-shadow: none; }
 .scrape-queue .scrape-title-row { width: 100%; justify-content: space-between; }
 .scrape-queue .scrape-heading p { font-size: .9rem; }
 .scrape-queue .filter-bar label:first-child { flex: 1 1 170px; }
@@ -54,7 +54,7 @@
 .scrape-selection .button:disabled { cursor: not-allowed; }
 .scrape-batch-result { padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--rail); font-size: 12px; }
 .scrape-batch-result p { color: inherit; }
-.scrape-batch-result.is-warning { border-color: #6b4139; background: var(--selected); }
+.scrape-batch-result.is-warning { border-color: var(--warn-line); background: var(--warn-bg); }
 .scrape-batch-result ul { max-height: 140px; overflow: auto; margin-top: 5px; padding-left: 20px; color: var(--muted); line-height: 1.6; }
 .scrape-batch-result li { overflow-wrap: anywhere; }
 .scrape-task-select { display: flex; align-items: center; gap: 5px; width: fit-content; min-height: 0; padding: 0; color: var(--muted); font-size: 11px; line-height: 1.2; }
@@ -73,7 +73,7 @@
   .scrape-selection .button { flex: 1 1 auto; }
 }
 .scrape-task-main.is-focus { border-color: var(--accent); background: var(--selected); }
-.scrape-task-main .chip.focus { color: var(--accent); border-color: #6b4139; }
+.scrape-task-main .chip.focus { color: var(--selected-ink); border-color: var(--accent-line); background: var(--selected); }
 .scrape-focus-flag { margin: 0; padding: 7px 10px 0; color: var(--accent); font-size: 12px; }
 .scrape-focus-note { margin: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 

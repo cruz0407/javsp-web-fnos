@@ -3,11 +3,11 @@
   border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--muted);
   font-size: 13px; transition: border-color var(--motion), color var(--motion), background var(--motion);
 }
-.manual-verification-badge:hover { color: #fff; border-color: #71615e; background: var(--raised); }
-.manual-verification-badge.active { color: var(--accent); border-color: var(--accent); background: var(--selected); }
+.manual-verification-badge:hover { color: var(--ink); border-color: var(--line-control); background: var(--raised); }
+.manual-verification-badge.active { color: var(--selected-ink); border-color: var(--accent-line); background: var(--selected); }
 .manual-verification-badge strong {
   display: inline-grid; place-items: center; min-width: 22px; min-height: 22px; padding: 0 6px;
-  border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-size: 12px; font-weight: 750;
+  border-radius: 999px; background: var(--accent-fill); color: var(--accent-ink); font-size: 12px; font-weight: 750;
 }
 .manual-verification-entry span { color: var(--muted); font-size: 12px; }
 
@@ -17,7 +17,7 @@
   border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: inherit;
 }
 .manual-verification-dialog[open] { display: flex; flex-direction: column; }
-.manual-verification-dialog::backdrop { background: #000c; }
+.manual-verification-dialog::backdrop { background: var(--scrim-backdrop); }
 .manual-verification-head {
   display: flex; justify-content: space-between; align-items: flex-start; gap: 16px;
   padding: 16px 18px 12px; border-bottom: 1px solid var(--line);
@@ -27,7 +27,7 @@
 .manual-verification-tools { display: flex; gap: 8px; flex: none; }
 .manual-verification-banner {
   display: flex; align-items: center; gap: 8px; margin: 10px 18px 0; padding: 9px 12px;
-  border: 1px solid var(--danger); border-radius: 9px; color: var(--danger); background: #3a2320;
+  border: 1px solid var(--danger-line); border-radius: var(--radius-control); color: var(--danger); background: var(--danger-bg);
 }
 .manual-verification-banner span { flex: 1; }
 .manual-verification-feedback {
@@ -60,12 +60,12 @@
   padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 650;
   border: 1px solid var(--line); color: var(--muted);
 }
-.phase-waiting, .phase-expiring { color: var(--accent); border-color: var(--accent); background: #4a2f2b; }
-.phase-opening { color: #ffd28f; border-color: #8b6a38; }
-.phase-expired { color: var(--danger); border-color: #7d4b43; }
+.phase-waiting, .phase-expiring { color: var(--selected-ink); border-color: var(--accent-line); background: var(--selected); }
+.phase-opening { color: var(--warn); border-color: var(--warn-line); }
+.phase-expired { color: var(--danger); border-color: var(--danger-line); }
 .manual-verification-confirm {
   display: grid; gap: 8px; padding: 9px 10px; border-radius: 9px;
-  border: 1px dashed var(--danger); background: #352120;
+  border: 1px dashed var(--danger-line); background: var(--danger-bg);
 }
 .manual-verification-confirm p { color: inherit; font-size: 12.5px; }
 .manual-verification-confirm > div { display: flex; gap: 7px; }
@@ -78,22 +78,22 @@
 .manual-verification-events li small { overflow-wrap: anywhere; }
 .manual-verification-events li > span { color: var(--muted); font-size: 12px; }
 .manual-verification-events li > .button { grid-row: 1 / span 2; grid-column: 2; }
-.event-cancelled { border-color: #66503f; }
-.event-expired { border-color: #7d4b43; }
+.event-cancelled { border-color: var(--warn-line); }
+.event-expired { border-color: var(--danger-line); }
 .manual-verification-empty {
   display: grid; justify-items: start; gap: 6px; padding: 22px 18px; color: var(--muted);
 }
 .manual-verification-empty h3 { color: inherit; }
-.manual-verification-error { margin: 0 10px; padding: 8px 10px; border-radius: 8px; color: var(--danger); background: #3a2320; }
-.manual-verification-desktop { position: relative; display: flex; flex-direction: column; min-height: 0; background: #121010; }
+.manual-verification-error { margin: 0 10px; padding: 8px 10px; border-radius: var(--radius-control); color: var(--danger); background: var(--danger-bg); }
+.manual-verification-desktop { position: relative; display: flex; flex-direction: column; min-height: 0; background: var(--stage-bg); }
 .manual-verification-screen { position: relative; flex: 1; min-height: 0; }
-.manual-verification-screen iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #111; }
-.manual-verify-dialog .manual-verification-screen { height: min(70dvh, 900px); margin-top: 10px; border-radius: 8px; overflow: hidden; background: #121010; }
+.manual-verification-screen iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--stage-bg); }
+.manual-verify-dialog .manual-verification-screen { height: min(70dvh, 900px); margin-top: 10px; border-radius: var(--radius-control); overflow: hidden; background: var(--stage-bg); }
 .manual-verify-dialog .manual-verification-screen iframe { height: 100%; margin: 0; }
 .manual-verification-screen-status, .manual-verification-screen-slow, .manual-verification-desktop-failure {
   position: absolute; z-index: 2; left: 50%; top: 50%; transform: translate(-50%, -50%);
   display: grid; justify-items: center; gap: 10px; width: min(440px, calc(100% - 32px));
-  padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: #1d1a1aea;
+  padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--overlay-bg); color: var(--on-media);
 }
 .manual-verification-desktop-failure { position: static; transform: none; margin: auto; }
 .manual-verification-screen-slow { top: auto; bottom: 52px; transform: translateX(-50%); }
@@ -101,7 +101,7 @@
 .manual-verification-screen-tools {
   position: absolute; z-index: 3; right: 8px; top: 8px; display: flex; gap: 6px;
 }
-.manual-verification-screen-tools .button { min-height: 32px; padding: 4px 9px; background: #262222dd; }
+.manual-verification-screen-tools .button { min-height: 32px; padding: 4px 9px; background: var(--media-badge-bg); border-color: var(--media-badge-line); color: var(--on-media); }
 .manual-verification-placeholder {
   margin: auto; display: grid; justify-items: center; gap: 8px; max-width: 460px; padding: 24px; text-align: center;
 }

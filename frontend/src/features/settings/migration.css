@@ -96,7 +96,7 @@
 .plugin-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .plugin-head h3 { margin: 0 0 4px; overflow-wrap: anywhere; }
 .plugin-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-size: 12px; }
-.plugin-badge-error { border-color: var(--danger, #d9534f); color: var(--danger, #d9534f); }
+.plugin-badge-error { border-color: var(--danger-line); color: var(--danger); background: var(--danger-bg); }
 .plugin-editor { display: grid; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); min-width: 0; }
 .plugin-editor fieldset { min-inline-size: 0; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 9px; }
 .plugin-toggles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 8px; }
@@ -124,17 +124,17 @@
 .plugin-install-head h3 { margin: 0 0 3px; }
 .plugin-dropzone {
   display: grid; justify-items: center; gap: 8px; padding: 20px 14px; min-width: 0;
-  border: 2px dashed var(--line); border-radius: 10px; background: var(--rail); text-align: center;
+  border: 2px dashed var(--line); border-radius: var(--radius-control); background: var(--rail); text-align: center;
   cursor: pointer; transition: border-color var(--motion), background var(--motion);
 }
 .plugin-dropzone.is-dragging { border-color: var(--accent); background: var(--selected); }
-.plugin-dropzone.is-dragging p { color: #fff; }
+.plugin-dropzone.is-dragging p { color: var(--ink); }
 .plugin-dropzone p { margin: 0; }
-.plugin-install-error { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid #6b4139; border-radius: 9px; background: var(--selected); min-width: 0; }
-.plugin-install-error p, .plugin-install-error li { color: #f4c7b6; }
+.plugin-install-error { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--danger-line); border-radius: var(--radius-control); background: var(--danger-bg); min-width: 0; }
+.plugin-install-error p, .plugin-install-error li { color: var(--danger); }
 .plugin-install-error ul { display: grid; gap: 4px; padding-left: 18px; }
-.plugin-review { display: grid; gap: 10px; padding: 12px; border: 1px solid #6b4139; border-radius: 9px; background: var(--selected); min-width: 0; }
-.plugin-review h3 { color: #fff; }
+.plugin-review { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--warn-line); border-radius: var(--radius-control); background: var(--warn-bg); min-width: 0; }
+.plugin-review h3 { color: var(--ink); }
 .plugin-review .actions { justify-content: flex-end; }
 .plugin-review-ok { color: var(--accent); }
 .plugin-market { display: grid; gap: 10px; min-width: 0; }
@@ -186,5 +186,5 @@
 .ffmpeg-result { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--line); border-radius: 9px; }
 .ffmpeg-result p { margin: 0; }
 .ffmpeg-result.is-ok { border-color: var(--accent); }
-.ffmpeg-result.is-failed { border-color: #6b4139; background: var(--selected); }
-.ffmpeg-result.is-failed p { color: #f4c7b6; }
+.ffmpeg-result.is-failed { border-color: var(--danger-line); background: var(--danger-bg); }
+.ffmpeg-result.is-failed p { color: var(--danger); }

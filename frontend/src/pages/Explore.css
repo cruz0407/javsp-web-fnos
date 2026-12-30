@@ -35,12 +35,12 @@
 .ranking-grid .owned-badge {
   gap: 4px;
   padding: 3px 9px 3px 7px;
-  border-color: var(--accent-ink);
-  background: var(--accent);
+  border-color: var(--accent-fill);
+  background: var(--accent-fill);
   color: var(--accent-ink);
   font-weight: 700;
   line-height: 1.35;
-  box-shadow: 0 1px 3px #100e1699;
+  box-shadow: var(--shadow-control);
 }
 
 .ranking-grid .owned-badge svg {

@@ -1,12 +1,14 @@
 // From frontend: node tests/ui304.browser.mjs [before|after]. No argument = checks only.
 // Append 305 to run the full five-width redesign matrix and its extra checks.
 // Append 306 to run the same matrix with no-underline/current-state checks and capture the 306 review set.
+// Append 312 to run the same five-width matrix against the Lumen Glass theme (coral current state, light appearance).
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { build } from 'vite';
 
-const noUnderline = process.argv[3] === '306';
+const lumen = process.argv[3] === '312';
+const noUnderline = process.argv[3] === '306' || lumen;
 const redesign = process.argv[3] === '305' || noUnderline;
 const phase = process.argv[2] || undefined;
 assert.ok([undefined, 'before', 'after'].includes(phase));
@@ -101,8 +103,9 @@ async function checkLibrary(page, width) {
           shadow: getComputedStyle(node).boxShadow,
         };
       });
+      // Lumen Glass light: readable rust coral text on the coral-tinted selected surface.
       assert.deepEqual(style, {
-        color: 'rgb(255, 153, 136)', background: 'rgb(73, 48, 47)', weight: '650',
+        color: 'rgb(163, 55, 42)', background: 'rgb(255, 232, 226)', weight: '650',
         decoration: 'none', spanDecoration: 'none', after: 'none', shadow: 'none',
       }, `drawer current at ${width}`);
     }
@@ -113,8 +116,8 @@ async function checkLibrary(page, width) {
 
 async function checkNoUnderline(page, scene, width, required = []) {
   const { findings, counts } = await page.evaluate(() => {
-    const ACCENT = 'rgb(255, 153, 136)';
-    const SELECTED = 'rgb(73, 48, 47)';
+    const ACCENT = 'rgb(163, 55, 42)';
+    const SELECTED = 'rgb(255, 232, 226)';
     const groups = [
       ['.sidebar nav a.current', 'sidebar current'],
       ['.bottom-nav a.current', 'bottom-nav current'],
@@ -191,7 +194,7 @@ try {
       }));
       console.log(scene, width, JSON.stringify(report));
       if (report.width !== width || !report.title || (phase !== 'before' && width <= 390 && report.targets.some(v => v < 44))) failures.push([scene, width, report]);
-      if (phase && !boundary) {
+      if (phase && !boundary && !lumen) {
         if (noUnderline) {
           if (keyShots.has(`${scene}-${width}`)) await page.screenshot({ path: `../docs/reports/306-no-underline/${scene}-${width}.png`, animations: 'disabled' });
         } else {

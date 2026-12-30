@@ -10,6 +10,7 @@ import { imageSearchNavigationVisible, imageSearchSettingsPath, navigationLinks,
 import { Button, Failure, State } from './ui';
 import type { User } from './types';
 import { PrivacyToggle } from './privacy';
+import { ThemeToggle } from './theme';
 import type { LibraryLocation } from './pages/Library';
 import { ManualVerificationCenter } from './features/manual-verification';
 import { clearChunkRetry, isChunkLoadError, markChunkRetry } from './chunk-recovery';
@@ -217,6 +218,7 @@ function Layout({ user, signOut }: { user: User; signOut: () => void }) {
     {logout.isError && <p className="error-text" role="alert">{errorMessage(logout.error)}</p>}
     <div className="account-name"><span aria-hidden="true">{(user.display_name || user.username).slice(0, 1).toUpperCase()}</span>{user.display_name || user.username}</div>
     <PrivacyToggle />
+    <ThemeToggle />
     <Button onClick={() => logout.mutate()} disabled={logout.isPending}><LogOut size={16} aria-hidden />退出</Button>
   </div>;
   return <>
