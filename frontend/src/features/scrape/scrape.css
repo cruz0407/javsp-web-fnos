@@ -1,19 +1,23 @@
 .scrape-heading { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; }
 .scrape-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .scrape-title-row .button { min-height: 28px; padding: 3px 9px; font-size: 12px; }
+/* The queue is a list on the desk, not a form inside another panel. */
+.panel.scrape-queue { background: transparent; padding: 0; border: none; }
+.scrape-queue .scrape-title-row { width: 100%; justify-content: space-between; }
+.scrape-queue .scrape-heading p { font-size: .9rem; }
 .scrape-queue .filter-bar label:first-child { flex: 1 1 170px; }
 .scrape-filter-row { align-items: flex-end; }
 .scrape-filter-row .button { min-height: 34px; }
 .scrape-selection-hint { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
-.scrape-metrics { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--space-tight); padding: 4px; background: var(--rail); border-radius: 15px; }
-.scrape-metrics strong { font-size: 18px; font-weight: 600; overflow-wrap: anywhere; max-width: 100%; }
+.scrape-metrics { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--space-tight); padding: 4px; background: var(--surface); border-radius: 14px; }
+.scrape-metrics strong { font-size: 1.4rem; font-weight: 600; overflow-wrap: anywhere; max-width: 100%; }
 @media (max-width: 700px) {
   .scrape-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 .scrape-metrics .button { flex-direction: column; gap: 2px; padding-inline: 4px; white-space: normal; background: transparent; border-color: transparent; color: var(--muted); }
 .scrape-metrics .button[aria-pressed=false] strong { color: var(--ink); }
 .scrape-metrics .button[aria-pressed=true] { background: var(--selected); color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
-.scrape-tasks { display: grid; gap: var(--space-tight); padding: 0; list-style: none; }
+.scrape-tasks { display: grid; gap: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .scrape-task-main { position: relative; border: 1px solid transparent; border-bottom-color: var(--line); }
 .scrape-task-main:hover { background: var(--raised); }
 .scrape-task-main:hover, .scrape-task-main:focus-within { border-color: var(--accent); }

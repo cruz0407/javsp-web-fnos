@@ -126,12 +126,22 @@ try {
         const top = await page.locator(scene === 'library' ? '.poster-artwork' : '.settings-content').first().evaluate(n => Math.round(n.getBoundingClientRect().top));
         console.log('start', scene, width, top);
         if (phase !== 'before') {
-          if (scene === 'library' && width >= 1024) assert.ok(top < 190, `gallery starts at ${top}`);
+          if (scene === 'library') {
+            const ceiling = width >= 1024 ? 190 : width === 768 ? 250 : 315;
+            assert.ok(top < ceiling, `gallery starts at ${top} on ${width}`);
+            const search = page.getByRole('searchbox');
+            await search.focus();
+            assert.equal(await page.locator('.search-box').evaluate(n => getComputedStyle(n).outlineWidth), '3px');
+          }
           if (scene === 's-ffmpeg' && width <= 390) {
             assert.ok(top < 245, `settings start at ${top}`);
             const toggle = page.getByRole('button', { name: /设置分类/ });
             assert.ok((await toggle.boundingBox()).height >= 44);
             await toggle.focus();
+            await page.keyboard.press('Enter');
+            await page.keyboard.press('Tab');
+            await page.keyboard.press('Escape');
+            assert.ok(await toggle.evaluate(n => n === document.activeElement));
             await page.keyboard.press('Enter');
             const link = page.locator('.settings-tabs a[href$="tab=account"]');
             assert.ok((await link.boundingBox()).height >= 44);

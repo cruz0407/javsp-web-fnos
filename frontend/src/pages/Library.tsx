@@ -189,9 +189,6 @@ export default function Library({ location, active }: { location: LibraryLocatio
   // one `refresh=1` request; polling probes keep sharing the backend TTL cache.
   const { refreshing, error: refreshError, refresh } = useRefreshAvailability();
   const categoryName = params.get('label') || filters.group || '未分类';
-  const heading = collection
-    ? <CollectionHeader by={collection} group={filters.group ?? ''} active={active} />
-    : <Header title="影片库"><Link className="button primary organize-link" to="/organize"><FolderInput size={16} aria-hidden />整理影片</Link></Header>;
   let content: ReactNode;
   if (category === 'series' && !selected) {
     content = <State title="请从影片详情进入系列" detail="打开一部影片，点击系列名称即可查看同系列影片。">
@@ -223,13 +220,19 @@ export default function Library({ location, active }: { location: LibraryLocatio
         onLoaded={reportLoaded} onRestored={finishRestore} />
     </>;
   }
-  return <>
-    {heading}
-    <nav className="library-categories" aria-label="影片分类">
+  const categories = <nav className="library-categories" aria-label="影片分类">
       <Link className="button" to={all} aria-current={category ? undefined : 'page'}>全部影片</Link>
       {Object.entries(groups).map(([by, label]) => <Link className="button" key={by} to={{ search: libraryParams(params, { by, group: null, label: null }).toString() }}
         aria-current={category === by ? 'page' : undefined}>{label}</Link>)}
-    </nav>
+    </nav>;
+  return <>
+    {collection ? <>
+      <CollectionHeader by={collection} group={filters.group ?? ''} active={active} />
+      {categories}
+    </> : <Header title="影片库">
+      {categories}
+      <Link className="button primary organize-link" to="/organize"><FolderInput size={16} aria-hidden />整理影片</Link>
+    </Header>}
     {content}
   </>;
 }

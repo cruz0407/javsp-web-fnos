@@ -1,4 +1,5 @@
-import { Activity, Film, Image, Layers, Plug, Puzzle, RefreshCw, Users } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Activity, ChevronDown, Film, Image, Layers, Plug, Puzzle, RefreshCw, Users } from 'lucide-react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import type { User } from '../types';
 import { Header, State } from '../ui';
@@ -22,6 +23,33 @@ function sectionTab(section: string | null): string {
   return sections.find(([id]) => id === section)?.[0] ?? 'media';
 }
 
+function SettingsIndex({ current }: { current: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  function collapse() {
+    if (!toggle.current?.offsetWidth) return;
+    setExpanded(false);
+    toggle.current.focus();
+  }
+  return <div className="settings-index" onKeyDown={event => {
+    if (expanded && event.key === 'Escape') collapse();
+  }}>
+    <button ref={toggle} className="button settings-toggle" type="button" aria-expanded={expanded}
+      aria-controls="settings-links" onClick={() => setExpanded(!expanded)}>
+      设置分类 <strong>{sections.find(([id]) => id === current)?.[1] ?? '维护'}</strong><ChevronDown aria-hidden />
+    </button>
+    <nav id="settings-links" className="migration-tabs settings-tabs" aria-label="设置分类">
+      {sections.map(([id, label, Icon]) =>
+        <Link key={id} className="button" to={`/settings?tab=${id}`} aria-current={id === current ? 'page' : undefined}
+          onClick={event => {
+            if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) collapse();
+          }}>
+          <Icon aria-hidden />{label}
+        </Link>)}
+    </nav>
+  </div>;
+}
+
 export default function Settings({ user }: { user: User }) {
   const [params] = useSearchParams();
   const legacy = params.get('tab');
@@ -38,10 +66,7 @@ export default function Settings({ user }: { user: User }) {
   return <div className="migration-page"><Header title="系统设置" description="下载联动请前往「下载管理」，模型接入请前往「AI 助手」。" />
     <div className={canManage ? 'settings-layout' : undefined}>
     {canManage ? <>
-      <nav className="migration-tabs settings-tabs" aria-label="设置分类">{sections.map(([id, label, Icon]) =>
-        <Link key={id} className="button" to={`/settings?tab=${id}`} aria-current={!legacyMaintenance && id === tab ? 'page' : undefined}>
-          <Icon aria-hidden />{label}
-        </Link>)}</nav>
+      <SettingsIndex current={legacyMaintenance ? 'maintenance' : tab} />
       <div className="settings-content">
       {legacyMaintenance && <section className="panel" role="status"><h2>维护页已移除</h2>
         <p>新版系统设置不再提供软件更新和配置文件编辑。请通过镜像或安装包更新流程升级；全局 <code>config.yml</code> 请直接编辑数据目录中的文件。</p>
