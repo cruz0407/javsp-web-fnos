@@ -12,6 +12,18 @@
  * Extra preference captures per style: shots/library-dark-1440.png (colorScheme dark),
  *   shots/library-contrast-1440.png (contrast: more). Both with reducedMotion reduce.
  * Also screenshots overview.html (full page) once all styles have shots.
+ *
+ * 311 additions:
+ *   --dark            only capture the dark colour-scheme set for the listed styles:
+ *                     shots/<view>-dark-<width>.png for every view/width, plus key
+ *                     shots/<view>-dark-contrast-1440.png (contrast: more) and
+ *                     shots/<view>-dark-reduced-transparency-1440.png
+ *                     (CDP prefers-reduced-transparency emulation) for library+film,
+ *                     plus film-dark-reduced-transparency-390.png where the solid
+ *                     mobile shell fallback is visible over content.
+ *                     Writes shots-audit-311-dark.json (keeps 309 shots-audit.json).
+ *   --overview-only   only capture overview.html -> overview-1440.png, written to
+ *                     shots-audit-311-overview.json.
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -28,11 +40,15 @@ const dirs = [];
 let widths = [1440, 768, 390];
 let views = ['library', 'film', 'work', 'settings'];
 let skipOverview = false;
+let darkMode = false;
+let overviewOnly = false;
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a === '--widths') widths = argv[++i].split(',').map(Number);
   else if (a === '--views') views = argv[++i].split(',');
   else if (a === '--no-overview') skipOverview = true;
+  else if (a === '--dark') darkMode = true;
+  else if (a === '--overview-only') overviewOnly = true;
   else dirs.push(a);
 }
 if (!dirs.length) dirs.push('lumen', 'clay', 'brass');
@@ -125,13 +141,23 @@ async function audit(page) {
   });
 }
 
-async function capture(browser, { file, out, viewport, media = {}, label }) {
+async function capture(browser, { file, out, viewport, media = {}, label, reducedTransparency = false }) {
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1, reducedMotion: 'reduce', ...media });
   const page = await context.newPage();
   const errors = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('requestfailed', (r) => errors.push('REQUEST_FAILED ' + r.url()));
+  if (reducedTransparency) {
+    // Playwright has no prefers-reduced-transparency option; emulate via CDP.
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Emulation.setEmulatedMedia', {
+      features: [
+        { name: 'prefers-color-scheme', value: media.colorScheme || 'light' },
+        { name: 'prefers-reduced-transparency', value: 'reduce' },
+      ],
+    });
+  }
   await page.goto(pathToFileURL(file).href, { waitUntil: 'load' });
   await page.evaluate(async () => {
     await document.fonts.ready;
@@ -139,6 +165,28 @@ async function capture(browser, { file, out, viewport, media = {}, label }) {
   });
   await page.waitForTimeout(140);
   const result = await audit(page);
+  const prefs = await page.evaluate(() => {
+    const shell = (sel) => {
+      const el = document.querySelector(sel);
+      if (!el) return null;
+      const s = getComputedStyle(el);
+      return { bg: s.backgroundColor, backdrop: s.backdropFilter || s.webkitBackdropFilter || 'none' };
+    };
+    return {
+      media: {
+        dark: matchMedia('(prefers-color-scheme: dark)').matches,
+        reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
+        reducedTransparency: matchMedia('(prefers-reduced-transparency: reduce)').matches,
+        contrastMore: matchMedia('(prefers-contrast: more)').matches,
+      },
+      shell: {
+        sidebar: shell('.sidebar'),
+        mobileHeader: shell('.mobile-header'),
+        bottomNav: shell('.bottom-nav'),
+        filmBack: shell('.film-back'),
+      },
+    };
+  });
   await page.screenshot({ path: out, fullPage: false });
   await context.close();
   const flags = [];
@@ -151,12 +199,73 @@ async function capture(browser, { file, out, viewport, media = {}, label }) {
   if (result.clippedCount) console.log('   clipped:', JSON.stringify(result.clipped.slice(0, 4)));
   if (result.currentUnderline.length) console.log('   current decoration:', JSON.stringify(result.currentUnderline.slice(0, 4)));
   if (errors.length) console.log('   errors:', errors.slice(0, 4));
-  return { ...result, errors, flags };
+  return { ...result, errors, flags, prefs };
 }
 
 (async () => {
   const browser = await chromium.launch({ headless: true });
   const report = [];
+  if (darkMode) {
+    /* 311 dark colour-scheme evidence set */
+    for (const dir of dirs) {
+      const outDir = path.join(root, dir, 'shots');
+      fs.mkdirSync(outDir, { recursive: true });
+      for (const view of views) {
+        const file = path.join(root, dir, FILES[view]);
+        if (!fs.existsSync(file)) { console.log('SKIP missing', file); continue; }
+        for (const width of widths) {
+          const vp = VIEWPORTS[width] || { width, height: 900 };
+          const out = path.join(outDir, `${view}-dark-${width}.png`);
+          const res = await capture(browser, { file, out, viewport: vp, media: { colorScheme: 'dark' }, label: `${dir}/${view}-dark-${width}` });
+          report.push({ dir, view, width, height: vp.height, mode: 'colorScheme=dark', file: path.relative(root, out).replaceAll('\\', '/'), ...res });
+        }
+        if (view === 'library' || view === 'film') {
+          const outMore = path.join(outDir, `${view}-dark-contrast-1440.png`);
+          const more = await capture(browser, { file, out: outMore, viewport: VIEWPORTS[1440], media: { colorScheme: 'dark', contrast: 'more' }, label: `${dir}/${view}-dark-contrast-1440` });
+          report.push({ dir, view, width: 1440, height: 900, mode: 'dark+contrast=more', file: path.relative(root, outMore).replaceAll('\\', '/'), ...more });
+          const outRt = path.join(outDir, `${view}-dark-reduced-transparency-1440.png`);
+          const rt = await capture(browser, { file, out: outRt, viewport: VIEWPORTS[1440], media: { colorScheme: 'dark' }, reducedTransparency: true, label: `${dir}/${view}-dark-reduced-transparency-1440` });
+          report.push({ dir, view, width: 1440, height: 900, mode: 'dark+reduced-transparency', file: path.relative(root, outRt).replaceAll('\\', '/'), ...rt });
+          if (view === 'film') {
+            // 390: mobile header + bottom nav sit over content, so the solid fallback is visible
+            const outRt390 = path.join(outDir, `${view}-dark-reduced-transparency-390.png`);
+            const rt390 = await capture(browser, { file, out: outRt390, viewport: VIEWPORTS[390], media: { colorScheme: 'dark' }, reducedTransparency: true, label: `${dir}/${view}-dark-reduced-transparency-390` });
+            report.push({ dir, view, width: 390, height: 844, mode: 'dark+reduced-transparency', file: path.relative(root, outRt390).replaceAll('\\', '/'), ...rt390 });
+          }
+        }
+      }
+    }
+    await browser.close();
+    const darkAudit = path.join(root, 'shots-audit-311-dark.json');
+    fs.writeFileSync(darkAudit, JSON.stringify(report, null, 2));
+    const badDark = report.filter((r) => r.flags && r.flags.length);
+    console.log(`audit written to shots-audit-311-dark.json (${report.length} captures, ${badDark.length} flagged)`);
+    return;
+  }
+  if (overviewOnly) {
+    const ovFile = path.join(root, 'overview.html');
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    page.on('requestfailed', (r) => errors.push('REQUEST_FAILED ' + r.url()));
+    await page.goto(pathToFileURL(ovFile).href, { waitUntil: 'load' });
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await Promise.all([...document.images].map((img) => (img.complete ? Promise.resolve() : new Promise((res) => { img.onload = res; img.onerror = res; }))));
+    });
+    await page.waitForTimeout(150);
+    const result = await audit(page);
+    const png = path.join(root, 'overview-1440.png');
+    await page.screenshot({ path: png, fullPage: true });
+    const entry = { dir: 'overview', view: 'overview', width: 1440, height: result.doc.scrollHeight, mode: 'fullPage', file: 'overview-1440.png', ...result, errors, flags: errors.length ? ['ERRORS'] : [] };
+    console.log('overview-1440 ->', path.relative(root, png).replaceAll('\\', '/'), result.doc.scrollWidth > 1440 ? '!! HSCROLL' : 'ok', errors.length ? '!! ERRORS' : '');
+    await context.close();
+    await browser.close();
+    fs.writeFileSync(path.join(root, 'shots-audit-311-overview.json'), JSON.stringify([entry], null, 2));
+    console.log('audit written to shots-audit-311-overview.json (1 capture)');
+    return;
+  }
   for (const dir of dirs) {
     const outDir = path.join(root, dir, 'shots');
     fs.mkdirSync(outDir, { recursive: true });

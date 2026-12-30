@@ -59,7 +59,9 @@
 - **参考依据**：liquid-glass（Q01）+ apple-native-experience（Q02）+ glass 配色（Q07）+ 系统字体（Q10）+ Apple HIG（materials/color/typography/accessibility/motion/web-build）。
 - **颜色体系**（全部真实 hex；对比度用 `contrast.cjs` 按 WCAG 相对亮度计算）：
 
-| 角色 | 浅色（默认） | 深色（`prefers-color-scheme: dark`） | 对比度（浅/深） |
+> 注（311）：下表「深色」列记录的是 309 交付时的旧深色。业主反馈「深色版的配色太丑了」后，311 已把 Lumen Glass 深色重做为中性 Apple 深色（纯黑/石墨灰 + 低饱和中性玻璃 + 单一 Apple 蓝），浅色不变；新深色 token、对比度与截图见 `docs/reports/311-lumen-dark-fix.md`。
+
+| 角色 | 浅色（默认） | 深色（`prefers-color-scheme: dark`，309 旧值） | 对比度（浅/深） |
 | --- | --- | --- | --- |
 | 画布 canvas | `#eef2fb` + 冷紫/蓝极光径向层 | `#0b1018` + 深蓝/紫/暖径向层 | — |
 | 侧栏 rail（玻璃） | `rgba(255,255,255,.58)` + blur 30px saturate 180% | `rgba(14,20,32,.58)` | — |

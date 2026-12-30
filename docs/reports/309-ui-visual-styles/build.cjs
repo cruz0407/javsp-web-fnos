@@ -436,7 +436,7 @@ function overview() {
   .ov-card.clay figcaption { color: #b9cf8c; }
   .ov-card.brass figcaption { color: #d9ba74; }
   .four { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-  .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
   .two img { width: 100%; height: auto; display: block; }
   .two figure { margin: 0; background: #141821; border: 1px solid #252c3a; border-radius: 12px; overflow: hidden; }
   .two figcaption { padding: 7px 10px; font-size: 11.5px; color: #b9c3d4; border-top: 1px solid #222937; }
@@ -479,6 +479,18 @@ function overview() {
     ${card('lumen/shots/library-390.png', 'A 流光玻璃', 'lumen')}
     ${card('clay/shots/library-390.png', 'B 和光陶土', 'clay')}
     ${card('brass/shots/library-390.png', 'C 玄木铜金', 'brass')}
+  </div>
+  <h2>311 · Lumen Glass 深色重做 · 1440×900：旧深色（309）→ 新深色（311）</h2>
+  <div class="two">
+    ${card('lumen/shots/library-dark-1440-before.png', 'A 流光玻璃 · 旧深色（309）：蓝紫极光 / 深蓝玻璃 / 浅蓝塑料按钮', 'baseline')}
+    ${card('lumen/shots/library-dark-1440.png', 'A 流光玻璃 · 新深色（311）：中性黑灰 + Apple 蓝', 'lumen')}
+  </div>
+  <h2>311 · Lumen Glass 新深色 · 四页 1440×900</h2>
+  <div class="row">
+    ${card('lumen/shots/library-dark-1440.png', '影片库 · 深色', 'lumen')}
+    ${card('lumen/shots/film-dark-1440.png', '影片详情 · 深色', 'lumen')}
+    ${card('lumen/shots/work-dark-1440.png', '整理与刮削 · 深色', 'lumen')}
+    ${card('lumen/shots/settings-dark-1440.png', '系统设置 · 深色', 'lumen')}
   </div>
 </body>
 </html>

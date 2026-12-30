@@ -1,0 +1,49 @@
+[
+  {
+    "dir": "overview",
+    "view": "overview",
+    "width": 1440,
+    "height": 2850,
+    "mode": "fullPage",
+    "file": "overview-1440.png",
+    "title": "309 · JavSP UI 视觉风格对比",
+    "viewport": {
+      "w": 1440,
+      "h": 900
+    },
+    "doc": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "scrollHeight": 2850
+    },
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "currentUnderline": [],
+    "smallInteractiveCount": 0,
+    "signature": {
+      "bodyBg": "rgb(13, 15, 19)",
+      "canvasBg": "rgba(0, 0, 0, 0)",
+      "uiFont": "\"Segoe UI\", system-ui, sans-serif",
+      "h1Font": "\"Segoe UI\", system-ui, sans-serif",
+      "h1Size": "22px",
+      "h1Weight": "700",
+      "posterRadius": null,
+      "posterShadow": null,
+      "panelRadius": null,
+      "panelShadow": null,
+      "sidebarBg": null,
+      "sidebarBackdrop": null,
+      "primaryBg": null,
+      "primaryRadius": null,
+      "chipRadius": null,
+      "chipFont": null,
+      "tabCurrentBg": null,
+      "tabCurrentColor": null,
+      "selectedNavBg": null,
+      "selectedNavColor": null
+    },
+    "errors": [],
+    "flags": []
+  }
+]

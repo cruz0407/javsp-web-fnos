@@ -7,8 +7,10 @@
  * - System type stack, SF-style tight display tracking, 22px concentric cards,
  *   iOS segmented controls, tinted pill buttons, tinted status pills.
  * - Colour: Apple-like blue accent (#0062ce text / #0066d6 fill), cool grays,
- *   semantic success/warn/danger. Light-first; a dark glass token set follows
- *   prefers-color-scheme: dark.
+ *   semantic success/warn/danger. Light-first; the dark appearance (311) is a
+ *   neutral Apple dark: near-black/graphite layers, low-saturation neutral
+ *   glass, one restrained Apple blue (#2e9bff text / #0071e3 fill) and no
+ *   coloured aurora or gradients.
  */
 
 :root {
@@ -278,46 +280,118 @@ nav.settings-tabs .button[aria-current="page"] {
   .poster-artwork { box-shadow: 0 0 0 1px #33445f; }
   .panel { box-shadow: none; border-color: var(--line-control); }
 }
+/* ---------- dark appearance (311 · neutral Apple dark) ----------
+ * Reworked after owner feedback on the 309 dark shot: no navy/purple aurora,
+ * no blue-slate cast, no gradient/plastic primary button. Neutral near-black
+ * canvas, graphite surfaces, low-saturation neutral glass on the shell only,
+ * single restrained Apple blue (#2e9bff text / #0071e3 fill) and soft shadows.
+ */
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --canvas: #0b1018; --surface: #121926; --surface-2: #18212f;
-    --field: rgba(120, 120, 128, .32); --rail: rgba(16, 22, 34, .62); --raised: rgba(120, 120, 128, .28);
-    --line: #243043; --line-control: #5c6b82; --hairline: rgba(255, 255, 255, .12);
-    --ink: #f2f5fb; --label2: #b3bfd2; --label3: #8d9ab0;
-    --accent: #6fb2ff; --accent-fill: #6fb2ff; --on-accent: #06121f;
-    --selected: #1b2c47; --selected-ink: #a8d0ff;
-    --chip-bg: #1a2333; --chip-line: #2a3a54; --chip-ink: #c3cede;
-    --success: #62c98a; --warn: #f0c987; --danger: #ff9a93;
-    --notice-bg: #33291a; --notice-line: #6b5624; --notice-ink: #f0c987;
-    --switch-off: #2a3547; --focus: #7bbcff;
-    --glass-bg: rgba(14, 20, 32, .58); --glass-line: rgba(255, 255, 255, .14);
-    --glass-shadow: 1px 0 0 rgba(255, 255, 255, .08), 8px 0 32px rgba(0, 0, 0, .35);
-    --shadow-card: 0 1px 2px rgba(0, 0, 0, .4), 0 10px 30px rgba(0, 0, 0, .35);
-    --shadow-poster: 0 0 0 1px rgba(255, 255, 255, .08), 0 2px 4px rgba(0, 0, 0, .4), 0 12px 26px rgba(0, 0, 0, .45);
-    --shadow-poster-hover: 0 0 0 1px rgba(111, 178, 255, .5), 0 4px 8px rgba(0, 0, 0, .4), 0 20px 40px rgba(0, 0, 0, .5);
-    --panel-border: transparent;
+    /* neutral near-black canvas + graphite layers (no colour cast) */
+    --canvas: #0a0a0a; --surface: #161616; --surface-2: #202020;
+    --field: rgba(120, 120, 120, .24); --rail: rgba(28, 28, 28, .72); --raised: rgba(120, 120, 120, .32);
+    --line: rgba(255, 255, 255, .12); --line-control: #6e6e6e; --hairline: rgba(255, 255, 255, .08);
+    --panel-border: rgba(255, 255, 255, .07);
+    --ink: #f5f5f5; --label2: #b0b0b0; --label3: #9a9a9a;
+    /* one Apple blue family: #2e9bff for text/links/icons/focus, #0071e3 fill + white text (4.70:1) */
+    --accent: #2e9bff; --accent-fill: #0071e3; --on-accent: #ffffff;
+    --selected: #383838; --selected-ink: #ffffff;
+    --chip-bg: #242424; --chip-line: #3a3a3a; --chip-ink: #d1d1d1;
+    --success: #3ed17f; --warn: #e8c35a; --danger: #ff6b60;
+    --notice-bg: #241f16; --notice-line: #57482a; --notice-ink: #e8c76a;
+    --switch-off: #3a3a3a; --focus: #2e9bff;
+    /* neutral low-saturation glass on the functional shell */
+    --glass-bg: rgba(28, 28, 28, .72); --glass-line: rgba(255, 255, 255, .08);
+    --glass-shadow: 1px 0 0 rgba(0, 0, 0, .55), 8px 0 32px rgba(0, 0, 0, .26);
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, .28), 0 8px 24px rgba(0, 0, 0, .22);
+    --shadow-poster: 0 0 0 1px rgba(255, 255, 255, .08), 0 1px 2px rgba(0, 0, 0, .32), 0 8px 18px rgba(0, 0, 0, .28);
+    --shadow-poster-hover: 0 0 0 1px rgba(46, 155, 255, .55), 0 2px 4px rgba(0, 0, 0, .32), 0 14px 28px rgba(0, 0, 0, .32);
+    --shadow-button: 0 1px 2px rgba(0, 0, 0, .32);
+    --raise-hover: rgba(120, 120, 120, .42);
+    --backdrop-opacity: .4;
+    --film-back-bg: rgba(28, 28, 28, .62); --film-back-line: rgba(255, 255, 255, .18); --film-back-ink: #ffffff;
   }
   html { background: var(--canvas); }
+  /* flat neutral graphite canvas: no coloured aurora, no blue/purple glow */
   body::before {
-    background:
-      radial-gradient(1100px 720px at 8% -8%, #16233c 0%, transparent 62%),
-      radial-gradient(920px 680px at 96% 2%, #231b3a 0%, transparent 58%),
-      radial-gradient(760px 620px at 78% 92%, #33201c 0%, transparent 60%),
-      linear-gradient(180deg, #0c121c 0%, #090d14 100%);
+    background: linear-gradient(180deg, #101010 0%, #0a0a0a 52%, #080808 100%);
   }
-  nav.library-categories, nav.workspace-tabs { background: rgba(120, 120, 128, .22); }
+  /* neutral, low-saturation glass on the functional shell only */
+  .sidebar {
+    -webkit-backdrop-filter: blur(30px) saturate(110%);
+    backdrop-filter: blur(30px) saturate(110%);
+    box-shadow: var(--glass-shadow);
+  }
+  .panel { border-color: var(--panel-border); }
+  .button:not(:disabled):hover { background: rgba(120, 120, 120, .42); }
+  .button.primary {
+    background: var(--accent-fill); color: var(--on-accent);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .32);
+  }
+  .button.primary:not(:disabled):hover { background: #0067d4; }
+  .button.primary:not(:disabled):active { background: #005fc2; }
+  nav.library-categories, nav.workspace-tabs { background: rgba(120, 120, 120, .20); }
+  nav.library-categories .button:not([aria-current="page"]):hover,
+  nav.workspace-tabs .button:not([aria-current="page"]):hover { background: rgba(255, 255, 255, .08); color: var(--ink); }
   nav.library-categories .button[aria-current="page"], nav.workspace-tabs .button[aria-current="page"] {
-    background: #22344f; color: #a8d0ff; box-shadow: 0 1px 2px rgba(0, 0, 0, .4);
+    background: #6b6b6b; color: #ffffff; box-shadow: 0 1px 2px rgba(0, 0, 0, .35);
   }
-  .button.primary { background: linear-gradient(180deg, #84c0ff 0%, #6fb2ff 100%); color: #06121f; }
-  .button.primary:not(:disabled):hover { background: linear-gradient(180deg, #98ccff 0%, #7bbcff 100%); }
-  .scrape-metrics { background: rgba(120, 120, 128, .20); }
-  .scrape-metrics .metric[aria-pressed="true"] { background: #22344f; color: #a8d0ff; box-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
-  .scrape-metrics .metric[aria-pressed="true"] strong { color: #a8d0ff; }
-  .filter-bar > .button:hover { background: rgba(120, 120, 128, .2); }
-  .film-back { background: rgba(8, 12, 20, .6); border-color: rgba(255, 255, 255, .22); }
-  .film-detail .chip { background: rgba(18, 25, 38, .86); border-color: rgba(255, 255, 255, .18); color: #a9e3c0; }
-  .film-preview-empty { background: rgba(18, 25, 38, .72); border-color: rgba(255, 255, 255, .22); }
-  .task-row:hover { background: rgba(120, 120, 128, .10); }
+  input:hover, select:hover { background: rgba(120, 120, 120, .34); }
+  .filter-bar .select-wrap select:hover { background: rgba(120, 120, 120, .24); }
+  .filter-bar > .button:hover { background: rgba(120, 120, 120, .24); }
+  .scrape-metrics { background: rgba(120, 120, 120, .18); }
+  .scrape-metrics .metric[aria-pressed="true"] { background: #6b6b6b; color: #ffffff; box-shadow: 0 1px 2px rgba(0, 0, 0, .35); }
+  .scrape-metrics .metric[aria-pressed="true"] strong { color: #ffffff; }
+  .task-row:hover { background: rgba(255, 255, 255, .04); }
+  nav.settings-tabs .button:hover { background: rgba(255, 255, 255, .06); color: var(--ink); }
+  .film-detail-backdrop-image { filter: blur(var(--backdrop-blur, 42px)) saturate(.6); }
+  .film-detail-heading h1 { text-shadow: 0 1px 16px rgba(0, 0, 0, .55); }
+  .film-back:hover { background: rgba(28, 28, 28, .82); }
+  .film-poster-thumb { border-color: rgba(255, 255, 255, .18); box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }
+  .film-detail .chip { background: rgba(28, 28, 28, .86); border-color: rgba(255, 255, 255, .14); color: #d7e8dc; }
+  .film-preview-empty { background: var(--surface); border-color: rgba(255, 255, 255, .16); }
+}
+
+/* dark + mobile shell: same neutral glass, lower saturation */
+@media (prefers-color-scheme: dark) and (max-width: 700px) {
+  .mobile-header, .bottom-nav {
+    -webkit-backdrop-filter: blur(26px) saturate(110%);
+    backdrop-filter: blur(26px) saturate(110%);
+  }
+  .mobile-header .nav-button {
+    background: rgba(44, 44, 44, .74); border-color: var(--glass-line);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .35);
+  }
+}
+
+/* dark + reduced transparency: solid neutral surfaces, no blur */
+@media (prefers-color-scheme: dark) and (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-bg: #1c1c1c; --glass-line: rgba(255, 255, 255, .10);
+    --glass-shadow: 1px 0 0 rgba(255, 255, 255, .08);
+  }
+  .sidebar, .mobile-header, .bottom-nav { background: var(--surface); }
+  .sidebar, .mobile-header, .bottom-nav, .film-back, .mobile-header .nav-button {
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  .mobile-header .nav-button { background: var(--surface-2); border-color: var(--line); }
+  .film-back { background: #1c1c1c; border-color: rgba(255, 255, 255, .18); color: #ffffff; }
+}
+
+/* dark + increased contrast: neutral, stronger separators and secondary text */
+@media (prefers-color-scheme: dark) and (prefers-contrast: more) {
+  :root {
+    --label2: #d6d6d6; --label3: #c4c4c4;
+    --line: rgba(255, 255, 255, .32); --hairline: rgba(255, 255, 255, .32);
+    --line-control: #c7c7c7; --panel-border: rgba(255, 255, 255, .34);
+    --selected: #484848; --selected-ink: #ffffff;
+    --field: rgba(120, 120, 120, .38);
+    --chip-line: #c7c7c7; --glass-line: rgba(255, 255, 255, .24);
+  }
+  .button { border-color: var(--line-control); }
+  .chip { border-color: var(--line-control); }
+  .poster-artwork { box-shadow: 0 0 0 1px #c7c7c7; }
+  .panel { box-shadow: none; border-color: var(--line-control); }
 }

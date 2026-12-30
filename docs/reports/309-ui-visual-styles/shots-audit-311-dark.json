@@ -1,0 +1,1201 @@
+[
+  {
+    "dir": "lumen",
+    "view": "library",
+    "width": 1440,
+    "height": 900,
+    "mode": "colorScheme=dark",
+    "file": "lumen/shots/library-dark-1440.png",
+    "title": "影片库 · JavSP 流光玻璃",
+    "viewport": {
+      "w": 1440,
+      "h": 900
+    },
+    "doc": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "scrollHeight": 1379
+    },
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "currentUnderline": [],
+    "smallInteractiveCount": 0,
+    "signature": {
+      "bodyBg": "rgba(0, 0, 0, 0)",
+      "canvasBg": "rgb(10, 10, 10)",
+      "uiFont": "\"SF Pro Text\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Font": "\"SF Pro Display\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Size": "34px",
+      "h1Weight": "700",
+      "posterRadius": "16px",
+      "posterShadow": "rgba(255, 255, 255, 0.08) 0px 0px 0px 1px, rgba(0, 0, 0, 0.32) 0px 1px 2px 0px, rgba(0, 0, 0, 0.28) 0px 8px 18px 0px",
+      "panelRadius": null,
+      "panelShadow": null,
+      "sidebarBg": "rgba(28, 28, 28, 0.72)",
+      "sidebarBackdrop": "blur(30px) saturate(1.1)",
+      "primaryBg": "rgb(0, 113, 227)",
+      "primaryRadius": "12px",
+      "chipRadius": null,
+      "chipFont": null,
+      "tabCurrentBg": "rgb(107, 107, 107)",
+      "tabCurrentColor": "rgb(255, 255, 255)",
+      "selectedNavBg": "rgb(56, 56, 56)",
+      "selectedNavColor": "rgb(255, 255, 255)"
+    },
+    "errors": [],
+    "flags": [],
+    "prefs": {
+      "media": {
+        "dark": true,
+        "reducedMotion": true,
+        "reducedTransparency": false,
+        "contrastMore": false
+      },
+      "shell": {
+        "sidebar": {
+          "bg": "rgba(28, 28, 28, 0.72)",
+          "backdrop": "blur(30px) saturate(1.1)"
+        },
+        "mobileHeader": {
+          "bg": "rgba(0, 0, 0, 0)",
+          "backdrop": "none"
+        },
+        "bottomNav": {
+          "bg": "rgba(0, 0, 0, 0)",
+          "backdrop": "none"
+        },
+        "filmBack": null
+      }
+    }
+  },
+  {
+    "dir": "lumen",
+    "view": "library",
+    "width": 768,
+    "height": 1024,
+    "mode": "colorScheme=dark",
+    "file": "lumen/shots/library-dark-768.png",
+    "title": "影片库 · JavSP 流光玻璃",
+    "viewport": {
+      "w": 768,
+      "h": 1024
+    },
+    "doc": {
+      "scrollWidth": 768,
+      "clientWidth": 768,
+      "scrollHeight": 1639
+    },
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "currentUnderline": [],
+    "smallInteractiveCount": 0,
+    "signature": {
+      "bodyBg": "rgba(0, 0, 0, 0)",
+      "canvasBg": "rgb(10, 10, 10)",
+      "uiFont": "\"SF Pro Text\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Font": "\"SF Pro Display\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Size": "34px",
+      "h1Weight": "700",
+      "posterRadius": "16px",
+      "posterShadow": "rgba(255, 255, 255, 0.08) 0px 0px 0px 1px, rgba(0, 0, 0, 0.32) 0px 1px 2px 0px, rgba(0, 0, 0, 0.28) 0px 8px 18px 0px",
+      "panelRadius": null,
+      "panelShadow": null,
+      "sidebarBg": "rgba(28, 28, 28, 0.72)",
+      "sidebarBackdrop": "blur(30px) saturate(1.1)",
+      "primaryBg": "rgb(0, 113, 227)",
+      "primaryRadius": "12px",
+      "chipRadius": null,
+      "chipFont": null,
+      "tabCurrentBg": "rgb(107, 107, 107)",
+      "tabCurrentColor": "rgb(255, 255, 255)",
+      "selectedNavBg": "rgb(56, 56, 56)",
+      "selectedNavColor": "rgb(255, 255, 255)"
+    },
+    "errors": [],
+    "flags": [],
+    "prefs": {
+      "media": {
+        "dark": true,
+        "reducedMotion": true,
+        "reducedTransparency": false,
+        "contrastMore": false
+      },
+      "shell": {
+        "sidebar": {
+          "bg": "rgba(28, 28, 28, 0.72)",
+          "backdrop": "blur(30px) saturate(1.1)"
+        },
+        "mobileHeader": {
+          "bg": "rgba(0, 0, 0, 0)",
+          "backdrop": "none"
+        },
+        "bottomNav": {
+          "bg": "rgba(0, 0, 0, 0)",
+          "backdrop": "none"
+        },
+        "filmBack": null
+      }
+    }
+  },
+  {
+    "dir": "lumen",
+    "view": "library",
+    "width": 390,
+    "height": 844,
+    "mode": "colorScheme=dark",
+    "file": "lumen/shots/library-dark-390.png",
+    "title": "影片库 · JavSP 流光玻璃",
+    "viewport": {
+      "w": 390,
+      "h": 844
+    },
+    "doc": {
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "scrollHeight": 2326
+    },
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "currentUnderline": [],
+    "smallInteractiveCount": 0,
+    "signature": {
+      "bodyBg": "rgba(0, 0, 0, 0)",
+      "canvasBg": "rgb(10, 10, 10)",
+      "uiFont": "\"SF Pro Text\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Font": "\"SF Pro Display\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Size": "34px",
+      "h1Weight": "700",
+      "posterRadius": "16px",
+      "posterShadow": "rgba(255, 255, 255, 0.08) 0px 0px 0px 1px, rgba(0, 0, 0, 0.32) 0px 1px 2px 0px, rgba(0, 0, 0, 0.28) 0px 8px 18px 0px",
+      "panelRadius": null,
+      "panelShadow": null,
+      "sidebarBg": "rgba(28, 28, 28, 0.72)",
+      "sidebarBackdrop": "blur(30px) saturate(1.1)",
+      "primaryBg": "rgb(0, 113, 227)",
+      "primaryRadius": "12px",
+      "chipRadius": null,
+      "chipFont": null,
+      "tabCurrentBg": "rgb(107, 107, 107)",
+      "tabCurrentColor": "rgb(255, 255, 255)",
+      "selectedNavBg": "rgb(56, 56, 56)",
+      "selectedNavColor": "rgb(255, 255, 255)"
+    },
+    "errors": [],
+    "flags": [],
+    "prefs": {
+      "media": {
+        "dark": true,
+        "reducedMotion": true,
+        "reducedTransparency": false,
+        "contrastMore": false
+      },
+      "shell": {
+        "sidebar": {
+          "bg": "rgba(28, 28, 28, 0.72)",
+          "backdrop": "blur(30px) saturate(1.1)"
+        },
+        "mobileHeader": {
+          "bg": "rgba(28, 28, 28, 0.72)",
+          "backdrop": "blur(26px) saturate(1.1)"
+        },
+        "bottomNav": {
+          "bg": "rgba(28, 28, 28, 0.72)",
+          "backdrop": "blur(26px) saturate(1.1)"
+        },
+        "filmBack": null
+      }
+    }
+  },
+  {
+    "dir": "lumen",
+    "view": "library",
+    "width": 1440,
+    "height": 900,
+    "mode": "dark+contrast=more",
+    "file": "lumen/shots/library-dark-contrast-1440.png",
+    "title": "影片库 · JavSP 流光玻璃",
+    "viewport": {
+      "w": 1440,
+      "h": 900
+    },
+    "doc": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "scrollHeight": 1379
+    },
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "currentUnderline": [],
+    "smallInteractiveCount": 0,
+    "signature": {
+      "bodyBg": "rgba(0, 0, 0, 0)",
+      "canvasBg": "rgb(10, 10, 10)",
+      "uiFont": "\"SF Pro Text\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Font": "\"SF Pro Display\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Size": "34px",
+      "h1Weight": "700",
+      "posterRadius": "16px",
+      "posterShadow": "rgb(199, 199, 199) 0px 0px 0px 1px",
+      "panelRadius": null,
+      "panelShadow": null,
+      "sidebarBg": "rgba(28, 28, 28, 0.72)",
+      "sidebarBackdrop": "blur(30px) saturate(1.1)",
+      "primaryBg": "rgb(0, 113, 227)",
+      "primaryRadius": "12px",
+      "chipRadius": null,
+      "chipFont": null,
+      "tabCurrentBg": "rgb(107, 107, 107)",
+      "tabCurrentColor": "rgb(255, 255, 255)",
+      "selectedNavBg": "rgb(72, 72, 72)",
+      "selectedNavColor": "rgb(255, 255, 255)"
+    },
+    "errors": [],
+    "flags": [],
+    "prefs": {
+      "media": {
+        "dark": true,
+        "reducedMotion": true,
+        "reducedTransparency": false,
+        "contrastMore": true
+      },
+      "shell": {
+        "sidebar": {
+          "bg": "rgba(28, 28, 28, 0.72)",
+          "backdrop": "blur(30px) saturate(1.1)"
+        },
+        "mobileHeader": {
+          "bg": "rgba(0, 0, 0, 0)",
+          "backdrop": "none"
+        },
+        "bottomNav": {
+          "bg": "rgba(0, 0, 0, 0)",
+          "backdrop": "none"
+        },
+        "filmBack": null
+      }
+    }
+  },
+  {
+    "dir": "lumen",
+    "view": "library",
+    "width": 1440,
+    "height": 900,
+    "mode": "dark+reduced-transparency",
+    "file": "lumen/shots/library-dark-reduced-transparency-1440.png",
+    "title": "影片库 · JavSP 流光玻璃",
+    "viewport": {
+      "w": 1440,
+      "h": 900
+    },
+    "doc": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "scrollHeight": 1379
+    },
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "currentUnderline": [],
+    "smallInteractiveCount": 0,
+    "signature": {
+      "bodyBg": "rgba(0, 0, 0, 0)",
+      "canvasBg": "rgb(10, 10, 10)",
+      "uiFont": "\"SF Pro Text\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Font": "\"SF Pro Display\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Size": "34px",
+      "h1Weight": "700",
+      "posterRadius": "16px",
+      "posterShadow": "rgba(255, 255, 255, 0.08) 0px 0px 0px 1px, rgba(0, 0, 0, 0.32) 0px 1px 2px 0px, rgba(0, 0, 0, 0.28) 0px 8px 18px 0px",
+      "panelRadius": null,
+      "panelShadow": null,
+      "sidebarBg": "rgb(22, 22, 22)",
+      "sidebarBackdrop": "none",
+      "primaryBg": "rgb(0, 113, 227)",
+      "primaryRadius": "12px",
+      "chipRadius": null,
+      "chipFont": null,
+      "tabCurrentBg": "rgb(107, 107, 107)",
+      "tabCurrentColor": "rgb(255, 255, 255)",
+      "selectedNavBg": "rgb(56, 56, 56)",
+      "selectedNavColor": "rgb(255, 255, 255)"
+    },
+    "errors": [],
+    "flags": [],
+    "prefs": {
+      "media": {
+        "dark": true,
+        "reducedMotion": true,
+        "reducedTransparency": true,
+        "contrastMore": false
+      },
+      "shell": {
+        "sidebar": {
+          "bg": "rgb(22, 22, 22)",
+          "backdrop": "none"
+        },
+        "mobileHeader": {
+          "bg": "rgb(22, 22, 22)",
+          "backdrop": "none"
+        },
+        "bottomNav": {
+          "bg": "rgb(22, 22, 22)",
+          "backdrop": "none"
+        },
+        "filmBack": null
+      }
+    }
+  },
+  {
+    "dir": "lumen",
+    "view": "film",
+    "width": 1440,
+    "height": 900,
+    "mode": "colorScheme=dark",
+    "file": "lumen/shots/film-dark-1440.png",
+    "title": "海岸 · 影片详情 · JavSP 流光玻璃",
+    "viewport": {
+      "w": 1440,
+      "h": 900
+    },
+    "doc": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "scrollHeight": 1135
+    },
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "currentUnderline": [],
+    "smallInteractiveCount": 0,
+    "signature": {
+      "bodyBg": "rgba(0, 0, 0, 0)",
+      "canvasBg": "rgb(10, 10, 10)",
+      "uiFont": "\"SF Pro Text\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Font": "\"SF Pro Display\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Size": "36px",
+      "h1Weight": "700",
+      "posterRadius": null,
+      "posterShadow": null,
+      "panelRadius": null,
+      "panelShadow": null,
+      "sidebarBg": "rgba(28, 28, 28, 0.72)",
+      "sidebarBackdrop": "blur(30px) saturate(1.1)",
+      "primaryBg": "rgb(0, 113, 227)",
+      "primaryRadius": "12px",
+      "chipRadius": "999px",
+      "chipFont": "\"SF Pro Text\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "tabCurrentBg": null,
+      "tabCurrentColor": null,
+      "selectedNavBg": "rgb(56, 56, 56)",
+      "selectedNavColor": "rgb(255, 255, 255)"
+    },
+    "errors": [],
+    "flags": [],
+    "prefs": {
+      "media": {
+        "dark": true,
+        "reducedMotion": true,
+        "reducedTransparency": false,
+        "contrastMore": false
+      },
+      "shell": {
+        "sidebar": {
+          "bg": "rgba(28, 28, 28, 0.72)",
+          "backdrop": "blur(30px) saturate(1.1)"
+        },
+        "mobileHeader": {
+          "bg": "rgba(0, 0, 0, 0)",
+          "backdrop": "none"
+        },
+        "bottomNav": {
+          "bg": "rgba(0, 0, 0, 0)",
+          "backdrop": "none"
+        },
+        "filmBack": {
+          "bg": "rgba(28, 28, 28, 0.62)",
+          "backdrop": "blur(18px) saturate(1.6)"
+        }
+      }
+    }
+  },
+  {
+    "dir": "lumen",
+    "view": "film",
+    "width": 768,
+    "height": 1024,
+    "mode": "colorScheme=dark",
+    "file": "lumen/shots/film-dark-768.png",
+    "title": "海岸 · 影片详情 · JavSP 流光玻璃",
+    "viewport": {
+      "w": 768,
+      "h": 1024
+    },
+    "doc": {
+      "scrollWidth": 768,
+      "clientWidth": 768,
+      "scrollHeight": 1128
+    },
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "currentUnderline": [],
+    "smallInteractiveCount": 0,
+    "signature": {
+      "bodyBg": "rgba(0, 0, 0, 0)",
+      "canvasBg": "rgb(10, 10, 10)",
+      "uiFont": "\"SF Pro Text\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Font": "\"SF Pro Display\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Size": "27.68px",
+      "h1Weight": "700",
+      "posterRadius": null,
+      "posterShadow": null,
+      "panelRadius": null,
+      "panelShadow": null,
+      "sidebarBg": "rgba(28, 28, 28, 0.72)",
+      "sidebarBackdrop": "blur(30px) saturate(1.1)",
+      "primaryBg": "rgb(0, 113, 227)",
+      "primaryRadius": "12px",
+      "chipRadius": "999px",
+      "chipFont": "\"SF Pro Text\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "tabCurrentBg": null,
+      "tabCurrentColor": null,
+      "selectedNavBg": "rgb(56, 56, 56)",
+      "selectedNavColor": "rgb(255, 255, 255)"
+    },
+    "errors": [],
+    "flags": [],
+    "prefs": {
+      "media": {
+        "dark": true,
+        "reducedMotion": true,
+        "reducedTransparency": false,
+        "contrastMore": false
+      },
+      "shell": {
+        "sidebar": {
+          "bg": "rgba(28, 28, 28, 0.72)",
+          "backdrop": "blur(30px) saturate(1.1)"
+        },
+        "mobileHeader": {
+          "bg": "rgba(0, 0, 0, 0)",
+          "backdrop": "none"
+        },
+        "bottomNav": {
+          "bg": "rgba(0, 0, 0, 0)",
+          "backdrop": "none"
+        },
+        "filmBack": {
+          "bg": "rgba(28, 28, 28, 0.62)",
+          "backdrop": "blur(18px) saturate(1.6)"
+        }
+      }
+    }
+  },
+  {
+    "dir": "lumen",
+    "view": "film",
+    "width": 390,
+    "height": 844,
+    "mode": "colorScheme=dark",
+    "file": "lumen/shots/film-dark-390.png",
+    "title": "海岸 · 影片详情 · JavSP 流光玻璃",
+    "viewport": {
+      "w": 390,
+      "h": 844
+    },
+    "doc": {
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "scrollHeight": 1143
+    },
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "currentUnderline": [],
+    "smallInteractiveCount": 0,
+    "signature": {
+      "bodyBg": "rgba(0, 0, 0, 0)",
+      "canvasBg": "rgb(10, 10, 10)",
+      "uiFont": "\"SF Pro Text\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Font": "\"SF Pro Display\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Size": "28px",
+      "h1Weight": "700",
+      "posterRadius": null,
+      "posterShadow": null,
+      "panelRadius": null,
+      "panelShadow": null,
+      "sidebarBg": "rgba(28, 28, 28, 0.72)",
+      "sidebarBackdrop": "blur(30px) saturate(1.1)",
+      "primaryBg": "rgb(0, 113, 227)",
+      "primaryRadius": "12px",
+      "chipRadius": "999px",
+      "chipFont": "\"SF Pro Text\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "tabCurrentBg": null,
+      "tabCurrentColor": null,
+      "selectedNavBg": "rgb(56, 56, 56)",
+      "selectedNavColor": "rgb(255, 255, 255)"
+    },
+    "errors": [],
+    "flags": [],
+    "prefs": {
+      "media": {
+        "dark": true,
+        "reducedMotion": true,
+        "reducedTransparency": false,
+        "contrastMore": false
+      },
+      "shell": {
+        "sidebar": {
+          "bg": "rgba(28, 28, 28, 0.72)",
+          "backdrop": "blur(30px) saturate(1.1)"
+        },
+        "mobileHeader": {
+          "bg": "rgba(28, 28, 28, 0.72)",
+          "backdrop": "blur(26px) saturate(1.1)"
+        },
+        "bottomNav": {
+          "bg": "rgba(28, 28, 28, 0.72)",
+          "backdrop": "blur(26px) saturate(1.1)"
+        },
+        "filmBack": {
+          "bg": "rgba(28, 28, 28, 0.62)",
+          "backdrop": "blur(18px) saturate(1.6)"
+        }
+      }
+    }
+  },
+  {
+    "dir": "lumen",
+    "view": "film",
+    "width": 1440,
+    "height": 900,
+    "mode": "dark+contrast=more",
+    "file": "lumen/shots/film-dark-contrast-1440.png",
+    "title": "海岸 · 影片详情 · JavSP 流光玻璃",
+    "viewport": {
+      "w": 1440,
+      "h": 900
+    },
+    "doc": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "scrollHeight": 1135
+    },
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "currentUnderline": [],
+    "smallInteractiveCount": 0,
+    "signature": {
+      "bodyBg": "rgba(0, 0, 0, 0)",
+      "canvasBg": "rgb(10, 10, 10)",
+      "uiFont": "\"SF Pro Text\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Font": "\"SF Pro Display\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Size": "36px",
+      "h1Weight": "700",
+      "posterRadius": null,
+      "posterShadow": null,
+      "panelRadius": null,
+      "panelShadow": null,
+      "sidebarBg": "rgba(28, 28, 28, 0.72)",
+      "sidebarBackdrop": "blur(30px) saturate(1.1)",
+      "primaryBg": "rgb(0, 113, 227)",
+      "primaryRadius": "12px",
+      "chipRadius": "999px",
+      "chipFont": "\"SF Pro Text\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "tabCurrentBg": null,
+      "tabCurrentColor": null,
+      "selectedNavBg": "rgb(72, 72, 72)",
+      "selectedNavColor": "rgb(255, 255, 255)"
+    },
+    "errors": [],
+    "flags": [],
+    "prefs": {
+      "media": {
+        "dark": true,
+        "reducedMotion": true,
+        "reducedTransparency": false,
+        "contrastMore": true
+      },
+      "shell": {
+        "sidebar": {
+          "bg": "rgba(28, 28, 28, 0.72)",
+          "backdrop": "blur(30px) saturate(1.1)"
+        },
+        "mobileHeader": {
+          "bg": "rgba(0, 0, 0, 0)",
+          "backdrop": "none"
+        },
+        "bottomNav": {
+          "bg": "rgba(0, 0, 0, 0)",
+          "backdrop": "none"
+        },
+        "filmBack": {
+          "bg": "rgba(28, 28, 28, 0.62)",
+          "backdrop": "blur(18px) saturate(1.6)"
+        }
+      }
+    }
+  },
+  {
+    "dir": "lumen",
+    "view": "film",
+    "width": 1440,
+    "height": 900,
+    "mode": "dark+reduced-transparency",
+    "file": "lumen/shots/film-dark-reduced-transparency-1440.png",
+    "title": "海岸 · 影片详情 · JavSP 流光玻璃",
+    "viewport": {
+      "w": 1440,
+      "h": 900
+    },
+    "doc": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "scrollHeight": 1135
+    },
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "currentUnderline": [],
+    "smallInteractiveCount": 0,
+    "signature": {
+      "bodyBg": "rgba(0, 0, 0, 0)",
+      "canvasBg": "rgb(10, 10, 10)",
+      "uiFont": "\"SF Pro Text\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Font": "\"SF Pro Display\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Size": "36px",
+      "h1Weight": "700",
+      "posterRadius": null,
+      "posterShadow": null,
+      "panelRadius": null,
+      "panelShadow": null,
+      "sidebarBg": "rgb(22, 22, 22)",
+      "sidebarBackdrop": "none",
+      "primaryBg": "rgb(0, 113, 227)",
+      "primaryRadius": "12px",
+      "chipRadius": "999px",
+      "chipFont": "\"SF Pro Text\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "tabCurrentBg": null,
+      "tabCurrentColor": null,
+      "selectedNavBg": "rgb(56, 56, 56)",
+      "selectedNavColor": "rgb(255, 255, 255)"
+    },
+    "errors": [],
+    "flags": [],
+    "prefs": {
+      "media": {
+        "dark": true,
+        "reducedMotion": true,
+        "reducedTransparency": true,
+        "contrastMore": false
+      },
+      "shell": {
+        "sidebar": {
+          "bg": "rgb(22, 22, 22)",
+          "backdrop": "none"
+        },
+        "mobileHeader": {
+          "bg": "rgb(22, 22, 22)",
+          "backdrop": "none"
+        },
+        "bottomNav": {
+          "bg": "rgb(22, 22, 22)",
+          "backdrop": "none"
+        },
+        "filmBack": {
+          "bg": "rgb(28, 28, 28)",
+          "backdrop": "none"
+        }
+      }
+    }
+  },
+  {
+    "dir": "lumen",
+    "view": "film",
+    "width": 390,
+    "height": 844,
+    "mode": "dark+reduced-transparency",
+    "file": "lumen/shots/film-dark-reduced-transparency-390.png",
+    "title": "海岸 · 影片详情 · JavSP 流光玻璃",
+    "viewport": {
+      "w": 390,
+      "h": 844
+    },
+    "doc": {
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "scrollHeight": 1143
+    },
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "currentUnderline": [],
+    "smallInteractiveCount": 0,
+    "signature": {
+      "bodyBg": "rgba(0, 0, 0, 0)",
+      "canvasBg": "rgb(10, 10, 10)",
+      "uiFont": "\"SF Pro Text\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Font": "\"SF Pro Display\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Size": "28px",
+      "h1Weight": "700",
+      "posterRadius": null,
+      "posterShadow": null,
+      "panelRadius": null,
+      "panelShadow": null,
+      "sidebarBg": "rgb(22, 22, 22)",
+      "sidebarBackdrop": "none",
+      "primaryBg": "rgb(0, 113, 227)",
+      "primaryRadius": "12px",
+      "chipRadius": "999px",
+      "chipFont": "\"SF Pro Text\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "tabCurrentBg": null,
+      "tabCurrentColor": null,
+      "selectedNavBg": "rgb(56, 56, 56)",
+      "selectedNavColor": "rgb(255, 255, 255)"
+    },
+    "errors": [],
+    "flags": [],
+    "prefs": {
+      "media": {
+        "dark": true,
+        "reducedMotion": true,
+        "reducedTransparency": true,
+        "contrastMore": false
+      },
+      "shell": {
+        "sidebar": {
+          "bg": "rgb(22, 22, 22)",
+          "backdrop": "none"
+        },
+        "mobileHeader": {
+          "bg": "rgb(22, 22, 22)",
+          "backdrop": "none"
+        },
+        "bottomNav": {
+          "bg": "rgb(22, 22, 22)",
+          "backdrop": "none"
+        },
+        "filmBack": {
+          "bg": "rgb(28, 28, 28)",
+          "backdrop": "none"
+        }
+      }
+    }
+  },
+  {
+    "dir": "lumen",
+    "view": "work",
+    "width": 1440,
+    "height": 900,
+    "mode": "colorScheme=dark",
+    "file": "lumen/shots/work-dark-1440.png",
+    "title": "整理与刮削 · JavSP 流光玻璃",
+    "viewport": {
+      "w": 1440,
+      "h": 900
+    },
+    "doc": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "scrollHeight": 970
+    },
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "currentUnderline": [],
+    "smallInteractiveCount": 0,
+    "signature": {
+      "bodyBg": "rgba(0, 0, 0, 0)",
+      "canvasBg": "rgb(10, 10, 10)",
+      "uiFont": "\"SF Pro Text\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Font": "\"SF Pro Display\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Size": "34px",
+      "h1Weight": "700",
+      "posterRadius": null,
+      "posterShadow": null,
+      "panelRadius": "22px",
+      "panelShadow": "rgba(0, 0, 0, 0.28) 0px 1px 2px 0px, rgba(0, 0, 0, 0.22) 0px 8px 24px 0px",
+      "sidebarBg": "rgba(28, 28, 28, 0.72)",
+      "sidebarBackdrop": "blur(30px) saturate(1.1)",
+      "primaryBg": "rgb(0, 113, 227)",
+      "primaryRadius": "12px",
+      "chipRadius": "999px",
+      "chipFont": "\"SF Pro Text\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "tabCurrentBg": "rgb(107, 107, 107)",
+      "tabCurrentColor": "rgb(255, 255, 255)",
+      "selectedNavBg": "rgb(56, 56, 56)",
+      "selectedNavColor": "rgb(255, 255, 255)"
+    },
+    "errors": [],
+    "flags": [],
+    "prefs": {
+      "media": {
+        "dark": true,
+        "reducedMotion": true,
+        "reducedTransparency": false,
+        "contrastMore": false
+      },
+      "shell": {
+        "sidebar": {
+          "bg": "rgba(28, 28, 28, 0.72)",
+          "backdrop": "blur(30px) saturate(1.1)"
+        },
+        "mobileHeader": {
+          "bg": "rgba(0, 0, 0, 0)",
+          "backdrop": "none"
+        },
+        "bottomNav": {
+          "bg": "rgba(0, 0, 0, 0)",
+          "backdrop": "none"
+        },
+        "filmBack": null
+      }
+    }
+  },
+  {
+    "dir": "lumen",
+    "view": "work",
+    "width": 768,
+    "height": 1024,
+    "mode": "colorScheme=dark",
+    "file": "lumen/shots/work-dark-768.png",
+    "title": "整理与刮削 · JavSP 流光玻璃",
+    "viewport": {
+      "w": 768,
+      "h": 1024
+    },
+    "doc": {
+      "scrollWidth": 768,
+      "clientWidth": 768,
+      "scrollHeight": 1475
+    },
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "currentUnderline": [],
+    "smallInteractiveCount": 0,
+    "signature": {
+      "bodyBg": "rgba(0, 0, 0, 0)",
+      "canvasBg": "rgb(10, 10, 10)",
+      "uiFont": "\"SF Pro Text\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Font": "\"SF Pro Display\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Size": "34px",
+      "h1Weight": "700",
+      "posterRadius": null,
+      "posterShadow": null,
+      "panelRadius": "22px",
+      "panelShadow": "rgba(0, 0, 0, 0.28) 0px 1px 2px 0px, rgba(0, 0, 0, 0.22) 0px 8px 24px 0px",
+      "sidebarBg": "rgba(28, 28, 28, 0.72)",
+      "sidebarBackdrop": "blur(30px) saturate(1.1)",
+      "primaryBg": "rgb(0, 113, 227)",
+      "primaryRadius": "12px",
+      "chipRadius": "999px",
+      "chipFont": "\"SF Pro Text\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "tabCurrentBg": "rgb(107, 107, 107)",
+      "tabCurrentColor": "rgb(255, 255, 255)",
+      "selectedNavBg": "rgb(56, 56, 56)",
+      "selectedNavColor": "rgb(255, 255, 255)"
+    },
+    "errors": [],
+    "flags": [],
+    "prefs": {
+      "media": {
+        "dark": true,
+        "reducedMotion": true,
+        "reducedTransparency": false,
+        "contrastMore": false
+      },
+      "shell": {
+        "sidebar": {
+          "bg": "rgba(28, 28, 28, 0.72)",
+          "backdrop": "blur(30px) saturate(1.1)"
+        },
+        "mobileHeader": {
+          "bg": "rgba(0, 0, 0, 0)",
+          "backdrop": "none"
+        },
+        "bottomNav": {
+          "bg": "rgba(0, 0, 0, 0)",
+          "backdrop": "none"
+        },
+        "filmBack": null
+      }
+    }
+  },
+  {
+    "dir": "lumen",
+    "view": "work",
+    "width": 390,
+    "height": 844,
+    "mode": "colorScheme=dark",
+    "file": "lumen/shots/work-dark-390.png",
+    "title": "整理与刮削 · JavSP 流光玻璃",
+    "viewport": {
+      "w": 390,
+      "h": 844
+    },
+    "doc": {
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "scrollHeight": 1900
+    },
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "currentUnderline": [],
+    "smallInteractiveCount": 0,
+    "signature": {
+      "bodyBg": "rgba(0, 0, 0, 0)",
+      "canvasBg": "rgb(10, 10, 10)",
+      "uiFont": "\"SF Pro Text\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Font": "\"SF Pro Display\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Size": "34px",
+      "h1Weight": "700",
+      "posterRadius": null,
+      "posterShadow": null,
+      "panelRadius": "22px",
+      "panelShadow": "rgba(0, 0, 0, 0.28) 0px 1px 2px 0px, rgba(0, 0, 0, 0.22) 0px 8px 24px 0px",
+      "sidebarBg": "rgba(28, 28, 28, 0.72)",
+      "sidebarBackdrop": "blur(30px) saturate(1.1)",
+      "primaryBg": "rgb(0, 113, 227)",
+      "primaryRadius": "12px",
+      "chipRadius": "999px",
+      "chipFont": "\"SF Pro Text\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "tabCurrentBg": "rgb(107, 107, 107)",
+      "tabCurrentColor": "rgb(255, 255, 255)",
+      "selectedNavBg": "rgb(56, 56, 56)",
+      "selectedNavColor": "rgb(255, 255, 255)"
+    },
+    "errors": [],
+    "flags": [],
+    "prefs": {
+      "media": {
+        "dark": true,
+        "reducedMotion": true,
+        "reducedTransparency": false,
+        "contrastMore": false
+      },
+      "shell": {
+        "sidebar": {
+          "bg": "rgba(28, 28, 28, 0.72)",
+          "backdrop": "blur(30px) saturate(1.1)"
+        },
+        "mobileHeader": {
+          "bg": "rgba(28, 28, 28, 0.72)",
+          "backdrop": "blur(26px) saturate(1.1)"
+        },
+        "bottomNav": {
+          "bg": "rgba(28, 28, 28, 0.72)",
+          "backdrop": "blur(26px) saturate(1.1)"
+        },
+        "filmBack": null
+      }
+    }
+  },
+  {
+    "dir": "lumen",
+    "view": "settings",
+    "width": 1440,
+    "height": 900,
+    "mode": "colorScheme=dark",
+    "file": "lumen/shots/settings-dark-1440.png",
+    "title": "系统设置 · JavSP 流光玻璃",
+    "viewport": {
+      "w": 1440,
+      "h": 900
+    },
+    "doc": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "scrollHeight": 900
+    },
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "currentUnderline": [],
+    "smallInteractiveCount": 0,
+    "signature": {
+      "bodyBg": "rgba(0, 0, 0, 0)",
+      "canvasBg": "rgb(10, 10, 10)",
+      "uiFont": "\"SF Pro Text\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Font": "\"SF Pro Display\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Size": "34px",
+      "h1Weight": "700",
+      "posterRadius": null,
+      "posterShadow": null,
+      "panelRadius": "22px",
+      "panelShadow": "rgba(0, 0, 0, 0.28) 0px 1px 2px 0px, rgba(0, 0, 0, 0.22) 0px 8px 24px 0px",
+      "sidebarBg": "rgba(28, 28, 28, 0.72)",
+      "sidebarBackdrop": "blur(30px) saturate(1.1)",
+      "primaryBg": "rgb(0, 113, 227)",
+      "primaryRadius": "12px",
+      "chipRadius": null,
+      "chipFont": null,
+      "tabCurrentBg": null,
+      "tabCurrentColor": null,
+      "selectedNavBg": "rgb(56, 56, 56)",
+      "selectedNavColor": "rgb(255, 255, 255)"
+    },
+    "errors": [],
+    "flags": [],
+    "prefs": {
+      "media": {
+        "dark": true,
+        "reducedMotion": true,
+        "reducedTransparency": false,
+        "contrastMore": false
+      },
+      "shell": {
+        "sidebar": {
+          "bg": "rgba(28, 28, 28, 0.72)",
+          "backdrop": "blur(30px) saturate(1.1)"
+        },
+        "mobileHeader": {
+          "bg": "rgba(0, 0, 0, 0)",
+          "backdrop": "none"
+        },
+        "bottomNav": null,
+        "filmBack": null
+      }
+    }
+  },
+  {
+    "dir": "lumen",
+    "view": "settings",
+    "width": 768,
+    "height": 1024,
+    "mode": "colorScheme=dark",
+    "file": "lumen/shots/settings-dark-768.png",
+    "title": "系统设置 · JavSP 流光玻璃",
+    "viewport": {
+      "w": 768,
+      "h": 1024
+    },
+    "doc": {
+      "scrollWidth": 768,
+      "clientWidth": 768,
+      "scrollHeight": 1024
+    },
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "currentUnderline": [],
+    "smallInteractiveCount": 0,
+    "signature": {
+      "bodyBg": "rgba(0, 0, 0, 0)",
+      "canvasBg": "rgb(10, 10, 10)",
+      "uiFont": "\"SF Pro Text\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Font": "\"SF Pro Display\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Size": "34px",
+      "h1Weight": "700",
+      "posterRadius": null,
+      "posterShadow": null,
+      "panelRadius": "22px",
+      "panelShadow": "rgba(0, 0, 0, 0.28) 0px 1px 2px 0px, rgba(0, 0, 0, 0.22) 0px 8px 24px 0px",
+      "sidebarBg": "rgba(28, 28, 28, 0.72)",
+      "sidebarBackdrop": "blur(30px) saturate(1.1)",
+      "primaryBg": "rgb(0, 113, 227)",
+      "primaryRadius": "12px",
+      "chipRadius": null,
+      "chipFont": null,
+      "tabCurrentBg": null,
+      "tabCurrentColor": null,
+      "selectedNavBg": "rgb(56, 56, 56)",
+      "selectedNavColor": "rgb(255, 255, 255)"
+    },
+    "errors": [],
+    "flags": [],
+    "prefs": {
+      "media": {
+        "dark": true,
+        "reducedMotion": true,
+        "reducedTransparency": false,
+        "contrastMore": false
+      },
+      "shell": {
+        "sidebar": {
+          "bg": "rgba(28, 28, 28, 0.72)",
+          "backdrop": "blur(30px) saturate(1.1)"
+        },
+        "mobileHeader": {
+          "bg": "rgba(0, 0, 0, 0)",
+          "backdrop": "none"
+        },
+        "bottomNav": null,
+        "filmBack": null
+      }
+    }
+  },
+  {
+    "dir": "lumen",
+    "view": "settings",
+    "width": 390,
+    "height": 844,
+    "mode": "colorScheme=dark",
+    "file": "lumen/shots/settings-dark-390.png",
+    "title": "系统设置 · JavSP 流光玻璃",
+    "viewport": {
+      "w": 390,
+      "h": 844
+    },
+    "doc": {
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "scrollHeight": 957
+    },
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "currentUnderline": [],
+    "smallInteractiveCount": 0,
+    "signature": {
+      "bodyBg": "rgba(0, 0, 0, 0)",
+      "canvasBg": "rgb(10, 10, 10)",
+      "uiFont": "\"SF Pro Text\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Font": "\"SF Pro Display\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+      "h1Size": "34px",
+      "h1Weight": "700",
+      "posterRadius": null,
+      "posterShadow": null,
+      "panelRadius": "22px",
+      "panelShadow": "rgba(0, 0, 0, 0.28) 0px 1px 2px 0px, rgba(0, 0, 0, 0.22) 0px 8px 24px 0px",
+      "sidebarBg": "rgba(28, 28, 28, 0.72)",
+      "sidebarBackdrop": "blur(30px) saturate(1.1)",
+      "primaryBg": "rgb(0, 113, 227)",
+      "primaryRadius": "12px",
+      "chipRadius": null,
+      "chipFont": null,
+      "tabCurrentBg": null,
+      "tabCurrentColor": null,
+      "selectedNavBg": "rgb(56, 56, 56)",
+      "selectedNavColor": "rgb(255, 255, 255)"
+    },
+    "errors": [],
+    "flags": [],
+    "prefs": {
+      "media": {
+        "dark": true,
+        "reducedMotion": true,
+        "reducedTransparency": false,
+        "contrastMore": false
+      },
+      "shell": {
+        "sidebar": {
+          "bg": "rgba(28, 28, 28, 0.72)",
+          "backdrop": "blur(30px) saturate(1.1)"
+        },
+        "mobileHeader": {
+          "bg": "rgba(28, 28, 28, 0.72)",
+          "backdrop": "blur(26px) saturate(1.1)"
+        },
+        "bottomNav": null,
+        "filmBack": null
+      }
+    }
+  }
+]
