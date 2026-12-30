@@ -233,7 +233,8 @@ nav:is(.library-categories, .workspace-tabs) .button { font-size: 1rem; }
 }
 .library-selection > span { overflow-wrap: anywhere; }
 .library-selection a { color: var(--accent); }
-.library-directory { display: grid; gap: 12px; }
+.library-directory { position: relative; display: grid; gap: 12px; }
+.library-category-sentinel { position: absolute; inset: auto 0 0; height: 1px; pointer-events: none; }
 .library-directory-header { flex-wrap: wrap; justify-content: flex-start; gap: 12px; }
 .library-directory-header .search-box { max-width: 360px; }
 .library-category-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr)); gap: 10px; }
