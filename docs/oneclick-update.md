@@ -51,7 +51,7 @@
 - **不删除**：数据目录、卷、挂载、旧镜像；只清理临时升级助手容器，成功后才删除被替换的旧容器。
 - **不做自动备份**：点击前请自行确认数据；升级不改动 `/app/data` 内容。
 
-镜像只允许当前容器 `Config.Image` 的仓库（缺省 `ghcr.io/cruz0407/javsp-web-fnos`），拉取标签固定为 `latest`。若当前镜像是不可变 digest（`repo@sha256:...`）或非 `latest` tag，仍按仓库拉取 `latest`，响应/状态里的 `target_note` 会说明目标。
+镜像只允许当前容器 `Config.Image` 的仓库（缺省 `ghcr.io/cruz0407/javsp-web-fnos`），拉取标签固定为 `latest`。若当前镜像是不可变 digest（`repo@sha256:...`）或非 `latest` tag，仍按仓库拉取 `latest`，响应/状态里的 `target_note` 会说明目标。若 `Config.Image` 不是带 registry host 的远程仓库引用（例如本地 tag `javsp-local:v1.1.43-...`、本地路径 `local/...` 或裸镜像 ID `sha256:...`），会自动回退到官方仓库 `ghcr.io/cruz0407/javsp-web-fnos:latest` 并继续升级，无需修改 Compose；显式 registry host（如 `ghcr.io/...`、`registry.example/...`、`registry:5000/...`）仍按原仓库升级。
 
 **公开 GHCR**：`ghcr.io/cruz0407/javsp-web-fnos:latest` 是公开镜像，直接拉取无需认证。若你使用私有 GHCR 镜像，Docker 守护进程需要已有该仓库的登录凭据（例如宿主机已 `docker login ghcr.io`）；本方案不向页面或助手传递任何私有 GHCR 凭据，也未在真实飞牛上验证私有镜像拉取。
 
@@ -59,10 +59,10 @@
 
 - `GET /api/system-update/status` 返回 `configured`、`mode=docker`、`docker_available`、当前 `version` / `revision` / `started_at`、`image` / `image_tag` / `target_image` / `image_id`、`upgrading`、最近请求状态与未配置时的最小提示；不返回 Docker daemon 敏感信息、环境变量值、token 或凭据。
 - `POST /api/system-update/run` **不接受任何参数**（query 或非空 body 一律 400）；只允许 `POST`，仅管理员；互斥锁防止重复点击（并发第二次 409）。
-- 仓库从当前容器 `Config.Image` 派生（缺省 `ghcr.io/cruz0407/javsp-web-fnos`），tag 固定 `latest`；不接收请求里的 URL、镜像、命令、路径。
-- 升级助手容器：名称固定前缀 `javsp-self-updater-<随机>`，使用当前容器镜像（若当前旧镜像没有 `/app/scripts/docker_self_update.py` 则自动改用刚拉取的新镜像），只挂 `/var/run/docker.sock`，`NetworkMode=none`（不加入应用网络、不发布端口），`AutoRemove=true`，只接收旧容器 ID/名字、新镜像 ID 等非敏感参数。
+- 仓库从当前容器 `Config.Image` 派生（缺省 `ghcr.io/cruz0407/javsp-web-fnos`）；本地 tag / `sha256` 镜像 ID / 非 registry 引用回退到官方仓库，tag 固定 `latest`；不接收请求里的 URL、镜像、命令、路径。
+- 升级助手容器：名称固定前缀 `javsp-self-updater-<随机>`，使用当前容器镜像（若当前旧镜像没有 `/app/scripts/docker_self_update.py` 则自动改用刚拉取的新镜像），只挂 `/var/run/docker.sock`，`NetworkMode=none`（不加入应用网络、不发布端口），`AutoRemove=true`，只接收旧容器 ID/名字、新镜像 ID 与目标仓库引用等非敏感参数；重建的新容器 `Config.Image` 写为目标仓库引用（如 `ghcr.io/cruz0407/javsp-web-fnos:latest`），不是裸镜像 ID，因此下一次一键升级仍能识别仓库。
 - 启动助手前会校验镜像内确实存在 `/app/scripts/docker_self_update.py`；缺失时清理临时容器并明确报错，现有容器完全不动。
-- 拉取流中的 Docker 错误会如实返回（520/502 等），不会伪装成 202 成功；错误信息经过截断/去控制字符，不包含 token、凭据或环境变量值。
+- 拉取流或非 200 响应中的 Docker 错误会如实返回（520/502 等），不会伪装成 202 成功；非 200 响应会附上 Docker 返回 JSON 的 `message`（例如 `拉取镜像失败（Docker HTTP 404：manifest unknown）`），错误信息经过截断/去控制字符/凭据脱敏，不包含 token、凭据或环境变量值。
 - 助手失败回滚：新容器创建/启动/健康检查失败时停止并移除新容器、把旧容器 rename 回原名并启动；不会 prune 镜像/卷/数据。旧容器 rename 失败时直接退出，不碰现有容器。
 
 可选运维环境变量 `JAVSP_DOCKER_SOCKET` 可覆盖 socket 路径（默认 `/var/run/docker.sock`），**个人用户不需要在 Compose 里设置它**。

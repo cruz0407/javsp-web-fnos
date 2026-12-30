@@ -37,12 +37,13 @@ type fakeDocker struct {
 	selfImageID  string
 	newImageID   string
 
-	oldHasScript bool
-	newHasScript bool
-	pullStream   string
-	pullStatus   int
-	pullGate     chan struct{}
-	pullStarted  chan struct{}
+	oldHasScript  bool
+	newHasScript  bool
+	pullStream    string
+	pullStatus    int
+	pullErrorBody string
+	pullGate      chan struct{}
+	pullStarted   chan struct{}
 
 	helpers       map[string]string
 	helperImages  []string
@@ -130,7 +131,11 @@ func (f *fakeDocker) handler() http.Handler {
 				_, _ = io.WriteString(w, stream)
 				return
 			}
-			_, _ = io.WriteString(w, `{"message":"pull failed"}`)
+			body := f.pullErrorBody
+			if body == "" {
+				body = `{"message":"pull failed"}`
+			}
+			_, _ = io.WriteString(w, body)
 		case r.Method == http.MethodGet && strings.HasPrefix(path, "/images/") && strings.HasSuffix(path, "/json"):
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{"Id": f.newImageID})
@@ -417,6 +422,100 @@ func TestDockerRepoDerivedFromCurrentContainerAndTargetNote(t *testing.T) {
 	}
 }
 
+func TestDockerLocalImageTagFallsBackToDefaultRepository(t *testing.T) {
+	fake := newFakeDocker()
+	fake.selfImageRef = "javsp-local:v1.1.43-1ac894a06f3e7f06b69f95ed48fda97484abb85c"
+	svc, _ := dockerTestService(t, fake)
+	status := svc.Status()
+	if status.Image != DefaultImage || status.TargetImage != DefaultImage+":latest" {
+		t.Fatalf("status images = %+v", status)
+	}
+	if !strings.Contains(status.TargetNote, DefaultImage) || !strings.Contains(status.TargetNote, "Compose") {
+		t.Fatalf("target note = %q", status.TargetNote)
+	}
+	result, err := svc.RunDocker()
+	if err != nil {
+		t.Fatalf("RunDocker: %v", err)
+	}
+	if result.ImageRepo != DefaultImage || result.TargetImage != DefaultImage+":latest" {
+		t.Fatalf("result = %+v", result)
+	}
+	if len(fake.pulls) != 1 || fake.pulls[0] != DefaultImage+"|latest" {
+		t.Fatalf("pulls = %v", fake.pulls)
+	}
+	cmd, _ := fake.helperBodies[0]["Cmd"].([]any)
+	joined := make([]string, 0, len(cmd))
+	for _, part := range cmd {
+		joined = append(joined, fmt.Sprint(part))
+	}
+	cmdText := strings.Join(joined, " ")
+	if !strings.Contains(cmdText, "--new-image-ref "+DefaultImage+":latest") {
+		t.Fatalf("helper cmd = %q", cmdText)
+	}
+}
+
+func TestDockerImageIDOrLocalPathFallsBackToDefaultRepository(t *testing.T) {
+	cases := []string{
+		"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		"javsp-local@sha256:deadbeef",
+		"local/javsp:v1.1.43",
+		"../evil",
+		"",
+		"ghcr.io/cruz0407/javsp-web-fnos:latest",
+		"ghcr.io/cruz0407/javsp-web-fnos@sha256:deadbeef",
+		"registry.example/team/javsp:v1.1.43",
+		"registry:5000/team/app:tag",
+		"localhost:5000/javsp:latest",
+	}
+	for _, ref := range cases {
+		ctr := dockerContainer{}
+		ctr.Config.Image = ref
+		repo, target, note := (&Service{}).dockerTarget(ctr)
+		want := DefaultImage
+		switch ref {
+		case "ghcr.io/cruz0407/javsp-web-fnos:latest", "ghcr.io/cruz0407/javsp-web-fnos@sha256:deadbeef":
+			want = DefaultImage
+		case "registry.example/team/javsp:v1.1.43":
+			want = "registry.example/team/javsp"
+		case "registry:5000/team/app:tag":
+			want = "registry:5000/team/app"
+		case "localhost:5000/javsp:latest":
+			want = "localhost:5000/javsp"
+		}
+		if repo != want || target != want+":latest" {
+			t.Fatalf("dockerTarget(%q) = %q/%q, want %q", ref, repo, target, want)
+		}
+		if want != DefaultImage && strings.Contains(note, "官方仓库") {
+			t.Fatalf("registry ref %q got local-fallback note %q", ref, note)
+		}
+	}
+}
+
+func TestDockerPullHTTPErrorIncludesSanitizedMessage(t *testing.T) {
+	fake := newFakeDocker()
+	fake.pullStatus = http.StatusNotFound
+	fake.pullErrorBody = `{"message":"manifest unknown: Authorization: Bearer super-secret-token\nline2"}`
+	svc, _ := dockerTestService(t, fake)
+	_, err := svc.RunDocker()
+	if err == nil {
+		t.Fatal("RunDocker succeeded on HTTP 404")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "拉取镜像失败（Docker HTTP 404：manifest unknown") {
+		t.Fatalf("error = %q", msg)
+	}
+	if strings.Contains(msg, "super-secret-token") || strings.Contains(msg, "\n") || strings.Contains(msg, "Bearer super") {
+		t.Fatalf("error leaked credentials/control chars: %q", msg)
+	}
+	if len(fake.helperImages) != 0 {
+		t.Fatalf("helper created despite HTTP 404: %v", fake.helperImages)
+	}
+	status := svc.Status()
+	if status.State != StateFailed || strings.Contains(status.Detail, "super-secret-token") || !strings.Contains(status.Detail, "manifest unknown") {
+		t.Fatalf("status = %+v", status)
+	}
+}
+
 func TestDockerRunConcurrentRequestReturnsConflict(t *testing.T) {
 	fake := newFakeDocker()
 	fake.pullGate = make(chan struct{})
@@ -502,6 +601,7 @@ func TestSplitImageRepoAndValidRepo(t *testing.T) {
 		{"ghcr.io/cruz0407/javsp-web-fnos:v1.2", "ghcr.io/cruz0407/javsp-web-fnos", "v1.2", false, true},
 		{"ghcr.io/cruz0407/javsp-web-fnos@sha256:abc", "ghcr.io/cruz0407/javsp-web-fnos", "", true, true},
 		{"registry:5000/team/app:tag", "registry:5000/team/app", "tag", false, true},
+		{"javsp-local:v1.1.43-1ac894a06f3e7f06b69f95ed48fda97484abb85c", "javsp-local", "v1.1.43-1ac894a06f3e7f06b69f95ed48fda97484abb85c", false, true},
 		{"../evil", "../evil", "", false, false},
 	}
 	for _, tc := range cases {

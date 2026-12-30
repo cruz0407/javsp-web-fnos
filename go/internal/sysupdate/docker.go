@@ -46,6 +46,8 @@ const (
 var (
 	repoPattern       = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,199}(:[0-9]{1,5})?(/[a-z0-9][a-z0-9._-]{0,199})*$`)
 	containerRefValid = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+	dockerAuthValue   = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{4,}`)
+	dockerCredential  = regexp.MustCompile(`(?i)\b(authorization|access[_ ]?token|token|password|passwd|secret)\b\s*[:=]\s*[^\s,;]+`)
 )
 
 // DockerRunResult is the safe browser-visible outcome of a Docker-mode run.
@@ -177,8 +179,8 @@ func (c *DockerClient) pullImage(ctx context.Context, repo, tag string) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64*1024))
-		return fmt.Errorf("拉取镜像失败（Docker HTTP %d）", resp.StatusCode)
+		data, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+		return fmt.Errorf("拉取镜像失败（Docker HTTP %d%s）", resp.StatusCode, dockerMessageSuffix(data))
 	}
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 64*1024), 1<<20)
@@ -388,6 +390,19 @@ func validRepo(repo string) bool {
 		!strings.Contains(repo, "//") && !strings.HasSuffix(repo, "/")
 }
 
+// repoHasRegistryHost reports whether the repository's first path component is
+// an explicit registry host (a dot, a port, or localhost). A single-segment
+// name such as "javsp-local", an image ID repo "sha256", or "local/..." would
+// otherwise be resolved against Docker Hub and pull the wrong repository.
+func repoHasRegistryHost(repo string) bool {
+	slash := strings.Index(repo, "/")
+	if slash <= 0 {
+		return false
+	}
+	host := repo[:slash]
+	return host == "localhost" || strings.ContainsAny(host, ".:")
+}
+
 func sanitizeDetail(text string) string {
 	text = strings.TrimSpace(text)
 	var b strings.Builder
@@ -406,6 +421,21 @@ func sanitizeDetail(text string) string {
 	return out
 }
 
+// redactDetail removes common credential shapes (Authorization/Bearer values,
+// token/password assignments) from Docker daemon error text before it reaches
+// the browser or logs.
+func redactDetail(text string) string {
+	text = dockerAuthValue.ReplaceAllStringFunc(text, func(match string) string {
+		parts := strings.Fields(match)
+		if len(parts) != 2 || len(parts[1]) < 8 || !strings.ContainsAny(parts[1], "0123456789._~+/=-") {
+			return match
+		}
+		return parts[0] + " ***"
+	})
+	text = dockerCredential.ReplaceAllString(text, "$1=***")
+	return text
+}
+
 func dockerMessageSuffix(data []byte) string {
 	if len(data) == 0 {
 		return ""
@@ -414,7 +444,7 @@ func dockerMessageSuffix(data []byte) string {
 		Message string `json:"message"`
 	}
 	if json.Unmarshal(data, &payload) == nil && strings.TrimSpace(payload.Message) != "" {
-		return "：" + sanitizeDetail(payload.Message)
+		return "：" + sanitizeDetail(redactDetail(payload.Message))
 	}
 	return ""
 }
@@ -440,19 +470,22 @@ func socketExists(path string) bool {
 
 func selfImageRepo(ctr dockerContainer) (repo string) {
 	repo, _, _ = splitImageRepo(ctr.Config.Image)
-	if !validRepo(repo) {
+	if !validRepo(repo) || !repoHasRegistryHost(repo) {
 		return DefaultImage
 	}
 	return repo
 }
 
 func selfTargetNote(ctr dockerContainer, repo string) string {
-	_, tag, digest := splitImageRepo(ctr.Config.Image)
+	rawRepo, tag, digest := splitImageRepo(ctr.Config.Image)
+	if repo == DefaultImage && rawRepo != DefaultImage {
+		return "当前镜像为本地 tag 或镜像 ID，将升级到官方仓库 " + DefaultImage + ":latest（无需修改 Compose）"
+	}
 	if digest {
 		return "当前镜像为不可变 digest 引用，将升级到 " + repo + ":latest"
 	}
 	if tag != "" && tag != "latest" {
-		return "当前镜像 tag 为 " + tag + "，将升级到 " + repo + ":latest"
+		return "当前镜像 tag 为 " + sanitizeDetail(tag) + "，将升级到 " + repo + ":latest"
 	}
 	return ""
 }

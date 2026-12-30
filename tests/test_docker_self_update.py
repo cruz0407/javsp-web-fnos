@@ -113,6 +113,15 @@ def test_build_create_payload_preserves_mounts_devices_ports_network_and_drops_r
     assert 'Gateway' not in endpoints['javsp_default']
 
 
+def test_build_create_payload_prefers_pullable_reference_over_image_id():
+    old = old_container()
+    ref = 'ghcr.io/cruz0407/javsp-web-fnos:latest'
+    payload = helper.build_create_payload(old, 'sha256:newimage', ref)
+    assert payload['Image'] == ref
+    # Without a reference the image ID is still used (legacy callers).
+    assert helper.build_create_payload(old, 'sha256:newimage')['Image'] == 'sha256:newimage'
+
+
 def test_build_create_payload_preserves_custom_hostname_and_long_syntax_mounts():
     old = old_container()
     old['Config']['Hostname'] = 'my-javsp'
@@ -225,7 +234,10 @@ def test_success_recreates_container_and_removes_old_but_not_images_or_volumes()
     assert backup.startswith('javsp-web-fnos-old-')
     create_name, payload = client.created_payloads[0]
     assert create_name == 'javsp-web-fnos'
-    assert payload['Image'] == 'sha256:newimage'
+    # The recreated container keeps the repository reference, not the raw ID,
+    # so the next one-click upgrade derives the right repository.
+    assert payload['Image'] == 'ghcr.io/cruz0407/javsp-web-fnos:latest'
+    assert payload['Image'] != 'sha256:newimage'
     assert payload['HostConfig']['Devices'][0]['PathOnHost'] == '/dev/dri/renderD128'
     assert payload['HostConfig']['Binds'] == old['HostConfig']['Binds']
     assert payload['HostConfig']['PortBindings'] == old['HostConfig']['PortBindings']
