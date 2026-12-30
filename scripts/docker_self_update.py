@@ -296,13 +296,18 @@ def build_host_config(old: dict) -> dict:
     return host_config
 
 
-def build_create_payload(old: dict, new_image: str) -> dict:
+def build_create_payload(old: dict, new_image: str, new_image_ref: str = "") -> dict:
     old_config = old.get("Config") or {}
     if not isinstance(old_config, dict):
         old_config = {}
     old_id = str(old.get("Id") or "")
     old_hostname = str(old_config.get("Hostname") or "")
-    payload: dict = {"Image": new_image}
+    # Prefer the pullable repository reference (for example
+    # ghcr.io/cruz0407/javsp-web-fnos:latest) over the raw image ID. Docker
+    # create resolves the ref to the locally pulled image, and the new
+    # container's Config.Image stays a repository ref so the next one-click
+    # upgrade derives the right repository instead of "sha256".
+    payload: dict = {"Image": new_image_ref or new_image}
     for key in CONFIG_COPY_FIELDS:
         if key in old_config and old_config[key] is not None:
             payload[key] = copy.deepcopy(old_config[key])
@@ -455,7 +460,7 @@ def perform_update(
     except DockerError as exc:
         raise DockerError(f"重命名旧容器失败，现有容器未改动：{sanitize(exc)}") from exc
 
-    payload = build_create_payload(old, new_image)
+    payload = build_create_payload(old, new_image, new_image_ref)
     new_id = ""
     try:
         new_id = client.create_container(original_name, payload)

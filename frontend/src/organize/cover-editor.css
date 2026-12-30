@@ -9,36 +9,36 @@
 
 .cover-edit-current {
   width: min(132px, 55%); overflow: hidden;
-  border: 1px solid var(--line); border-radius: 8px; background: var(--rail);
+  border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--rail);
 }
 .cover-edit-current img { display: block; width: 100%; height: auto; object-fit: contain; }
 .cover-edit-image-state {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
   width: 100%; min-height: 104px; padding: 10px; box-sizing: border-box;
-  border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); font-size: 12px; text-align: center;
+  border: 1px dashed var(--line-control); border-radius: var(--radius-control); color: var(--muted); font-size: 12px; text-align: center;
 }
 
 .cover-edit-stage {
   position: relative; display: flex; align-items: center; justify-content: center;
   width: 100%; min-height: 120px; padding: 8px; box-sizing: border-box; overflow: hidden;
-  border: 1px solid var(--line); border-radius: 9px; background: #141112; touch-action: none;
+  border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--stage-bg); touch-action: none;
 }
-.cover-edit-stage:focus-within { border-color: #ffffff3d; }
+.cover-edit-stage:focus-within { border-color: var(--line-control); }
 .cover-edit-canvas-wrap { position: relative; flex: none; }
 .cover-edit-canvas { display: block; max-width: 100%; user-select: none; -webkit-user-drag: none; }
 .cover-crop-frame {
-  position: absolute; box-sizing: border-box; border: 1px solid #fff; cursor: move;
-  box-shadow: 0 0 0 9999px #0009; touch-action: none;
+  position: absolute; box-sizing: border-box; border: 1px solid var(--on-media); cursor: move;
+  box-shadow: 0 0 0 9999px var(--media-scrim); touch-action: none;
 }
 .cover-crop-frame::before, .cover-crop-frame::after {
   content: ''; position: absolute; width: 12px; height: 12px; pointer-events: none;
-  border-color: #fff; border-style: solid;
+  border-color: var(--on-media); border-style: solid;
 }
 .cover-crop-frame::before { top: -1px; left: -1px; border-width: 3px 0 0 3px; }
 .cover-crop-frame::after { right: -1px; bottom: -1px; border-width: 0 3px 3px 0; }
 .cover-crop-handle {
   position: absolute; right: -8px; bottom: -8px; width: 16px; height: 16px; box-sizing: border-box;
-  border: 2px solid #fff; border-radius: 4px; background: var(--accent);
+  border: 2px solid var(--on-media); border-radius: 4px; background: var(--accent-fill);
   cursor: nwse-resize; touch-action: none;
 }
 
@@ -51,7 +51,7 @@
 
 .cover-edit-preview-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
 .cover-edit-result { display: grid; justify-items: center; gap: 4px; flex: none; color: var(--muted); font-size: 11px; }
-.cover-edit-result canvas { display: block; border: 1px solid var(--line); border-radius: 6px; background: #111; }
+.cover-edit-result canvas { display: block; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--stage-bg); }
 .cover-edit-preview-row .cover-edit-hint { flex: 1 1 150px; }
 .cover-edit-hint { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.55; }
 .cover-edit-actions { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -76,13 +76,13 @@
 .cover-edit-current.is-wide { width: 100%; aspect-ratio: 3 / 2; }
 .cover-edit-current.is-wide img { height: 100%; object-fit: cover; }
 .cover-edit-ratios { display: flex; gap: 6px; }
-.cover-edit-warning { color: #f0c36a; }
+.cover-edit-warning { color: var(--warn); }
 .cover-edit-candidates { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
 .cover-edit-candidates .section-heading { margin: 0; }
 .cover-edit-candidates h3 { margin: 0; font-size: 13px; }
 .cover-candidate-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .cover-candidate-list li {
-  display: grid; gap: 4px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--rail);
+  display: grid; gap: 4px; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--rail);
 }
 .cover-candidate-list li.is-recommended { border-color: var(--accent); }
 .cover-candidate-list li > div { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
