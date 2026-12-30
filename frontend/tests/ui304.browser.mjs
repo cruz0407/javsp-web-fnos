@@ -1,11 +1,13 @@
 // From frontend: node tests/ui304.browser.mjs [before|after]. No argument = checks only.
+// Append 305 to run the full five-width redesign matrix and its extra checks.
+// Append 306 to run the same matrix with no-underline/current-state checks and capture the 306 review set.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { build } from 'vite';
 
-// Append 305 to run the full five-width redesign matrix and its extra checks.
-const redesign = process.argv[3] === '305';
+const noUnderline = process.argv[3] === '306';
+const redesign = process.argv[3] === '305' || noUnderline;
 const phase = process.argv[2] || undefined;
 assert.ok([undefined, 'before', 'after'].includes(phase));
 const origin = 'http://127.0.0.1:3040';
@@ -84,11 +86,80 @@ async function checkLibrary(page, width) {
     await page.getByRole('button', { name: '菜单', exact: true }).click();
     const drawer = page.getByRole('dialog', { name: '全部导航' });
     await drawer.waitFor();
-    assert.equal(await drawer.locator('nav [aria-current="page"]').innerText(), '影片库');
+    const current = drawer.locator('nav [aria-current="page"]');
+    assert.equal(await current.innerText(), '影片库');
+    if (noUnderline) {
+      const style = await current.evaluate(node => {
+        const span = node.querySelector('span');
+        return {
+          color: getComputedStyle(node).color,
+          background: getComputedStyle(node).backgroundColor,
+          weight: getComputedStyle(node).fontWeight,
+          decoration: getComputedStyle(node).textDecorationLine,
+          spanDecoration: getComputedStyle(span).textDecorationLine,
+          after: getComputedStyle(node, '::after').content,
+          shadow: getComputedStyle(node).boxShadow,
+        };
+      });
+      assert.deepEqual(style, {
+        color: 'rgb(255, 153, 136)', background: 'rgb(73, 48, 47)', weight: '650',
+        decoration: 'none', spanDecoration: 'none', after: 'none', shadow: 'none',
+      }, `drawer current at ${width}`);
+    }
     await page.keyboard.press('Escape');
     await drawer.waitFor({ state: 'hidden' });
   }
 }
+
+async function checkNoUnderline(page, scene, width, required = []) {
+  const { findings, counts } = await page.evaluate(() => {
+    const ACCENT = 'rgb(255, 153, 136)';
+    const SELECTED = 'rgb(73, 48, 47)';
+    const groups = [
+      ['.sidebar nav a.current', 'sidebar current'],
+      ['.bottom-nav a.current', 'bottom-nav current'],
+      ['.library-categories .button[aria-current="page"]', 'library category current'],
+      ['.workspace-tabs .button[aria-current="page"]', 'workspace tab current'],
+      ['.migration-tabs .button[aria-current="page"]', 'migration tab current'],
+      ['.segments .button[aria-pressed="true"]', 'segment pressed'],
+      ['.scrape-metrics .button[aria-pressed="true"]', 'scrape metric pressed'],
+    ];
+    const out = [];
+    const counts = {};
+    for (const [selector, label] of groups) {
+      for (const element of document.querySelectorAll(selector)) {
+        if (!element.offsetWidth) continue;
+        counts[label] = (counts[label] || 0) + 1;
+        const style = getComputedStyle(element);
+        const decorations = [element, ...element.querySelectorAll('span, strong, small')].map(node => getComputedStyle(node).textDecorationLine);
+        if (decorations.some(value => value.includes('underline'))) out.push([label, 'underline', decorations]);
+        for (const pseudo of ['::before', '::after']) {
+          const content = getComputedStyle(element, pseudo).content;
+          if (content !== 'none') out.push([label, pseudo, content]);
+        }
+        if (/inset/.test(style.boxShadow)) out.push([label, 'inset shadow', style.boxShadow]);
+        if (style.color !== ACCENT) out.push([label, 'color', style.color]);
+        if (style.backgroundColor !== SELECTED) out.push([label, 'background', style.backgroundColor]);
+        if (Number(style.fontWeight) < 600) out.push([label, 'weight', style.fontWeight]);
+        const icon = element.querySelector('svg');
+        if (icon && icon.offsetWidth && getComputedStyle(icon).color !== ACCENT) out.push([label, 'icon color', getComputedStyle(icon).color]);
+      }
+    }
+    for (const nav of document.querySelectorAll('nav.workspace-tabs')) {
+      if (nav.offsetWidth && getComputedStyle(nav).borderBottomWidth !== '0px') out.push(['workspace-tabs border', getComputedStyle(nav).borderBottomWidth]);
+    }
+    return { findings: out, counts };
+  });
+  assert.deepEqual(findings, [], `${scene} @${width} current-state findings`);
+  const expected = [...required];
+  if (scene === 'library') expected.push('library category current', width > 700 ? 'sidebar current' : 'bottom-nav current');
+  if (scene === 'work') expected.push('workspace tab current', 'scrape metric pressed');
+  if (scene === 'discover' || scene === 'subscriptions') expected.push('segment pressed');
+  if (scene.startsWith('s-') && width > 700) expected.push('migration tab current');
+  for (const label of expected) assert.ok((counts[label] || 0) > 0, `${scene} @${width} expected visible ${label}, saw ${JSON.stringify(counts)}`);
+}
+
+const keyShots = new Set(['library-1440', 'library-390', 'work-1440', 'work-768', 's-ffmpeg-1440', 's-ffmpeg-390', 'film-768', 'detail-768']);
 const browser = await chromium.launch();
 const failures = [];
 try {
@@ -120,8 +191,15 @@ try {
       }));
       console.log(scene, width, JSON.stringify(report));
       if (report.width !== width || !report.title || (phase !== 'before' && width <= 390 && report.targets.some(v => v < 44))) failures.push([scene, width, report]);
-      if (phase && !boundary) await page.screenshot({ path: `../docs/reports/${redesign ? '305' : '304'}-ui-apple/${phase}/${scene}-${width}.png`, animations: 'disabled' });
+      if (phase && !boundary) {
+        if (noUnderline) {
+          if (keyShots.has(`${scene}-${width}`)) await page.screenshot({ path: `../docs/reports/306-no-underline/${scene}-${width}.png`, animations: 'disabled' });
+        } else {
+          await page.screenshot({ path: `../docs/reports/${redesign ? '305' : '304'}-ui-apple/${phase}/${scene}-${width}.png`, animations: 'disabled' });
+        }
+      }
       if (scene === 'library' && phase !== 'before') await checkLibrary(page, width);
+      if (noUnderline && phase !== 'before') await checkNoUnderline(page, scene, width);
       if (redesign && (scene === 'library' || scene === 's-ffmpeg')) {
         const top = await page.locator(scene === 'library' ? '.poster-artwork' : '.settings-content').first().evaluate(n => Math.round(n.getBoundingClientRect().top));
         console.log('start', scene, width, top);
@@ -139,6 +217,7 @@ try {
             assert.ok((await toggle.boundingBox()).height >= 44);
             await toggle.focus();
             await page.keyboard.press('Enter');
+            if (noUnderline) await checkNoUnderline(page, scene, width, ['migration tab current']);
             await page.keyboard.press('Tab');
             await page.keyboard.press('Escape');
             assert.ok(await toggle.evaluate(n => n === document.activeElement));
