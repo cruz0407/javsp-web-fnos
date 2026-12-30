@@ -4,6 +4,10 @@
 // directory ends), exposes the manual button only afterwards, keeps one
 // request per offset, pauses while a film detail covers the list, and handles
 // search reset / category switch / next-page errors without spinning.
+// It also guards the Lumen Glass (312) merge: the same auto-fill, fallback
+// button and error/retry row must work in both light and dark appearance, use
+// the theme tokens instead of legacy colours, stay readable (WCAG AA) and keep
+// the loaded directory untouched when the appearance is toggled.
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { mkdir } = require('node:fs/promises');
@@ -24,6 +28,46 @@ const viewports = [
   { name: 'phone-375x667', width: 375, height: 667 },
   { name: 'phone-320x568', width: 320, height: 568 },
 ];
+
+/** Lumen Glass tokens the directory must render with, per appearance. */
+const lumen = {
+  light: { accent: '#a3372a', accentFill: '#ff9685', surface: '#ffffff', ink: '#0f172a', danger: '#c0261c', canvas: '#eef2fb' },
+  dark: { accent: '#ff9988', accentFill: '#ff9988', surface: '#161616', ink: '#f5f5f5', danger: '#ff6b60', canvas: '#0a0a0a' },
+};
+
+function rgb(value) {
+  const text = String(value).trim();
+  if (text.startsWith('#')) {
+    const hex = text.slice(1);
+    const full = hex.length === 3 ? hex.split('').map(channel => channel + channel).join('') : hex;
+    return { rgb: [0, 2, 4].map(index => parseInt(full.slice(index, index + 2), 16)), alpha: 1 };
+  }
+  const parts = text.match(/[\d.]+/g).map(Number);
+  return { rgb: parts.slice(0, 3), alpha: parts.length > 3 ? parts[3] : 1 };
+}
+
+/** Flattens a translucent colour over an opaque background, the way the browser paints it. */
+function flatten(value, backdrop) {
+  const { rgb: fg, alpha } = rgb(value);
+  const { rgb: bg } = rgb(backdrop);
+  if (alpha >= 1) return fg;
+  return fg.map((channel, index) => Math.round(channel * alpha + bg[index] * (1 - alpha)));
+}
+
+function contrastRatio(foreground, background, backdrop) {
+  const backgroundRgb = backdrop ? flatten(background, backdrop) : rgb(background).rgb;
+  const backgroundCss = `rgb(${backgroundRgb.join(', ')})`;
+  const foregroundRgb = flatten(foreground, backgroundCss);
+  const luminance = channels => {
+    const [r, g, b] = channels.map(value => {
+      const channel = value / 255;
+      return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [light, dark] = [luminance(foregroundRgb), luminance(backgroundRgb)].sort((a, b) => b - a);
+  return (light + 0.05) / (dark + 0.05);
+}
 
 async function start() {
   const url = `http://127.0.0.1:${port}`;
@@ -99,8 +143,13 @@ async function installDirectory(page, scenario = {}) {
     const query = url.searchParams.get('query') || '';
     const entry = { by, offset, query };
     requests.push(entry);
-    if (by === 'actress' && offset === 24 && scenario.failOffset24) {
-      scenario.failOffset24 = false;
+    // One-shot failure for the next page: `failOffset24` is the fixed
+    // auto-fill scenario, `failOffset` lets a caller pick the offset it knows
+    // comes next (the Lumen theme runs fill one page further).
+    const failAt = scenario.failOffset ?? (scenario.failOffset24 ? pageSize : undefined);
+    if (by === 'actress' && failAt !== undefined && offset === failAt) {
+      if (scenario.failOffset !== undefined) delete scenario.failOffset;
+      else scenario.failOffset24 = false;
       scenario.failures = (scenario.failures || 0) + 1;
       entry.failed = true;
       return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ detail: '模拟分类页失败' }) });
@@ -202,20 +251,24 @@ async function loadRestByScrolling(page, requests, by = 'actress', query = '') {
   assertSequentialOffsets(offsets, `scroll to end (${by})`);
 }
 
-async function verifyViewport(browser, live, viewport) {
+async function verifyViewport(browser, live, viewport, theme = 'light') {
   const page = await browser.newPage({ viewport: { width: viewport.width, height: viewport.height } });
   page.setDefaultTimeout(15000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  if (theme !== 'light') {
+    await page.addInitScript(value => { try { localStorage.setItem('javsp-theme', value); } catch { /* private storage */ } }, theme);
+  }
   await page.addInitScript(monitorScript);
   const requests = await installDirectory(page, {});
+  const name = theme === 'light' ? viewport.name : `${theme}-${viewport.name}`;
   try {
     await login(page, live.url);
     await page.goto(`${live.url}/next#/library?by=actress`);
     await page.locator('.library-directory').waitFor();
     await page.waitForFunction(() => document.querySelectorAll('.library-category-grid .library-category-card').length > 0);
     await directoryIdle(page, requests);
-    await shot(page, `${viewport.name}-auto-filled`);
+    await shot(page, `${name}-auto-filled`);
 
     const autoOffsets = directoryRequests(requests).map(item => item.offset);
     assertSequentialOffsets(autoOffsets, `${viewport.name} auto-fill`);
@@ -240,7 +293,7 @@ async function verifyViewport(browser, live, viewport) {
       assert.equal(state.button, null, `${viewport.name}: no button once everything is loaded`);
     }
 
-    if (viewport.width === 1440) {
+    if (viewport.width === 1440 && theme === 'light') {
       // Desktop 5 columns: the first screen is shorter than the directory, so
       // the fallback button must exist and one explicit click loads one page.
       const before = requests.length;
@@ -281,7 +334,7 @@ async function verifyViewport(browser, live, viewport) {
     assert.equal(done.button, null, `${viewport.name}: no load-more button after the last page`);
     assert.equal(done.retryVisible, false);
     assert.deepEqual(done.violations, [], `${viewport.name}: no premature load-more button during scrolling`);
-    await shot(page, `${viewport.name}-all-loaded`);
+    await shot(page, `${name}-all-loaded`);
 
     // Search resets the pagination window instead of appending to old pages.
     await page.evaluate(() => window.scrollTo(0, 0));
@@ -309,7 +362,7 @@ async function verifyViewport(browser, live, viewport) {
     assert.equal(producerState.cards, 7);
     assert.equal(producerState.button, null, `${viewport.name}: a single-page category offers no load-more button`);
     assert.deepEqual(producerState.violations, []);
-    assert.deepEqual(errors, [], `${viewport.name}: no page errors`);
+    assert.deepEqual(errors, [], `${name}: no page errors`);
   } finally {
     await page.close();
   }
@@ -361,13 +414,135 @@ async function verifyErrorRetry(browser, live) {
   }
 }
 
+/**
+ * Lumen Glass (312) compatibility: the directory, its fallback button and its
+ * error/retry row stay token-driven and readable in both appearances, and
+ * toggling the appearance neither refetches nor breaks the sentinel.
+ */
+async function verifyLumenTheme(browser, live, theme) {
+  const expected = lumen[theme];
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  page.setDefaultTimeout(15000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(value => { try { localStorage.setItem('javsp-theme', value); } catch { /* private storage */ } }, theme);
+  await page.addInitScript(monitorScript);
+  const scenario = { failOffset24: false };
+  const requests = await installDirectory(page, scenario);
+  const readStyles = () => page.evaluate(() => {
+    const rootStyle = getComputedStyle(document.documentElement);
+    const directory = document.querySelector('.library-directory');
+    const card = directory?.querySelector('.library-category-card');
+    const cardLabel = card?.querySelector('strong');
+    const button = directory && [...directory.querySelectorAll('button')]
+      .find(element => (element.textContent || '') === '加载更多分类');
+    const alert = directory?.querySelector('[role=alert]');
+    const canvas = document.querySelector('.app-shell, main') || document.body;
+    const pick = (node, keys) => node ? Object.fromEntries(keys.map(key => [key, getComputedStyle(node)[key]])) : null;
+    return {
+      theme: document.documentElement.dataset.theme,
+      tokens: {
+        accent: rootStyle.getPropertyValue('--accent').trim(),
+        accentFill: rootStyle.getPropertyValue('--accent-fill').trim(),
+      },
+      canvas: getComputedStyle(canvas).backgroundColor,
+      card: pick(card, ['backgroundColor', 'color', 'borderColor']),
+      cardLabel: pick(cardLabel, ['color']),
+      button: pick(button, ['backgroundColor', 'color', 'borderColor']),
+      alert: pick(alert, ['color']),
+    };
+  });
+
+  try {
+    await login(page, live.url);
+    await page.goto(`${live.url}/next#/library?by=actress`);
+    await page.locator('.library-directory').waitFor();
+    await page.waitForFunction(() => document.querySelectorAll('.library-category-grid .library-category-card').length > 0);
+    await directoryIdle(page, requests);
+
+    const styles = await readStyles();
+    assert.equal(styles.theme, theme, `${theme}: the stored appearance is applied before the directory renders`);
+    assert.equal(styles.tokens.accent, expected.accent, `${theme}: coral accent token is active`);
+    assert.equal(styles.tokens.accentFill, expected.accentFill, `${theme}: coral fill token is active`);
+    assert.equal(styles.card.backgroundColor, `rgb(${rgb(expected.surface).rgb.join(', ')})`,
+      `${theme}: category cards use the Lumen surface token`);
+    assert.equal(styles.cardLabel.color, `rgb(${rgb(expected.ink).rgb.join(', ')})`,
+      `${theme}: category card labels use the Lumen ink token`);
+    assert.ok(contrastRatio(styles.cardLabel.color, styles.card.backgroundColor) >= 4.5,
+      `${theme}: category label contrast on the card surface`);
+
+    const state = await layoutState(page);
+    assert.deepEqual(state.violations, [], `${theme}: no load-more button before the grid fills the viewport`);
+    assert.ok(state.gridBottom >= state.innerHeight,
+      `${theme}: auto-fill still reaches the viewport bottom (grid ${state.gridBottom} vs ${state.innerHeight})`);
+    assert.deepEqual(directoryRequests(requests).map(item => item.offset), [0, 24, 48],
+      `${theme}: auto-fill pages are sequential`);
+    assert.ok(state.button, `${theme}: the filled directory keeps the manual fallback button`);
+    assert.ok(state.button.top >= state.innerHeight, `${theme}: the fallback button sits below the filled viewport`);
+    assert.ok(contrastRatio(styles.button.color, styles.button.backgroundColor, expected.canvas) >= 4.5,
+      `${theme}: load-more button label stays readable on its own fill`);
+    await shot(page, `lumen-${theme}-auto-filled`);
+
+    // Toggling the appearance keeps the loaded directory and its sentinel:
+    // no refetch, no duplicate cards, and scrolling still loads the next page.
+    const beforeToggle = requests.length;
+    const beforeCards = state.cards;
+    await page.locator('.sidebar .theme-toggle').click();
+    const flipped = theme === 'light' ? 'dark' : 'light';
+    await page.waitForFunction(value => document.documentElement.dataset.theme === value, flipped);
+    await page.waitForTimeout(400);
+    assert.equal(requests.length, beforeToggle, `${theme}: switching appearance does not refetch the directory`);
+    assert.equal(await cardCount(page), beforeCards, `${theme}: loaded category cards survive the appearance switch`);
+    const flippedStyles = await readStyles();
+    assert.equal(flippedStyles.tokens.accent, lumen[flipped].accent, `${theme}: the switch applies the other appearance tokens`);
+    assert.equal(flippedStyles.card.backgroundColor, `rgb(${rgb(lumen[flipped].surface).rgb.join(', ')})`,
+      `${theme}: cards follow the switched appearance without a reload`);
+    await shot(page, `lumen-${theme}-switched-to-${flipped}`);
+    await page.locator('.sidebar .theme-toggle').click();
+    await page.waitForFunction(value => document.documentElement.dataset.theme === value, theme);
+    await page.waitForTimeout(300);
+    assert.equal(requests.length, beforeToggle, `${theme}: switching back does not refetch either`);
+    assert.equal(await cardCount(page), beforeCards, `${theme}: cards are still the loaded pages after the round trip`);
+
+    // Error/retry under this appearance: the next page fails once, the row is
+    // readable, and the explicit retry continues the auto-fill. The 1440px
+    // auto-fill already loaded pages 0/24/48, so the failing page is 72.
+    const failedOffset = directoryRequests(requests).map(item => item.offset).at(-1) + pageSize;
+    scenario.failOffset = failedOffset;
+    await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
+    await page.getByRole('button', { name: '重试分类', exact: true }).waitFor();
+    const errorState = await readStyles();
+    assert.ok(contrastRatio(errorState.alert.color, expected.canvas) >= 4.5,
+      `${theme}: error text stays readable against the Lumen canvas`);
+    const errorLayout = await layoutState(page);
+    assert.equal(errorLayout.button, null, `${theme}: no load-more button while the next page failed`);
+    assert.deepEqual(errorLayout.violations, [], `${theme}: no premature button around the failure`);
+    await shot(page, `lumen-${theme}-error-retry`);
+    await page.getByRole('button', { name: '重试分类', exact: true }).click();
+    await page.getByRole('button', { name: '重试分类', exact: true }).waitFor({ state: 'detached' });
+    await directoryIdle(page, requests);
+    const retried = directoryRequests(requests).map(item => item.offset);
+    assert.equal(retried.filter(offset => offset === failedOffset).length, 2,
+      `${theme}: the retry repeats only the failed offset`);
+    assert.ok((await cardCount(page)) > beforeCards, `${theme}: auto-fill resumes after the retry`);
+    await loadRestByScrolling(page, requests);
+    assert.equal(await cardCount(page), actressTotal, `${theme}: every page loads after the retry`);
+    assert.deepEqual(errors, [], `${theme}: no page errors`);
+  } finally {
+    await page.close();
+  }
+}
+
 (async () => {
   const live = await start();
   const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
   try {
     for (const viewport of viewports) await verifyViewport(browser, live, viewport);
+    for (const viewport of viewports) await verifyViewport(browser, live, viewport, 'dark');
     await verifyErrorRetry(browser, live);
-    console.log(`library categories browser check passed: ${viewports.length} viewports + error/retry`);
+    await verifyLumenTheme(browser, live, 'light');
+    await verifyLumenTheme(browser, live, 'dark');
+    console.log(`library categories browser check passed: ${viewports.length} viewports × light/dark + error/retry + Lumen tokens`);
   } finally {
     await browser.close();
     live.stop();
