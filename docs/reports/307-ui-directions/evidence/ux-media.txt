@@ -1,0 +1,58 @@
+## UI Pro Max Search Results
+**Domain:** ux | **Query:** photo grid lightbox detail view keyboard
+**Source:** ux-guidelines.csv | **Found:** 5 results
+
+### Result 1
+- **Category:** Accessibility
+- **Issue:** Keyboard Navigation
+- **Platform:** Web
+- **Description:** Web users need complete keyboard navigation with visible focus on every operable control
+- **Do:** Keep tab order aligned with visual order and test every action without a pointer
+- **Don't:** Keyboard traps or illogical tab order
+- **Code Example Good:** tabIndex for custom order
+- **Code Example Bad:** Unreachable elements
+- **Severity:** High
+
+### Result 2
+- **Category:** Maps
+- **Issue:** Map Keyboard and Non-Drag Navigation
+- **Platform:** Web
+- **Description:** Map pan, zoom and feature selection must work without a mouse or a drag gesture (WCAG 2.1.1 Keyboard and 2.5.7 Dragging Movements)
+- **Do:** Keep the map keyboard handler on (arrow keys pan, +/- zoom), make markers focusable with Enter opening details, show zoom buttons, and offer search or coordinate input to reach a place without dragging
+- **Don't:** Disable map keyboard handling or make dragging the only way to pan, swipe a compare view or scrub a map time slider
+- **Code Example Good:** new maplibregl.Map({container: 'map', style, keyboard: true}); map.addControl(new maplibregl.NavigationControl())
+- **Code Example Bad:** new maplibregl.Map({container: 'map', style, keyboard: false})
+- **Severity:** High
+
+### Result 3
+- **Category:** Accessibility
+- **Issue:** Skip Links
+- **Platform:** Web
+- **Description:** Allow keyboard users to skip navigation
+- **Do:** Provide skip to main content link
+- **Don't:** No skip link on nav-heavy pages
+- **Code Example Good:** Skip to main content link
+- **Code Example Bad:** 100 tabs to reach content
+- **Severity:** Medium
+
+### Result 4
+- **Category:** Forms
+- **Issue:** Mobile Keyboards
+- **Platform:** Mobile
+- **Description:** Show appropriate keyboard for input type
+- **Do:** Use inputmode attribute
+- **Don't:** Default keyboard for all inputs
+- **Code Example Good:** inputmode='numeric'
+- **Code Example Bad:** Text keyboard for numbers
+- **Severity:** Medium
+
+### Result 5
+- **Category:** Interaction
+- **Issue:** Focus States
+- **Platform:** All
+- **Description:** Keyboard focus, including controls inside a modal, needs a visible indicator
+- **Do:** Use a visible focus ring on every interactive control, including modal controls
+- **Don't:** Remove focus outline without replacement
+- **Code Example Good:** focus:ring-2 focus:ring-blue-500
+- **Code Example Bad:** outline-none without alternative
+- **Severity:** High

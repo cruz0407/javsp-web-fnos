@@ -1,0 +1,123 @@
+## UI Pro Max Search Results
+**Domain:** style | **Query:** dark cinematic immersive media gallery
+**Source:** styles.csv | **Found:** 5 results
+
+### Result 1
+- **Style ID:** parallax-storytelling
+- **Style Category:** Parallax Storytelling
+- **Aliases:** Parallax
+- **Status:** active
+- **Parent Style ID:**
+- **Preferred Mode:** auto
+- **Type:** General
+- **Keywords:** Scroll-driven, narrative, layered scrolling, immersive, progressive disclosure, cinematic, scroll-triggered
+- **Primary Colors:** Story-dependent, often gradients and natural colors, section-specific palettes
+- **Effects & Animation:** transform: translateY(scroll), position: fixed/sticky, perspective: 1px, scroll-triggered animations
+- **Best For:** Brand storytelling, product launches, case studies, portfolios, annual reports, marketing campaigns
+- **Light Mode ✓:** supported
+- **Dark Mode ✓:** supported
+- **Performance:** cost:high|drivers:animation,large-images
+- **Accessibility:** risk:high|requires:contrast-text-4.5,keyboard,visible-focus,reduced-motion
+- **Framework Compatibility:** custom|locomotive-scroll
+- **Complexity:** High
+- **AI Prompt Keywords:** Design a parallax storytelling page. Use: scroll-driven narrative, layered backgrounds (3-5 layers), fixed/sticky sections, cinematic transitions, progressive disclosure, full-screen chapters, depth perception.
+- **CSS/Technical Keywords:** position: fixed/sticky, transform: translateY(calc()), perspective: 1px, z-index layering, scroll-snap-type, Intersection Observer for triggers, will-change: transform
+- **Implementation Checklist:** ☐ Layers parallax smoothly, ☐ Story flows naturally, ☐ Mobile alternative provided, ☐ Performance optimized, ☐ Skip option available, ☐ Reduced motion fallback
+- **Design System Variables:** --parallax-speed-bg: 0.3, --parallax-speed-mid: 0.6, --parallax-speed-fg: 1, --section-height: 100vh, --transition-duration: 600ms, --perspective: 1px
+- **rtl_level:** caveats
+
+### Result 2
+- **Style ID:** spatial-ui-visionos
+- **Style Category:** Spatial UI (VisionOS)
+- **Aliases:** Spatial UI
+- **Status:** active
+- **Parent Style ID:**
+- **Preferred Mode:** auto
+- **Type:** General
+- **Keywords:** Glass, depth, immersion, spatial, translucent, gaze, gesture, apple, vision-pro
+- **Primary Colors:** Frosted Glass #FFFFFF (15-30% opacity), System White
+- **Effects & Animation:** Parallax depth, dynamic lighting response, gaze-hover effects, smooth scale on focus
+- **Best For:** Spatial computing apps, VR/AR interfaces, immersive media, futuristic dashboards
+- **Light Mode ✓:** supported
+- **Dark Mode ✓:** supported
+- **Performance:** cost:moderate|drivers:animation,blur
+- **Accessibility:** risk:conditional|requires:contrast-text-4.5,keyboard,visible-focus,reduced-motion
+- **Framework Compatibility:** swiftui|custom
+- **Complexity:** High
+- **AI Prompt Keywords:** Design a VisionOS-style spatial interface. Use: frosted glass panels, depth layers, translucent backgrounds (15-30% opacity), vibrant colors for active states, gaze-hover effects, floating windows, immersive feel.
+- **CSS/Technical Keywords:** backdrop-filter: blur(40px) saturate(180%), background: rgba(255,255,255,0.2), border-radius: 24px, box-shadow: 0 8px 32px rgba(0,0,0,0.1), transform: scale on focus, depth via shadows
+- **Implementation Checklist:** ☐ Glass effect visible, ☐ Depth layers clear, ☐ Hover states defined, ☐ Colors vibrant on active, ☐ Floating feel achieved, ☐ Contrast maintained
+- **Design System Variables:** --glass-bg: rgba(255,255,255,0.2), --glass-blur: 40px, --glass-saturate: 180%, --window-radius: 24px, --depth-shadow: 0 8px 32px rgba(0,0,0,0.1), --focus-scale: 1.02
+- **rtl_level:** full
+
+### Result 3
+- **Style ID:** dark-mode-oled
+- **Style Category:** Dark Mode (OLED)
+- **Aliases:** Dark Mode
+- **Status:** active
+- **Parent Style ID:**
+- **Preferred Mode:** auto
+- **Type:** General
+- **Keywords:** Dark theme, low light, high contrast, deep black, midnight blue, eye-friendly, OLED, night mode, power efficient
+- **Primary Colors:** Deep Black #000000, Dark Grey #121212, Midnight Blue #0A0E27
+- **Effects & Animation:** Minimal glow (text-shadow: 0 0 10px), dark-to-light transitions, low white emission, high readability, visible focus
+- **Best For:** Night-mode apps, coding platforms, entertainment, eye-strain prevention, OLED devices, low-light
+- **Light Mode ✓:** not-recommended
+- **Dark Mode ✓:** supported
+- **Performance:** cost:low|drivers:none
+- **Accessibility:** risk:low|requires:contrast-text-4.5,keyboard,visible-focus,reduced-motion
+- **Framework Compatibility:** tailwind|mui|chakra
+- **Complexity:** Low
+- **AI Prompt Keywords:** Create an OLED-optimized dark interface with deep black (#000000), dark grey (#121212), midnight blue accents. Use minimal glow effects, vibrant neon accents (green, blue, gold, purple), high contrast text. Optimize for eye comfort and OLED power saving.
+- **CSS/Technical Keywords:** background: #000000 or #121212, color: #FFFFFF or #E0E0E0, text-shadow: 0 0 10px neon-color (sparingly), filter: brightness(0.8) if needed, color-scheme: dark
+- **Implementation Checklist:** ☐ Deep black #000000 or #121212, ☐ Vibrant neon accents used, ☐ Text contrast 7:1+, ☐ Minimal glow effects, ☐ OLED power optimization, ☐ No white (#FFFFFF) background
+- **Design System Variables:** --bg-black: #000000, --bg-dark-grey: #121212, --text-primary: #FFFFFF, --accent-neon: neon colors, --glow-effect: minimal, --oled-optimized: true
+- **rtl_level:** full
+
+### Result 4
+- **Style ID:** cyberpunk-ui
+- **Style Category:** Cyberpunk UI
+- **Aliases:**
+- **Status:** active
+- **Parent Style ID:**
+- **Preferred Mode:** auto
+- **Type:** General
+- **Keywords:** Neon, dark mode, terminal, HUD, sci-fi, glitch, dystopian, futuristic, matrix, tech noir
+- **Primary Colors:** #00FF00 (Matrix Green), #FF00FF (Magenta), #00FFFF (Cyan), #0D0D0D (Dark)
+- **Effects & Animation:** Neon glow (text-shadow), glitch animations (skew/offset), scanlines (::before overlay), terminal fonts
+- **Best For:** Gaming platforms, tech products, crypto apps, sci-fi applications, developer tools, entertainment
+- **Light Mode ✓:** not-recommended
+- **Dark Mode ✓:** supported
+- **Performance:** cost:moderate|drivers:animation,blur
+- **Accessibility:** risk:low|requires:contrast-text-4.5,keyboard,visible-focus,reduced-motion
+- **Framework Compatibility:** tailwind|css
+- **Complexity:** Medium
+- **AI Prompt Keywords:** Design a cyberpunk interface. Use: neon colors on dark (#0D0D0D), terminal/HUD aesthetic, glitch effects, scanlines overlay, matrix green accents, monospace fonts, angular shapes, dystopian tech feel.
+- **CSS/Technical Keywords:** background: #0D0D0D, color: #00FF00 or #FF00FF, font-family: monospace, text-shadow: 0 0 10px neon, animation: glitch (transform skew), ::before scanlines (repeating-linear-gradient)
+- **Implementation Checklist:** ☐ Dark background only, ☐ Neon accents visible, ☐ Glitch effect subtle, ☐ Scanlines optional, ☐ Monospace font, ☐ Terminal aesthetic
+- **Design System Variables:** --bg-dark: #0D0D0D, --neon-green: #00FF00, --neon-magenta: #FF00FF, --neon-cyan: #00FFFF, --scanline-opacity: 0.1, --glitch-duration: 0.3s
+- **rtl_level:** full
+
+### Result 5
+- **Style ID:** 3d-and-hyperrealism
+- **Style Category:** 3D & Hyperrealism
+- **Aliases:**
+- **Status:** active
+- **Parent Style ID:**
+- **Preferred Mode:** auto
+- **Type:** General
+- **Keywords:** Depth, realistic textures, 3D models, spatial navigation, tactile, skeuomorphic elements, rich detail, immersive
+- **Primary Colors:** Deep Navy #001F3F, Forest Green #228B22, Burgundy #800020, Gold #FFD700, Silver #C0C0C0
+- **Effects & Animation:** WebGL/Three.js 3D, realistic shadows (layers), physics lighting, parallax (3-5 layers), smooth 3D (300-400ms)
+- **Best For:** Gaming, product showcase, immersive experiences, high-end e-commerce, architectural viz, VR/AR
+- **Light Mode ✓:** conditional
+- **Dark Mode ✓:** conditional
+- **Performance:** cost:high|drivers:animation,large-images
+- **Accessibility:** risk:high|requires:contrast-text-4.5,keyboard,visible-focus,reduced-motion
+- **Framework Compatibility:** threejs|react-three-fiber|custom
+- **Complexity:** High
+- **AI Prompt Keywords:** Build an immersive 3D interface using realistic textures, 3D models (Three.js/Babylon.js), complex shadows, realistic lighting, parallax scrolling (3-5 layers), physics-based motion. Include skeuomorphic elements with tactile detail.
+- **CSS/Technical Keywords:** transform: translate3d, perspective: 1000px, WebGL canvas, Three.js/Babylon.js library, box-shadow: complex multi-layer, background: complex gradients, filter: drop-shadow()
+- **Implementation Checklist:** ☐ WebGL/Three.js integrated, ☐ 3D models loaded, ☐ Parallax 3-5 layers, ☐ Realistic lighting verified, ☐ Complex shadows rendered, ☐ Physics animation smooth 300-400ms
+- **Design System Variables:** --perspective: 1000px, --parallax-layers: 5, --lighting-intensity: realistic, --shadow-depth: 20-40%, --animation-duration: 300-400ms
+- **rtl_level:** full

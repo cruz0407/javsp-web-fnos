@@ -1,0 +1,53 @@
+## UI Pro Max Search Results
+**Domain:** product | **Query:** media library photo gallery organizer
+**Source:** products.csv | **Found:** 5 results
+
+### Result 1
+- **Product Type:** Social Media App
+- **Keywords:** app, community, content, entertainment, media, network, sharing, social, streaming, users, video
+- **Primary Style Recommendation:** Vibrant & Block-based + Motion-Driven
+- **Secondary Styles:** Aurora UI , Micro-interactions
+- **Landing Page Pattern:** Feature-Rich Showcase
+- **Dashboard Style (if applicable):** User Behavior Analytics
+- **Color Palette Focus:** Vibrant + engagement colors
+- **rtl_level:** partial
+
+### Result 2
+- **Product Type:** News/Media Platform
+- **Keywords:** content, entertainment, media, news, platform, streaming, video
+- **Primary Style Recommendation:** Minimalism & Swiss Style + Flat Design
+- **Secondary Styles:** Dark Mode (OLED) , Accessible & Ethical
+- **Landing Page Pattern:** Hero-Centric Design + Feature-Rich
+- **Dashboard Style (if applicable):** Media Analytics Dashboard
+- **Color Palette Focus:** Brand colors + High contrast + Category colors
+- **rtl_level:** partial
+
+### Result 3
+- **Product Type:** Museum/Gallery
+- **Keywords:** gallery, museum
+- **Primary Style Recommendation:** Minimalism & Swiss Style + Motion-Driven
+- **Secondary Styles:** Swiss Modernism 2.0 , 3D & Hyperrealism
+- **Landing Page Pattern:** Storytelling-Driven + Feature-Rich
+- **Dashboard Style (if applicable):** Visitor Analytics
+- **Color Palette Focus:** Art-appropriate neutrals + Exhibition accents
+- **rtl_level:** full
+
+### Result 4
+- **Product Type:** No-code / Low-code Builder
+- **Keywords:** no-code, low-code, builder, bubble, webflow, drag-drop, visual-builder, app-builder, workflow-builder, logic-blocks
+- **Primary Style Recommendation:** Vibrant & Block-based + Bento Box Grid
+- **Secondary Styles:** Motion-Driven , Glassmorphism
+- **Landing Page Pattern:** Interactive Product Demo
+- **Dashboard Style (if applicable):** App Builder Workspace
+- **Color Palette Focus:** Brand primary + component palette colors + canvas neutral + connect blue
+- **rtl_level:** caveats
+
+### Result 5
+- **Product Type:** Design System/Component Library
+- **Keywords:** component, design, library, system
+- **Primary Style Recommendation:** Minimalism & Swiss Style + Accessible & Ethical
+- **Secondary Styles:** Flat Design , Zero Interface
+- **Landing Page Pattern:** Feature-Rich Showcase
+- **Dashboard Style (if applicable):** N/A - Dev focused
+- **Color Palette Focus:** Clear hierarchy + code-like structure
+- **rtl_level:** full

@@ -1,0 +1,73 @@
+## UI Pro Max Stack Guidelines
+**Stack:** react | **Query:** app shell navigation responsive dense data table
+**Source:** stacks/react.csv | **Found:** 5 results
+
+### Result 1
+- **Category:** Context
+- **Guideline:** Use context for global data
+- **Description:** Context for theme auth locale
+- **Do:** Context for app-wide state
+- **Don't:** Context for frequently changing data
+- **Code Good:** <ThemeContext.Provider>
+- **Code Bad:** Context for form field values
+- **Severity:** Medium
+- **Docs URL:** https://react.dev/learn/passing-data-deeply-with-context
+- **Applies To:** react 19.2.x
+- **Status:** active
+- **Verified At:** 2026-08-13
+
+### Result 2
+- **Category:** Accessibility
+- **Guideline:** Use semantic HTML
+- **Description:** Use semantic HTML elements for their intended behavior.
+- **Do:** button for clicks nav for navigation
+- **Don't:** div with onClick for buttons
+- **Code Good:** <button onClick={...}>
+- **Code Bad:** <div onClick={...}>
+- **Severity:** High
+- **Docs URL:** https://react.dev/reference/react-dom/components#all-html-components
+- **Applies To:** react 19.2.x
+- **Status:** active
+- **Verified At:** 2026-08-13
+
+### Result 3
+- **Category:** ErrorHandling
+- **Guideline:** Use error boundaries
+- **Description:** Catch JavaScript errors in component tree
+- **Do:** ErrorBoundary wrapping sections
+- **Don't:** Let errors crash entire app
+- **Code Good:** <ErrorBoundary><App/></ErrorBoundary>
+- **Code Bad:** No error handling
+- **Severity:** High
+- **Docs URL:** https://react.dev/reference/react/Component#catching-rendering-errors-with-an-error-boundary
+- **Applies To:** react 19.2.x
+- **Status:** active
+- **Verified At:** 2026-08-13
+
+### Result 4
+- **Category:** Hooks
+- **Guideline:** Use use() with stable promises or context
+- **Description:** Reads context or suspends on a promise until it resolves.
+- **Do:** Pass a cached or otherwise stable promise to use()
+- **Don't:** Create a new promise during render
+- **Code Good:** const data = use(dataPromise)
+- **Code Bad:** const data = use(fetch('/api/data'))
+- **Severity:** Medium
+- **Docs URL:** https://react.dev/reference/react/use
+- **Applies To:** react 19.2.x
+- **Status:** active
+- **Verified At:** 2026-09-21
+
+### Result 5
+- **Category:** State
+- **Guideline:** Initialize state lazily
+- **Description:** Use function form for expensive initial state
+- **Do:** useState(() => computeExpensive())
+- **Don't:** useState(computeExpensive())
+- **Code Good:** useState(() => JSON.parse(data))
+- **Code Bad:** useState(JSON.parse(data))
+- **Severity:** Medium
+- **Docs URL:** https://react.dev/reference/react/useState#avoiding-recreating-the-initial-state
+- **Applies To:** react 19.2.x
+- **Status:** active
+- **Verified At:** 2026-08-13

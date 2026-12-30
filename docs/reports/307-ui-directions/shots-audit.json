@@ -1,0 +1,1038 @@
+[
+  {
+    "dir": "cinema",
+    "view": "library",
+    "width": 1440,
+    "height": 900,
+    "file": "cinema/shots/library-1440.png",
+    "errors": [],
+    "title": "影片库 · JavSP 放映厅",
+    "viewport": {
+      "w": 1440,
+      "h": 900
+    },
+    "doc": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "scrollHeight": 1182
+    },
+    "bodyScrollWidth": 1440,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 0,
+    "fonts": {
+      "body": "\"Segoe UI Variable Display\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Display\", Inter, sans-serif",
+      "h1": "\"Segoe UI Variable Display\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Display\", Inter, sans-serif"
+    },
+    "h1Size": "46px"
+  },
+  {
+    "dir": "cinema",
+    "view": "library",
+    "width": 768,
+    "height": 1024,
+    "file": "cinema/shots/library-768.png",
+    "errors": [],
+    "title": "影片库 · JavSP 放映厅",
+    "viewport": {
+      "w": 768,
+      "h": 1024
+    },
+    "doc": {
+      "scrollWidth": 768,
+      "clientWidth": 768,
+      "scrollHeight": 2016
+    },
+    "bodyScrollWidth": 768,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 0,
+    "fonts": {
+      "body": "\"Segoe UI Variable Display\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Display\", Inter, sans-serif",
+      "h1": "\"Segoe UI Variable Display\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Display\", Inter, sans-serif"
+    },
+    "h1Size": "30px"
+  },
+  {
+    "dir": "cinema",
+    "view": "library",
+    "width": 390,
+    "height": 844,
+    "file": "cinema/shots/library-390.png",
+    "errors": [],
+    "title": "影片库 · JavSP 放映厅",
+    "viewport": {
+      "w": 390,
+      "h": 844
+    },
+    "doc": {
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "scrollHeight": 2357
+    },
+    "bodyScrollWidth": 390,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 0,
+    "fonts": {
+      "body": "\"Segoe UI Variable Display\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Display\", Inter, sans-serif",
+      "h1": "\"Segoe UI Variable Display\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Display\", Inter, sans-serif"
+    },
+    "h1Size": "30px"
+  },
+  {
+    "dir": "cinema",
+    "view": "film",
+    "width": 1440,
+    "height": 900,
+    "file": "cinema/shots/film-1440.png",
+    "errors": [],
+    "title": "晨雾 · 影片详情 · JavSP 放映厅",
+    "viewport": {
+      "w": 1440,
+      "h": 900
+    },
+    "doc": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "scrollHeight": 1110
+    },
+    "bodyScrollWidth": 1440,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 0,
+    "fonts": {
+      "body": "\"Segoe UI Variable Display\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Display\", Inter, sans-serif",
+      "h1": "\"Segoe UI Variable Display\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Display\", Inter, sans-serif"
+    },
+    "h1Size": "58px"
+  },
+  {
+    "dir": "cinema",
+    "view": "film",
+    "width": 768,
+    "height": 1024,
+    "file": "cinema/shots/film-768.png",
+    "errors": [],
+    "title": "晨雾 · 影片详情 · JavSP 放映厅",
+    "viewport": {
+      "w": 768,
+      "h": 1024
+    },
+    "doc": {
+      "scrollWidth": 768,
+      "clientWidth": 768,
+      "scrollHeight": 1470
+    },
+    "bodyScrollWidth": 768,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 0,
+    "fonts": {
+      "body": "\"Segoe UI Variable Display\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Display\", Inter, sans-serif",
+      "h1": "\"Segoe UI Variable Display\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Display\", Inter, sans-serif"
+    },
+    "h1Size": "36px"
+  },
+  {
+    "dir": "cinema",
+    "view": "film",
+    "width": 390,
+    "height": 844,
+    "file": "cinema/shots/film-390.png",
+    "errors": [],
+    "title": "晨雾 · 影片详情 · JavSP 放映厅",
+    "viewport": {
+      "w": 390,
+      "h": 844
+    },
+    "doc": {
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "scrollHeight": 1625
+    },
+    "bodyScrollWidth": 390,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 0,
+    "fonts": {
+      "body": "\"Segoe UI Variable Display\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Display\", Inter, sans-serif",
+      "h1": "\"Segoe UI Variable Display\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Display\", Inter, sans-serif"
+    },
+    "h1Size": "36px"
+  },
+  {
+    "dir": "cinema",
+    "view": "work",
+    "width": 1440,
+    "height": 900,
+    "file": "cinema/shots/work-1440.png",
+    "errors": [],
+    "title": "整理与刮削 · JavSP 放映厅",
+    "viewport": {
+      "w": 1440,
+      "h": 900
+    },
+    "doc": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "scrollHeight": 1011
+    },
+    "bodyScrollWidth": 1440,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 0,
+    "fonts": {
+      "body": "\"Segoe UI Variable Display\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Display\", Inter, sans-serif",
+      "h1": "\"Segoe UI Variable Display\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Display\", Inter, sans-serif"
+    },
+    "h1Size": "46px"
+  },
+  {
+    "dir": "cinema",
+    "view": "work",
+    "width": 768,
+    "height": 1024,
+    "file": "cinema/shots/work-768.png",
+    "errors": [],
+    "title": "整理与刮削 · JavSP 放映厅",
+    "viewport": {
+      "w": 768,
+      "h": 1024
+    },
+    "doc": {
+      "scrollWidth": 768,
+      "clientWidth": 768,
+      "scrollHeight": 1278
+    },
+    "bodyScrollWidth": 768,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 0,
+    "fonts": {
+      "body": "\"Segoe UI Variable Display\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Display\", Inter, sans-serif",
+      "h1": "\"Segoe UI Variable Display\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Display\", Inter, sans-serif"
+    },
+    "h1Size": "30px"
+  },
+  {
+    "dir": "cinema",
+    "view": "work",
+    "width": 390,
+    "height": 844,
+    "file": "cinema/shots/work-390.png",
+    "errors": [],
+    "title": "整理与刮削 · JavSP 放映厅",
+    "viewport": {
+      "w": 390,
+      "h": 844
+    },
+    "doc": {
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "scrollHeight": 1675
+    },
+    "bodyScrollWidth": 390,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 0,
+    "fonts": {
+      "body": "\"Segoe UI Variable Display\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Display\", Inter, sans-serif",
+      "h1": "\"Segoe UI Variable Display\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Display\", Inter, sans-serif"
+    },
+    "h1Size": "32px"
+  },
+  {
+    "dir": "cinema",
+    "view": "settings",
+    "width": 1440,
+    "height": 900,
+    "file": "cinema/shots/settings-1440.png",
+    "errors": [],
+    "title": "系统设置 · JavSP 放映厅",
+    "viewport": {
+      "w": 1440,
+      "h": 900
+    },
+    "doc": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "scrollHeight": 900
+    },
+    "bodyScrollWidth": 1440,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 0,
+    "fonts": {
+      "body": "\"Segoe UI Variable Display\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Display\", Inter, sans-serif",
+      "h1": "\"Segoe UI Variable Display\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Display\", Inter, sans-serif"
+    },
+    "h1Size": "46px"
+  },
+  {
+    "dir": "cinema",
+    "view": "settings",
+    "width": 768,
+    "height": 1024,
+    "file": "cinema/shots/settings-768.png",
+    "errors": [],
+    "title": "系统设置 · JavSP 放映厅",
+    "viewport": {
+      "w": 768,
+      "h": 1024
+    },
+    "doc": {
+      "scrollWidth": 768,
+      "clientWidth": 768,
+      "scrollHeight": 1024
+    },
+    "bodyScrollWidth": 768,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 0,
+    "fonts": {
+      "body": "\"Segoe UI Variable Display\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Display\", Inter, sans-serif",
+      "h1": "\"Segoe UI Variable Display\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Display\", Inter, sans-serif"
+    },
+    "h1Size": "30px"
+  },
+  {
+    "dir": "cinema",
+    "view": "settings",
+    "width": 390,
+    "height": 844,
+    "file": "cinema/shots/settings-390.png",
+    "errors": [],
+    "title": "系统设置 · JavSP 放映厅",
+    "viewport": {
+      "w": 390,
+      "h": 844
+    },
+    "doc": {
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "scrollHeight": 1053
+    },
+    "bodyScrollWidth": 390,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 0,
+    "fonts": {
+      "body": "\"Segoe UI Variable Display\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Display\", Inter, sans-serif",
+      "h1": "\"Segoe UI Variable Display\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Display\", Inter, sans-serif"
+    },
+    "h1Size": "32px"
+  },
+  {
+    "dir": "console",
+    "view": "library",
+    "width": 1440,
+    "height": 900,
+    "file": "console/shots/library-1440.png",
+    "errors": [],
+    "title": "影片库 · JavSP 指挥台",
+    "viewport": {
+      "w": 1440,
+      "h": 900
+    },
+    "doc": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "scrollHeight": 900
+    },
+    "bodyScrollWidth": 1440,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 5,
+    "fonts": {
+      "body": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif",
+      "h1": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif"
+    },
+    "h1Size": "22px"
+  },
+  {
+    "dir": "console",
+    "view": "library",
+    "width": 768,
+    "height": 1024,
+    "file": "console/shots/library-768.png",
+    "errors": [],
+    "title": "影片库 · JavSP 指挥台",
+    "viewport": {
+      "w": 768,
+      "h": 1024
+    },
+    "doc": {
+      "scrollWidth": 768,
+      "clientWidth": 768,
+      "scrollHeight": 1024
+    },
+    "bodyScrollWidth": 768,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 5,
+    "fonts": {
+      "body": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif",
+      "h1": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif"
+    },
+    "h1Size": "22px"
+  },
+  {
+    "dir": "console",
+    "view": "library",
+    "width": 390,
+    "height": 844,
+    "file": "console/shots/library-390.png",
+    "errors": [],
+    "title": "影片库 · JavSP 指挥台",
+    "viewport": {
+      "w": 390,
+      "h": 844
+    },
+    "doc": {
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "scrollHeight": 1150
+    },
+    "bodyScrollWidth": 390,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 6,
+    "fonts": {
+      "body": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif",
+      "h1": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif"
+    },
+    "h1Size": "20px"
+  },
+  {
+    "dir": "console",
+    "view": "film",
+    "width": 1440,
+    "height": 900,
+    "file": "console/shots/film-1440.png",
+    "errors": [],
+    "title": "晨雾 · 影片详情 · JavSP 指挥台",
+    "viewport": {
+      "w": 1440,
+      "h": 900
+    },
+    "doc": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "scrollHeight": 900
+    },
+    "bodyScrollWidth": 1440,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 2,
+    "fonts": {
+      "body": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif",
+      "h1": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif"
+    },
+    "h1Size": "24px"
+  },
+  {
+    "dir": "console",
+    "view": "film",
+    "width": 768,
+    "height": 1024,
+    "file": "console/shots/film-768.png",
+    "errors": [],
+    "title": "晨雾 · 影片详情 · JavSP 指挥台",
+    "viewport": {
+      "w": 768,
+      "h": 1024
+    },
+    "doc": {
+      "scrollWidth": 768,
+      "clientWidth": 768,
+      "scrollHeight": 1024
+    },
+    "bodyScrollWidth": 768,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 2,
+    "fonts": {
+      "body": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif",
+      "h1": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif"
+    },
+    "h1Size": "24px"
+  },
+  {
+    "dir": "console",
+    "view": "film",
+    "width": 390,
+    "height": 844,
+    "file": "console/shots/film-390.png",
+    "errors": [],
+    "title": "晨雾 · 影片详情 · JavSP 指挥台",
+    "viewport": {
+      "w": 390,
+      "h": 844
+    },
+    "doc": {
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "scrollHeight": 1173
+    },
+    "bodyScrollWidth": 390,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 2,
+    "fonts": {
+      "body": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif",
+      "h1": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif"
+    },
+    "h1Size": "21px"
+  },
+  {
+    "dir": "console",
+    "view": "work",
+    "width": 1440,
+    "height": 900,
+    "file": "console/shots/work-1440.png",
+    "errors": [],
+    "title": "整理与刮削 · JavSP 指挥台",
+    "viewport": {
+      "w": 1440,
+      "h": 900
+    },
+    "doc": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "scrollHeight": 900
+    },
+    "bodyScrollWidth": 1440,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 9,
+    "fonts": {
+      "body": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif",
+      "h1": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif"
+    },
+    "h1Size": "22px"
+  },
+  {
+    "dir": "console",
+    "view": "work",
+    "width": 768,
+    "height": 1024,
+    "file": "console/shots/work-768.png",
+    "errors": [],
+    "title": "整理与刮削 · JavSP 指挥台",
+    "viewport": {
+      "w": 768,
+      "h": 1024
+    },
+    "doc": {
+      "scrollWidth": 768,
+      "clientWidth": 768,
+      "scrollHeight": 1024
+    },
+    "bodyScrollWidth": 768,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 9,
+    "fonts": {
+      "body": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif",
+      "h1": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif"
+    },
+    "h1Size": "22px"
+  },
+  {
+    "dir": "console",
+    "view": "work",
+    "width": 390,
+    "height": 844,
+    "file": "console/shots/work-390.png",
+    "errors": [],
+    "title": "整理与刮削 · JavSP 指挥台",
+    "viewport": {
+      "w": 390,
+      "h": 844
+    },
+    "doc": {
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "scrollHeight": 1585
+    },
+    "bodyScrollWidth": 390,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 6,
+    "fonts": {
+      "body": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif",
+      "h1": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif"
+    },
+    "h1Size": "20px"
+  },
+  {
+    "dir": "console",
+    "view": "settings",
+    "width": 1440,
+    "height": 900,
+    "file": "console/shots/settings-1440.png",
+    "errors": [],
+    "title": "系统设置 · JavSP 指挥台",
+    "viewport": {
+      "w": 1440,
+      "h": 900
+    },
+    "doc": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "scrollHeight": 900
+    },
+    "bodyScrollWidth": 1440,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 0,
+    "fonts": {
+      "body": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif",
+      "h1": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif"
+    },
+    "h1Size": "22px"
+  },
+  {
+    "dir": "console",
+    "view": "settings",
+    "width": 768,
+    "height": 1024,
+    "file": "console/shots/settings-768.png",
+    "errors": [],
+    "title": "系统设置 · JavSP 指挥台",
+    "viewport": {
+      "w": 768,
+      "h": 1024
+    },
+    "doc": {
+      "scrollWidth": 768,
+      "clientWidth": 768,
+      "scrollHeight": 1024
+    },
+    "bodyScrollWidth": 768,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 0,
+    "fonts": {
+      "body": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif",
+      "h1": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif"
+    },
+    "h1Size": "22px"
+  },
+  {
+    "dir": "console",
+    "view": "settings",
+    "width": 390,
+    "height": 844,
+    "file": "console/shots/settings-390.png",
+    "errors": [],
+    "title": "系统设置 · JavSP 指挥台",
+    "viewport": {
+      "w": 390,
+      "h": 844
+    },
+    "doc": {
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "scrollHeight": 859
+    },
+    "bodyScrollWidth": 390,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 1,
+    "fonts": {
+      "body": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif",
+      "h1": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif"
+    },
+    "h1Size": "20px"
+  },
+  {
+    "dir": "catalog",
+    "view": "library",
+    "width": 1440,
+    "height": 900,
+    "file": "catalog/shots/library-1440.png",
+    "errors": [],
+    "title": "影片库 · JavSP 纸本目录",
+    "viewport": {
+      "w": 1440,
+      "h": 900
+    },
+    "doc": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "scrollHeight": 2312
+    },
+    "bodyScrollWidth": 1440,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 1,
+    "fonts": {
+      "body": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif",
+      "h1": "\"Palatino Linotype\", \"Book Antiqua\", Palatino, \"Iowan Old Style\", Georgia, serif"
+    },
+    "h1Size": "66px"
+  },
+  {
+    "dir": "catalog",
+    "view": "library",
+    "width": 768,
+    "height": 1024,
+    "file": "catalog/shots/library-768.png",
+    "errors": [],
+    "title": "影片库 · JavSP 纸本目录",
+    "viewport": {
+      "w": 768,
+      "h": 1024
+    },
+    "doc": {
+      "scrollWidth": 768,
+      "clientWidth": 768,
+      "scrollHeight": 2113
+    },
+    "bodyScrollWidth": 768,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 1,
+    "fonts": {
+      "body": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif",
+      "h1": "\"Palatino Linotype\", \"Book Antiqua\", Palatino, \"Iowan Old Style\", Georgia, serif"
+    },
+    "h1Size": "42px"
+  },
+  {
+    "dir": "catalog",
+    "view": "library",
+    "width": 390,
+    "height": 844,
+    "file": "catalog/shots/library-390.png",
+    "errors": [],
+    "title": "影片库 · JavSP 纸本目录",
+    "viewport": {
+      "w": 390,
+      "h": 844
+    },
+    "doc": {
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "scrollHeight": 2404
+    },
+    "bodyScrollWidth": 390,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 1,
+    "fonts": {
+      "body": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif",
+      "h1": "\"Palatino Linotype\", \"Book Antiqua\", Palatino, \"Iowan Old Style\", Georgia, serif"
+    },
+    "h1Size": "42px"
+  },
+  {
+    "dir": "catalog",
+    "view": "film",
+    "width": 1440,
+    "height": 900,
+    "file": "catalog/shots/film-1440.png",
+    "errors": [],
+    "title": "晨雾 · 影片详情 · JavSP 纸本目录",
+    "viewport": {
+      "w": 1440,
+      "h": 900
+    },
+    "doc": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "scrollHeight": 1019
+    },
+    "bodyScrollWidth": 1440,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 2,
+    "fonts": {
+      "body": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif",
+      "h1": "\"Palatino Linotype\", \"Book Antiqua\", Palatino, \"Iowan Old Style\", Georgia, serif"
+    },
+    "h1Size": "72px"
+  },
+  {
+    "dir": "catalog",
+    "view": "film",
+    "width": 768,
+    "height": 1024,
+    "file": "catalog/shots/film-768.png",
+    "errors": [],
+    "title": "晨雾 · 影片详情 · JavSP 纸本目录",
+    "viewport": {
+      "w": 768,
+      "h": 1024
+    },
+    "doc": {
+      "scrollWidth": 768,
+      "clientWidth": 768,
+      "scrollHeight": 1024
+    },
+    "bodyScrollWidth": 768,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 2,
+    "fonts": {
+      "body": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif",
+      "h1": "\"Palatino Linotype\", \"Book Antiqua\", Palatino, \"Iowan Old Style\", Georgia, serif"
+    },
+    "h1Size": "44px"
+  },
+  {
+    "dir": "catalog",
+    "view": "film",
+    "width": 390,
+    "height": 844,
+    "file": "catalog/shots/film-390.png",
+    "errors": [],
+    "title": "晨雾 · 影片详情 · JavSP 纸本目录",
+    "viewport": {
+      "w": 390,
+      "h": 844
+    },
+    "doc": {
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "scrollHeight": 1329
+    },
+    "bodyScrollWidth": 390,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 2,
+    "fonts": {
+      "body": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif",
+      "h1": "\"Palatino Linotype\", \"Book Antiqua\", Palatino, \"Iowan Old Style\", Georgia, serif"
+    },
+    "h1Size": "46px"
+  },
+  {
+    "dir": "catalog",
+    "view": "work",
+    "width": 1440,
+    "height": 900,
+    "file": "catalog/shots/work-1440.png",
+    "errors": [],
+    "title": "整理与刮削 · JavSP 纸本目录",
+    "viewport": {
+      "w": 1440,
+      "h": 900
+    },
+    "doc": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "scrollHeight": 913
+    },
+    "bodyScrollWidth": 1440,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 4,
+    "fonts": {
+      "body": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif",
+      "h1": "\"Palatino Linotype\", \"Book Antiqua\", Palatino, \"Iowan Old Style\", Georgia, serif"
+    },
+    "h1Size": "64px"
+  },
+  {
+    "dir": "catalog",
+    "view": "work",
+    "width": 768,
+    "height": 1024,
+    "file": "catalog/shots/work-768.png",
+    "errors": [],
+    "title": "整理与刮削 · JavSP 纸本目录",
+    "viewport": {
+      "w": 768,
+      "h": 1024
+    },
+    "doc": {
+      "scrollWidth": 768,
+      "clientWidth": 768,
+      "scrollHeight": 1497
+    },
+    "bodyScrollWidth": 768,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 4,
+    "fonts": {
+      "body": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif",
+      "h1": "\"Palatino Linotype\", \"Book Antiqua\", Palatino, \"Iowan Old Style\", Georgia, serif"
+    },
+    "h1Size": "42px"
+  },
+  {
+    "dir": "catalog",
+    "view": "work",
+    "width": 390,
+    "height": 844,
+    "file": "catalog/shots/work-390.png",
+    "errors": [],
+    "title": "整理与刮削 · JavSP 纸本目录",
+    "viewport": {
+      "w": 390,
+      "h": 844
+    },
+    "doc": {
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "scrollHeight": 1514
+    },
+    "bodyScrollWidth": 390,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 4,
+    "fonts": {
+      "body": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif",
+      "h1": "\"Palatino Linotype\", \"Book Antiqua\", Palatino, \"Iowan Old Style\", Georgia, serif"
+    },
+    "h1Size": "44px"
+  },
+  {
+    "dir": "catalog",
+    "view": "settings",
+    "width": 1440,
+    "height": 900,
+    "file": "catalog/shots/settings-1440.png",
+    "errors": [],
+    "title": "系统设置 · JavSP 纸本目录",
+    "viewport": {
+      "w": 1440,
+      "h": 900
+    },
+    "doc": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "scrollHeight": 900
+    },
+    "bodyScrollWidth": 1440,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 0,
+    "fonts": {
+      "body": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif",
+      "h1": "\"Palatino Linotype\", \"Book Antiqua\", Palatino, \"Iowan Old Style\", Georgia, serif"
+    },
+    "h1Size": "64px"
+  },
+  {
+    "dir": "catalog",
+    "view": "settings",
+    "width": 768,
+    "height": 1024,
+    "file": "catalog/shots/settings-768.png",
+    "errors": [],
+    "title": "系统设置 · JavSP 纸本目录",
+    "viewport": {
+      "w": 768,
+      "h": 1024
+    },
+    "doc": {
+      "scrollWidth": 768,
+      "clientWidth": 768,
+      "scrollHeight": 1024
+    },
+    "bodyScrollWidth": 768,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 0,
+    "fonts": {
+      "body": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif",
+      "h1": "\"Palatino Linotype\", \"Book Antiqua\", Palatino, \"Iowan Old Style\", Georgia, serif"
+    },
+    "h1Size": "42px"
+  },
+  {
+    "dir": "catalog",
+    "view": "settings",
+    "width": 390,
+    "height": 844,
+    "file": "catalog/shots/settings-390.png",
+    "errors": [],
+    "title": "系统设置 · JavSP 纸本目录",
+    "viewport": {
+      "w": 390,
+      "h": 844
+    },
+    "doc": {
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "scrollHeight": 1024
+    },
+    "bodyScrollWidth": 390,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 0,
+    "fonts": {
+      "body": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, Inter, sans-serif",
+      "h1": "\"Palatino Linotype\", \"Book Antiqua\", Palatino, \"Iowan Old Style\", Georgia, serif"
+    },
+    "h1Size": "44px"
+  },
+  {
+    "dir": "overview",
+    "view": "overview",
+    "width": 1440,
+    "height": 900,
+    "file": "overview-1440.png",
+    "errors": [],
+    "title": "307 · JavSP 设计方向总览",
+    "viewport": {
+      "w": 1440,
+      "h": 900
+    },
+    "doc": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "scrollHeight": 917
+    },
+    "bodyScrollWidth": 1440,
+    "brokenImages": [],
+    "clipped": [],
+    "clippedCount": 0,
+    "smallInteractiveCount": 12,
+    "fonts": {
+      "body": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, sans-serif",
+      "h1": "\"Palatino Linotype\", \"Book Antiqua\", Palatino, Georgia, serif"
+    },
+    "h1Size": "40px"
+  }
+]

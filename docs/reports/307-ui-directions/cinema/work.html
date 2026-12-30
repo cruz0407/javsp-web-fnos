@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>整理与刮削 · JavSP 放映厅</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-clapper" viewBox="0 0 24 24"><path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3Z"/><path d="m6.2 5.3 3.1 3.9"/><path d="m12.4 3.4 3.1 4"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+  <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1"/><path d="M2 13h10"/><path d="m9 16 3-3-3-3"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2Z"/><path d="m19 3 .9 2.1L22 6l-2.1.9L19 9l-.9-2.1L16 6l2.1-.9Z"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12"/><path d="M18 6 6 18"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></symbol>
+  <symbol id="i-search-folder" viewBox="0 0 24 24"><path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1"/><circle cx="11" cy="14" r="2.5"/><path d="m13 16 2 2"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></symbol>
+</svg>
+
+<header class="topbar">
+  <a class="brand" href="library.html"><img src="../_fixtures/javsp-logo.png" alt="" width="30" height="30"><span>JavSP</span><small>WEB</small></a>
+  <nav class="mainnav" aria-label="主导航">
+    <a href="library.html">影片库</a>
+    <a href="#">发现</a>
+    <a href="work.html" aria-current="page">整理与刮削</a>
+    <a href="#">下载管理</a>
+  </nav>
+  <div class="top-right">
+    <button class="icon-btn optional" aria-label="图搜" title="图搜"><svg class="icon"><use href="#i-image"/></svg></button>
+    <button class="icon-btn optional" aria-label="飞牛同步" title="飞牛同步"><svg class="icon"><use href="#i-sync"/></svg></button>
+    <button class="icon-btn optional" aria-label="AI 助手" title="AI 助手"><svg class="icon"><use href="#i-spark"/></svg></button>
+    <a class="icon-btn" href="settings.html" aria-label="系统设置" title="系统设置"><svg class="icon"><use href="#i-settings"/></svg></a>
+    <span class="avatar" title="demo">D</span>
+    <button class="icon-btn menu-btn" aria-label="打开全部导航" onclick="document.getElementById('drawer').classList.add('open')"><svg class="icon"><use href="#i-menu"/></svg></button>
+  </div>
+</header>
+
+<main class="page work-page">
+  <header class="page-head">
+    <p class="eyebrow">媒体管理</p>
+    <h1>整理与刮削</h1>
+    <p class="lead">新建刮削、定时同步和任务进度在同一工作台；渠道健康、刮削预设与资料来源在下方切换。</p>
+    <nav class="segmented" aria-label="整理与刮削分类">
+      <a href="#" aria-current="page">工作台</a>
+      <a href="#">渠道健康</a>
+      <a href="#">刮削预设</a>
+      <a href="#">资料来源</a>
+    </nav>
+  </header>
+
+  <section class="pipeline" aria-label="新建刮削">
+    <div class="field grow">
+      <label for="src">源路径</label>
+      <div class="control">
+        <input class="input" id="src" type="text" placeholder="服务端的视频文件或目录">
+        <button class="btn"><svg class="icon icon-sm"><use href="#i-folder"/></svg>选择路径</button>
+      </div>
+    </div>
+    <div class="field preset">
+      <label for="preset">预设</label>
+      <select class="input" id="preset"><option>选择预设</option></select>
+    </div>
+    <div class="go">
+      <button class="btn primary"><svg class="icon icon-sm"><use href="#i-spark"/></svg>智能刮削</button>
+      <button class="btn"><svg class="icon icon-sm"><use href="#i-refresh"/></svg>全量刮削</button>
+    </div>
+    <p class="hint" style="flex: 1 1 100%; margin: 0; font-size: 12px; color: var(--faint);">没有可用预设，请先在工作台的「刮削预设」中创建。提交后留在本页查看进度。</p>
+  </section>
+
+  <section class="stat-rail" aria-label="任务统计">
+    <div class="stat active"><strong>3</strong><span>全部</span></div>
+    <div class="stat"><strong>0</strong><span>已取消</span></div>
+    <div class="stat"><strong>0</strong><span>执行中</span></div>
+    <div class="stat"><strong>0</strong><span>排队中</span></div>
+    <div class="stat"><strong>0</strong><span>失败</span></div>
+    <div class="stat"><strong>3</strong><span>已完成</span></div>
+  </section>
+
+  <div class="work-grid">
+    <section class="queue" aria-label="任务与进度">
+      <div class="queue-head">
+        <div>
+          <h2>任务与进度</h2>
+          <p>手动、定时和下载联动任务；点任务卡进入详情，查看实时日志、封面、来源与剧照。</p>
+        </div>
+        <button class="btn sm ghost"><svg class="icon icon-sm"><use href="#i-refresh"/></svg>刷新</button>
+      </div>
+      <div class="queue-tools">
+        <label class="searchbox">
+          <svg class="icon icon-sm"><use href="#i-search"/></svg>
+          <input type="search" placeholder="路径、标题、番号或演员" aria-label="搜索任务">
+        </label>
+        <button class="btn sm">搜索</button>
+        <button class="btn sm">全选筛选结果 (3)</button>
+      </div>
+      <div class="task-list">
+        <div class="task-row">
+          <img class="task-thumb" src="../_fixtures/cover-01.png" alt="">
+          <div class="task-main">
+            <strong>海岸</strong>
+            <span><input type="checkbox" aria-label="选择任务 海岸">选择任务 · 手动</span>
+          </div>
+          <span class="chip ok"><i></i>已完成</span>
+        </div>
+        <div class="task-row">
+          <img class="task-thumb" src="../_fixtures/cover-02.png" alt="">
+          <div class="task-main">
+            <strong>远山</strong>
+            <span><input type="checkbox" aria-label="选择任务 远山">选择任务 · 手动</span>
+          </div>
+          <span class="chip ok"><i></i>已完成</span>
+        </div>
+        <div class="task-row">
+          <img class="task-thumb" src="../_fixtures/cover-03.png" alt="">
+          <div class="task-main">
+            <strong>晨雾</strong>
+            <span><input type="checkbox" aria-label="选择任务 晨雾">选择任务 · 手动</span>
+          </div>
+          <span class="chip ok"><i></i>已完成</span>
+        </div>
+      </div>
+      <div class="queue-foot">
+        <span>第 1–3 条，共 3 条</span>
+        <div class="pager"><button class="btn sm">上一页</button><button class="btn sm">下一页</button></div>
+      </div>
+    </section>
+
+    <aside class="aside-stack">
+      <section class="aside-card">
+        <h2>定时同步</h2>
+        <p>按 Cron 定时扫描目录，提交同一套刮削任务。</p>
+        <div class="row">
+          <div><strong style="font-size: 13px;">同步规则</strong><p style="margin-top: 2px;">启用同一套任务流程。</p></div>
+          <button class="btn sm primary"><svg class="icon icon-sm"><use href="#i-plus"/></svg>新建定时规则</button>
+        </div>
+        <p class="empty">暂无定时同步规则。点击「新建定时规则」创建第一条规则。</p>
+      </section>
+      <section class="aside-card">
+        <h2>当前任务</h2>
+        <p>点任务卡进入详情，查看实时日志、封面、来源与剧照，或在任务详情中批量跳过。</p>
+        <div class="row">
+          <span class="chip">未选择任务</span>
+          <button class="btn sm ghost">查看队列</button>
+        </div>
+      </section>
+    </aside>
+  </div>
+</main>
+
+<div class="drawer" id="drawer" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="drawer-panel">
+    <div class="drawer-head">
+      <a class="brand" href="library.html"><img src="../_fixtures/javsp-logo.png" alt="" width="30" height="30"><span>JavSP</span></a>
+      <button class="icon-btn" aria-label="关闭导航" onclick="document.getElementById('drawer').classList.remove('open')"><svg class="icon"><use href="#i-x"/></svg></button>
+    </div>
+    <nav aria-label="全部导航">
+      <a href="library.html">影片库</a>
+      <a href="#">发现</a>
+      <a href="#">图搜</a>
+      <a href="work.html" aria-current="page">整理与刮削</a>
+      <a href="#">飞牛同步</a>
+      <a href="#">下载管理</a>
+      <a href="#">AI 助手</a>
+      <a href="settings.html">系统设置</a>
+    </nav>
+  </div>
+</div>
+
+<footer class="mobile-bottom" aria-label="底部导航">
+  <a href="library.html"><svg class="icon"><use href="#i-clapper"/></svg>影片库</a>
+  <a href="#"><svg class="icon"><use href="#i-compass"/></svg>发现</a>
+  <a href="work.html" aria-current="page"><svg class="icon"><use href="#i-folder"/></svg>整理与刮削</a>
+  <a href="#"><svg class="icon"><use href="#i-download"/></svg>下载管理</a>
+</footer>
+</body>
+</html>
