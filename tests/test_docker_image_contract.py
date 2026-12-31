@@ -450,6 +450,11 @@ class GoRepairImageContract(unittest.TestCase):
                          'rake apps:mkvmerge', '--enable-gui=no', '--disable-dbus',
                          'resolve_built_mkvmerge', 'src/mkvmerge', 'src/mkvtoolnix/mkvmerge',
                          '--locate-only', 'parse_dpkg_query_packages', '--parse-packages',
+                         'resolve_library_packages', 'build_runtime_package_manifest',
+                         'is_basic_runtime_package', 'is_basic_runtime_loader',
+                         '--resolve-runtime-packages', 'JAVSP_DPKG_QUERY_BIN',
+                         'JAVSP_READLINK_BIN', 'readlink',
+                         'unmapped runtime library', 'runtime package manifest is empty',
                          'invalid package name', 'dpkg-query', 'ldd'):
             with self.subTest(required=required):
                 self.assertIn(required, script)
@@ -573,6 +578,111 @@ class GoRepairImageContract(unittest.TestCase):
                                     capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('package input file not found', result.stderr)
+
+    def test_build_script_maps_usrmerge_runtime_libs_and_fails_closed(self) -> None:
+        # On usrmerge trixie ldd reports /lib/... paths while dpkg-query -S only
+        # indexes /usr/lib/...; the resolver tries the raw path, readlink -f and
+        # the /usr merged fallback. A non-basic unmapped library or an empty
+        # manifest must fail the build instead of silently installing nothing.
+        sh = shutil.which('sh') or shutil.which('bash')
+        if not sh:
+            self.skipTest('POSIX sh not available for the runtime manifest contract check')
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bindir = root / 'bin'
+            bindir.mkdir()
+
+            def write_tool(name: str, body: str) -> Path:
+                path = bindir / name
+                path.write_text('#!/bin/sh\n' + body, encoding='utf-8')
+                path.chmod(0o755)
+                return path
+
+            fake_dpkg = write_tool('dpkg-query', """\npath=$2
+case "$path" in
+  /usr/lib/x86_64-linux-gnu/libboost_filesystem.so.1.83.0)
+    echo "diversion by libc6 from: /lib/x86_64-linux-gnu/libc.so.6"
+    echo "libboost-filesystem1.83.0:amd64: $path" ;;
+  /usr/lib/x86_64-linux-gnu/libz.so.1) echo "zlib1g:amd64: $path" ;;
+  /usr/lib/x86_64-linux-gnu/libc.so.6) echo "libc6:amd64: $path" ;;
+  /usr/lib/x86_64-linux-gnu/libgcc_s.so.1) echo "libgcc-s1:amd64: $path" ;;
+  /usr/lib/x86_64-linux-gnu/libdirect1.so.1) echo "libdirect1:amd64: $path" ;;
+  /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2) echo "libc6:amd64: $path" ;;
+  *) exit 1 ;;
+esac
+""")
+            fake_readlink = write_tool('readlink', """\n# emulate readlink -f: /lib/... and /lib64/... resolve into /usr/lib/...
+target=$2
+case "$target" in
+  /lib/x86_64-linux-gnu/*) echo "/usr/lib/x86_64-linux-gnu/${target##*/}" ;;
+  /lib64/ld-linux-x86-64.so.2) echo "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2" ;;
+  *) exit 1 ;;
+esac
+""")
+            ldd_full = root / 'ldd-full.txt'
+            ldd_full.write_text('\n'.join([
+                '\tlinux-vdso.so.1 (0x00007ffd12345000)',
+                '\tlibboost_filesystem.so.1.83.0 => /lib/x86_64-linux-gnu/libboost_filesystem.so.1.83.0 (0x00007f0000000000)',
+                '\tlibz.so.1 => /lib/x86_64-linux-gnu/libz.so.1 (0x00007f0000001000)',
+                '\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007f0000002000)',
+                '\tlibgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x00007f0000003000)',
+                '\tlibdirect1.so.1 => /usr/lib/x86_64-linux-gnu/libdirect1.so.1 (0x00007f0000003500)',
+                '\t/lib64/ld-linux-x86-64.so.2 (0x00007f0000004000)',
+            ]) + '\n', encoding='utf-8')
+            manifest = root / 'manifest.txt'
+
+            def resolve(ldd_file: Path, dpkg_bin: Path, readlink_bin: Path):
+                env = dict(os.environ)
+                env['JAVSP_DPKG_QUERY_BIN'] = str(dpkg_bin)
+                env['JAVSP_READLINK_BIN'] = str(readlink_bin)
+                return subprocess.run([sh, str(MKV_BUILD), '--resolve-runtime-packages', str(ldd_file), str(manifest)],
+                                      capture_output=True, text=True, env=env)
+
+            # 1) usrmerge: /lib paths resolve via readlink -f (diversion line skipped).
+            result = resolve(ldd_full, fake_dpkg, fake_readlink)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(manifest.read_text(encoding='utf-8').split(),
+                             ['libboost-filesystem1.83.0', 'libdirect1', 'zlib1g'])
+            self.assertNotIn('diversion', manifest.read_text(encoding='utf-8'))
+
+            # 2) readlink unavailable: the /usr merged fallback still maps /lib
+            # and /lib64 paths against the /usr/lib dpkg index.
+            no_readlink = bindir / 'missing-readlink'
+            result = resolve(ldd_full, fake_dpkg, no_readlink)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(manifest.read_text(encoding='utf-8').split(),
+                             ['libboost-filesystem1.83.0', 'libdirect1', 'zlib1g'])
+
+            # 3) Empty manifest (only excluded/basic libs) must fail closed.
+            ldd_empty = root / 'ldd-empty.txt'
+            ldd_empty.write_text('\n'.join([
+                '\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007f0000002000)',
+                '\tlibgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x00007f0000003000)',
+                '\t/lib64/ld-linux-x86-64.so.2 (0x00007f0000004000)',
+            ]) + '\n', encoding='utf-8')
+            result = resolve(ldd_empty, fake_dpkg, fake_readlink)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('runtime package manifest is empty', result.stderr)
+
+            # 4) Unmapped non-basic library (like libboost without a package
+            # hit) must fail closed and name the library.
+            ldd_unmapped = root / 'ldd-unmapped.txt'
+            ldd_unmapped.write_text('\n'.join([
+                '\tlibboost_filesystem.so.1.83.0 => /lib/x86_64-linux-gnu/libboost_filesystem.so.1.83.0 (0x00007f0000000000)',
+                '\tlibz.so.1 => /lib/x86_64-linux-gnu/libz.so.1 (0x00007f0000001000)',
+                '\tlibunknown.so.1 => /lib/x86_64-linux-gnu/libunknown.so.1 (0x00007f0000002000)',
+                '\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007f0000003000)',
+                '\t/lib64/ld-linux-x86-64.so.2 (0x00007f0000004000)',
+            ]) + '\n', encoding='utf-8')
+            result = resolve(ldd_unmapped, fake_dpkg, fake_readlink)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('unmapped runtime library', result.stderr)
+            self.assertIn('libunknown', result.stderr)
+
+            # 5) Missing ldd fixture fails closed too.
+            result = resolve(root / 'missing-ldd.txt', fake_dpkg, fake_readlink)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('ldd output file not found', result.stderr)
 
     def test_repair_runtime_probe_covers_both_rates(self) -> None:
         script = MKV_PROBE.read_text(encoding='utf-8')

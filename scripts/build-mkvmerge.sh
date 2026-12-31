@@ -5,6 +5,7 @@
 #   scripts/build-mkvmerge.sh --dest /out [--work /tmp/mkvbuild] [--skip-build]
 #   scripts/build-mkvmerge.sh --locate-only <source-root>   # diagnostics/contract
 #   scripts/build-mkvmerge.sh --parse-packages <file>        # diagnostics/contract
+#   scripts/build-mkvmerge.sh --resolve-runtime-packages <ldd-file> <manifest-out>
 #
 # Steps, each failing closed:
 #   1. download the pinned source tarball, upstream .sha256 and .sig over HTTPS;
@@ -28,6 +29,8 @@ work=/tmp/mkvbuild
 skip_build=0
 locate_only=
 parse_packages=
+resolve_ldd=
+resolve_out=
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -38,7 +41,8 @@ while [ $# -gt 0 ]; do
     --skip-build) skip_build=1; shift ;;
     --locate-only) locate_only=$2; shift 2 ;;
     --parse-packages) parse_packages=$2; shift 2 ;;
-    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
+    --resolve-runtime-packages) resolve_ldd=$2; resolve_out=$3; shift 3 ;;
+    -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
     *) echo "build-mkvmerge.sh: unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -88,9 +92,102 @@ parse_dpkg_query_packages() {
   '
 }
 
+# Basic runtime packages that are always present in the runtime base image and
+# are excluded from the extra apt manifest (glibc/libstdc++/libgcc toolchain).
+is_basic_runtime_package() {
+  case "$1" in
+    libc-bin|libc6|libc6-dev|libstdc++6|libgcc-s1|gcc-*|g++-*) return 0 ;;
+  esac
+  return 1
+}
+
+# Basic loaders/glibc-style libraries: if dpkg-query cannot map them on an
+# unusual layout they are still part of the base image/ld.so, so an unmapped
+# loader is skipped. Any non-basic unmapped library (e.g. libboost) fails.
+is_basic_runtime_loader() {
+  base=${1##*/}
+  case "$base" in
+    ld-linux*.so*|ld-musl*.so*|linux-vdso.so*|linux-gate.so*|libc.so.*|libm.so.*|libpthread.so.*|libdl.so.*|librt.so.*|libutil.so.*|libresolv.so.*|libnsl.so.*|libgcc_s.so.*|libstdc++.so.*) return 0 ;;
+  esac
+  return 1
+}
+
+# Resolve one ldd library path to Debian package names. On usrmerge systems ldd
+# reports /lib/x86_64-linux-gnu/libX.so while dpkg-query -S only indexes the
+# real /usr/lib/x86_64-linux-gnu/libX.so path; try the original path, the
+# readlink -f real path and the /usr merged fallback for /lib and /lib64.
+resolve_library_packages() {
+  lib=$1
+  dpkg_query_bin=${JAVSP_DPKG_QUERY_BIN:-dpkg-query}
+  readlink_bin=${JAVSP_READLINK_BIN:-readlink}
+  real=$("$readlink_bin" -f "$lib" 2>/dev/null || true)
+  merged=
+  case "$lib" in
+    /lib/*|/lib64/*) merged="/usr$lib" ;;
+  esac
+  seen=" "
+  for candidate in "$lib" "$real" "$merged"; do
+    [ -n "$candidate" ] || continue
+    case "$seen" in *" $candidate "*) continue ;; esac
+    seen="$seen$candidate "
+    query_output=$("$dpkg_query_bin" -S "$candidate" 2>/dev/null || true)
+    names=$(printf '%s\n' "$query_output" | parse_dpkg_query_packages)
+    if [ -n "$names" ]; then
+      printf '%s\n' "$names"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Build the runtime apt package manifest from an ldd output file. Fails closed
+# when a non-basic library has no package mapping or the final manifest is
+# empty (a silent empty list previously left mkvmerge without libboost).
+build_runtime_package_manifest() {
+  manifest=$1
+  ldd_file=$2
+  [ -f "$ldd_file" ] || fail "ldd output file not found: $ldd_file"
+  : > "$manifest"
+  libs=$(awk '/=> \// {print $3} /^\t\/.*\.so/ {print $1}' "$ldd_file")
+  while IFS= read -r lib; do
+    [ -n "$lib" ] || continue
+    case "$lib" in /*) ;; *) continue ;; esac
+    if names=$(resolve_library_packages "$lib"); then
+      printf '%s\n' "$names" | while IFS= read -r pkg; do
+        [ -n "$pkg" ] || continue
+        if is_basic_runtime_package "$pkg"; then continue; fi
+        printf '%s\n' "$pkg" >> "$manifest"
+      done
+    else
+      if is_basic_runtime_loader "$lib"; then
+        log "skipping basic loader without dpkg mapping: $lib"
+        continue
+      fi
+      fail "unmapped runtime library (no dpkg package, non-basic): $lib (tried original path, readlink -f and /usr merged path)"
+    fi
+  done <<MKV_EOF
+$libs
+MKV_EOF
+  sort -u -o "$manifest" "$manifest"
+  if [ ! -s "$manifest" ]; then
+    fail "runtime package manifest is empty: no installable runtime packages were resolved (refusing to build with missing mkvmerge libraries)"
+  fi
+  if grep -Ev '^[a-z0-9][a-z0-9+.-]+$' "$manifest" | grep -q .; then
+    cat "$manifest" >&2
+    fail "invalid package name in mkvmerge runtime manifest"
+  fi
+}
+
 if [ -n "$parse_packages" ]; then
   [ -f "$parse_packages" ] || fail "package input file not found: $parse_packages"
   parse_dpkg_query_packages < "$parse_packages" | awk 'NF' | sort -u
+  exit 0
+fi
+
+if [ -n "$resolve_ldd" ]; then
+  [ -n "$resolve_out" ] || fail "--resolve-runtime-packages requires <ldd-file> <manifest-out>"
+  build_runtime_package_manifest "$resolve_out" "$resolve_ldd"
+  cat "$resolve_out"
   exit 0
 fi
 
@@ -207,36 +304,9 @@ if [ "$skip_build" = 0 ]; then
     cat "$dest/mkvmerge.ldd" >&2
     fail "mkvmerge has unresolved shared libraries in the build stage"
   fi
-  awk '/=> \// {print $3} /^\t\/.*\.so/ {print $1}' "$dest/mkvmerge.ldd" \
-    > "$dest/mkvmerge-runtime-libs.txt"
-  : > "$dest/mkvmerge-runtime-packages.txt"
-  while IFS= read -r lib; do
-    case "$lib" in
-      /*) ;;
-      *) continue ;;
-    esac
-    [ -e "$lib" ] || continue
-    # dpkg-query -S may print diversion lines ("diversion by libc6 from: ...")
-    # and comma/multi-arch package lists; parse_dpkg_query_packages keeps only
-    # legal package names (stripping :arch) so the runtime apt manifest never
-    # contains words like "diversion".
-    if ! query_output=$(dpkg-query -S "$lib" 2>/dev/null); then
-      query_output=""
-    fi
-    printf '%s\n' "$query_output" | parse_dpkg_query_packages | while IFS= read -r pkg; do
-      case "$pkg" in
-        libc-bin|libc6|libc6-dev|libstdc++6|libgcc-s1|gcc-*|g++-*) continue ;;
-      esac
-      printf '%s\n' "$pkg" >> "$dest/mkvmerge-runtime-packages.txt"
-    done
-  done < "$dest/mkvmerge-runtime-libs.txt"
-  rm -f "$dest/mkvmerge-runtime-libs.txt"
-  sort -u -o "$dest/mkvmerge-runtime-packages.txt" "$dest/mkvmerge-runtime-packages.txt"
-  # Fail the build if the manifest ever contains a non-package token.
-  if grep -Ev '^[a-z0-9][a-z0-9+.-]+$' "$dest/mkvmerge-runtime-packages.txt" | grep -q .; then
-    cat "$dest/mkvmerge-runtime-packages.txt" >&2
-    fail "invalid package name in mkvmerge runtime manifest"
-  fi
+  # Resolve each ldd library (raw/readlink -f//usr usrmerge fallback) to a
+  # Debian package; fail on unmapped non-basic libraries or an empty manifest.
+  build_runtime_package_manifest "$dest/mkvmerge-runtime-packages.txt" "$dest/mkvmerge.ldd"
   log "runtime packages: $(tr '\n' ' ' < "$dest/mkvmerge-runtime-packages.txt")"
 fi
 
