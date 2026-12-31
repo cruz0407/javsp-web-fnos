@@ -6,3 +6,5 @@ scripts/fnos-upgrade text eol=lf
 go/**/testdata/** -text
 go/**/testdata/*.md text eol=lf
 go/**/testdata/*.json text eol=lf
+# Workflow YAML is checked by LF-newline linters on every platform.
+*.yml text eol=lf

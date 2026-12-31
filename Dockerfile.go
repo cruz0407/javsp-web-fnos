@@ -39,6 +39,31 @@ RUN CGO_ENABLED=1 GOOS=linux GOARCH=amd64 \
         -ldflags='-s -w' -o /out/javsp-go-cfprobe ./internal/discovery/cfprobe \
     && ls -lh /out/javsp-go-cfprobe
 
+# MKVToolNix CLI builder (item 324 phase A). Builds only the pinned,
+# signature-verified mkvmerge CLI (no Qt GUI) in the same Debian suite as the
+# runtime so the shared libraries match the runtime ABI. The source tarball,
+# upstream .sha256 and OpenPGP signature are verified against
+# scripts/mkvtoolnix.lock + scripts/mkvtoolnix-signing-key.gpg before building;
+# the runtime installs only the library package list derived from ldd and never
+# downloads code or dependencies. Target platform: linux/amd64.
+FROM debian:trixie-slim AS mkv-build
+ENV DEBIAN_FRONTEND=noninteractive
+RUN [ "$(uname -m)" = "x86_64" ] || { echo "mkvmerge build supports linux/amd64 only" >&2; exit 1; } \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
+        build-essential ca-certificates curl gpgv ruby rake pkg-config xz-utils \
+        zlib1g-dev libogg-dev libvorbis-dev libflac-dev libgmp-dev libcmark-dev \
+        libboost-dev libboost-filesystem-dev libboost-system-dev libfmt-dev \
+        libdvdread-dev nlohmann-json3-dev qt6-base-dev qt6-base-dev-tools \
+        xsltproc docbook-xsl \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /build/mkvtoolnix
+COPY scripts/mkvtoolnix.lock scripts/mkvtoolnix-signing-key.gpg scripts/build-mkvmerge.sh ./
+RUN sh ./build-mkvmerge.sh --dest /out --work /tmp/mkvbuild \
+    && /out/mkvmerge --version | head -n1 | grep -F "v104.0" \
+    && ldd /out/mkvmerge > /tmp/mkvmerge.ldd \
+    && ! grep -q "not found" /tmp/mkvmerge.ldd
+
 # Runtime base is intentionally the exact same unpinned tag as the production
 # ./Dockerfile `javsp` stage (python:3.12-slim). Both resolve to the same Debian
 # release (currently trixie) and therefore the same apt ffmpeg (7.1.x) and
@@ -56,26 +81,44 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
     JAVSP_WEB_DATA_DIR=/app/data JAVSP_VENDOR_DIR=/app/vendor/JavSP \
     JAVSP_PYTHON=/usr/local/bin/python3 \
     JAVSP_BROWSER_BRIDGE_PORT=8095 \
+    JAVSP_REPAIR_ENABLED=0 JAVSP_REPAIR_ROOT= \
     PYTHONPATH=/app
 
 # Same browser switch as ./Dockerfile: default 1 keeps Chromium/chromedriver/X11.
 ARG JAVSP_WEB_BROWSER=1
 
 COPY requirements.txt ./
+# Pinned mkvmerge CLI + runtime library package manifest derived in mkv-build.
+# The runtime never downloads the tool; JAVSP_REPAIR_ENABLED stays 0 and
+# JAVSP_REPAIR_ROOT stays empty unless the deployment operator sets both.
+COPY --from=mkv-build /out/mkvmerge-runtime-packages.txt /tmp/mkvmerge-runtime-packages.txt
+COPY --from=mkv-build /out/mkvmerge /usr/local/bin/mkvmerge
+COPY --from=mkv-build /out/COPYING.mkvtoolnix /usr/share/doc/mkvtoolnix/COPYING
+COPY --from=mkv-build /out/MKVTOOLNIX-SOURCE-OFFER.txt /usr/share/doc/mkvtoolnix/MKVTOOLNIX-SOURCE-OFFER.txt
+COPY scripts/mkvtoolnix.lock scripts/build-mkvmerge.sh /usr/share/doc/mkvtoolnix/
 # Runtime libraries every target needs (copied semantics from ./Dockerfile):
 # docs/man-pages/serif-CJK/Adwaita cursors are dropped; copyright files and
-# the Flite voice libraries ffmpeg links directly stay.
+# the Flite voice libraries ffmpeg links directly stay. The mkvmerge library
+# packages come from the builder's ldd/dpkg-query manifest.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates ffmpeg fonts-noto-cjk intel-media-va-driver libseccomp2 \
+        $(cat /tmp/mkvmerge-runtime-packages.txt) \
         -o "Dpkg::Options::=--path-exclude=/usr/share/doc/*" \
         -o "Dpkg::Options::=--path-include=/usr/share/doc/*/copyright" \
         -o "Dpkg::Options::=--path-exclude=/usr/share/man/*" \
         -o "Dpkg::Options::=--path-exclude=/usr/share/icons/Adwaita/cursors/*" \
         -o "Dpkg::Options::=--path-exclude=/usr/share/fonts/opentype/noto/NotoSerifCJK-*.ttc" \
+    && rm -f /tmp/mkvmerge-runtime-packages.txt \
+    && mkvmerge --version | head -n1 | grep -F "v104.0" \
     && ffmpeg -version >/dev/null && ffprobe -version >/dev/null \
+    && ! ldd "$(command -v mkvmerge)" | grep -q "not found" \
     && update-ca-certificates \
     && rm -rf /var/lib/apt/lists/*
+# Build-time toolchain contract: both supported rational frame rates run
+# through the real extract -> mkvmerge -> remux probe (no runtime download).
+COPY scripts/repair_runtime_probe.sh /tmp/repair_runtime_probe.sh
+RUN sh /tmp/repair_runtime_probe.sh --seconds 1 && rm -f /tmp/repair_runtime_probe.sh
 # Browser and X stack for crawling and the manual-browser viewer (same layer as
 # ./Dockerfile): Chromium + chromedriver drive UC/selenium in the Python
 # bridge, Xvfb/x11vnc own the desktop, noVNC is served by Go from

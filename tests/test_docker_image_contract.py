@@ -325,5 +325,156 @@ class DockerImageContract(unittest.TestCase):
         self.assertEqual(uncovered, [], 'these javsp_web files would never reach the image')
 
 
+# --------------------------------------------------------------------------- #
+# Go production image (Dockerfile.go) + item 324 repair toolchain contract
+# --------------------------------------------------------------------------- #
+
+GO_DOCKERFILE = ROOT / 'Dockerfile.go'
+MKV_LOCK = ROOT / 'scripts' / 'mkvtoolnix.lock'
+MKV_KEY = ROOT / 'scripts' / 'mkvtoolnix-signing-key.gpg'
+MKV_BUILD = ROOT / 'scripts' / 'build-mkvmerge.sh'
+MKV_PROBE = ROOT / 'scripts' / 'repair_runtime_probe.sh'
+REPAIR_FIXTURE = ROOT / 'scripts' / 'next_go_repair_fixture.py'
+DOCKER_WORKFLOW = ROOT / '.github' / 'workflows' / 'docker-fnos.yml'
+
+
+def _go_dockerfile_logical_lines() -> list[str]:
+    out: list[str] = []
+    pending = ''
+    for raw in GO_DOCKERFILE.read_text(encoding='utf-8').splitlines():
+        stripped = raw.strip()
+        if not pending and (not stripped or stripped.startswith('#')):
+            continue
+        if stripped.endswith('\\'):
+            pending += stripped[:-1] + ' '
+            continue
+        pending += stripped
+        if pending.strip():
+            out.append(pending.strip())
+        pending = ''
+    if pending.strip():
+        out.append(pending.strip())
+    return out
+
+
+def _parse_mkv_lock() -> dict[str, str]:
+    values: dict[str, str] = {}
+    for raw in MKV_LOCK.read_text(encoding='utf-8').splitlines():
+        line = raw.strip()
+        if not line or line.startswith('#'):
+            continue
+        name, sep, value = line.partition('=')
+        if not sep:
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        values[name] = value
+    return values
+
+
+class GoRepairImageContract(unittest.TestCase):
+    def test_go_dockerfile_builds_pinned_mkvmerge_before_runtime(self) -> None:
+        text = GO_DOCKERFILE.read_text(encoding='utf-8')
+        self.assertIn('FROM debian:trixie-slim AS mkv-build', text)
+        self.assertLess(text.index('AS mkv-build'), text.index('AS runtime'),
+                        'mkv-build stage must precede the runtime stage')
+        self.assertIn('COPY scripts/mkvtoolnix.lock scripts/mkvtoolnix-signing-key.gpg '
+                      'scripts/build-mkvmerge.sh ./', text)
+        self.assertIn('sh ./build-mkvmerge.sh --dest /out --work /tmp/mkvbuild', text)
+        self.assertIn('mkvmerge --version | head -n1 | grep -F "v104.0"', text)
+        self.assertIn('COPY --from=mkv-build /out/mkvmerge /usr/local/bin/mkvmerge', text)
+        self.assertIn('/out/mkvmerge-runtime-packages.txt', text)
+        self.assertIn('ldd "$(command -v mkvmerge)"', text)
+        self.assertIn('repair_runtime_probe.sh', text)
+        self.assertIn('sh /tmp/repair_runtime_probe.sh --seconds 1', text)
+        # The Debian archive package must not replace the pinned source build.
+        self.assertIsNone(re.search(r'apt-get install[^\n]*\bmkvtoolnix(-gui)?\b', text))
+        self.assertNotIn('mkvtoolnix-gui', text)
+        self.assertIn('--enable-gui=no', MKV_BUILD.read_text(encoding='utf-8'))
+        runtime = text[text.index('AS runtime'):]
+        self.assertNotIn('curl', runtime)
+        self.assertNotIn('wget', runtime)
+
+    def test_go_dockerfile_repair_defaults_are_closed(self) -> None:
+        text = GO_DOCKERFILE.read_text(encoding='utf-8')
+        self.assertIn('JAVSP_REPAIR_ENABLED=0 JAVSP_REPAIR_ROOT=', text)
+        self.assertNotRegex(text, r'JAVSP_REPAIR_ROOT=/\S+')
+        runtime = text[text.index('AS runtime'):]
+        self.assertIn('COPY --from=mkv-build /out/COPYING.mkvtoolnix '
+                      '/usr/share/doc/mkvtoolnix/COPYING', runtime)
+        self.assertIn('/usr/share/doc/mkvtoolnix/MKVTOOLNIX-SOURCE-OFFER.txt', runtime)
+
+    def test_go_dockerfile_local_copy_sources_exist(self) -> None:
+        for line in _go_dockerfile_logical_lines():
+            keyword, _, rest = line.partition(' ')
+            if keyword.upper() != 'COPY' or rest.startswith('--from'):
+                continue
+            tokens = [token for token in rest.split() if not token.startswith('--')]
+            for source in tokens[:-1]:
+                with self.subTest(source=source):
+                    if any(char in source for char in '*?['):
+                        self.assertTrue(list(ROOT.glob(source)), f'COPY source {source} matches nothing')
+                    else:
+                        self.assertTrue((ROOT / source).exists(), f'COPY source {source} is missing')
+
+    def test_mkvtoolnix_lock_is_pinned_and_verified(self) -> None:
+        values = _parse_mkv_lock()
+        version = values.get('MKVTOOLNIX_VERSION', '')
+        self.assertRegex(version, r'^\d+\.\d+(\.\d+)*$', 'version must be an exact release')
+        self.assertNotIn('latest', version.lower())
+        for key in ('MKVTOOLNIX_SOURCE_URL', 'MKVTOOLNIX_SIGNATURE_URL',
+                    'MKVTOOLNIX_SHA256_FILE_URL', 'MKVTOOLNIX_SIGNING_KEY_URL'):
+            with self.subTest(key=key):
+                self.assertTrue(values[key].startswith('https://'), values[key])
+        self.assertIn(version, values['MKVTOOLNIX_SOURCE_URL'])
+        self.assertIn(version, values['MKVTOOLNIX_SIGNATURE_URL'])
+        self.assertRegex(values['MKVTOOLNIX_SOURCE_SHA256'], r'^[0-9a-f]{64}$')
+        for key in ('MKVTOOLNIX_SIGNING_KEY_FINGERPRINT', 'MKVTOOLNIX_SIGNING_SUBKEY_FINGERPRINT'):
+            with self.subTest(key=key):
+                self.assertRegex(values[key], r'^[0-9A-F]{40}$')
+        self.assertEqual(values.get('MKVTOOLNIX_SOURCE_FILE'),
+                         f'mkvtoolnix-{version}.tar.xz')
+        import hashlib
+        actual = hashlib.sha256(MKV_KEY.read_bytes()).hexdigest()
+        self.assertEqual(actual, values['MKVTOOLNIX_SIGNING_KEY_SHA256'])
+
+    def test_build_script_verifies_hash_and_signature_before_building(self) -> None:
+        script = MKV_BUILD.read_text(encoding='utf-8')
+        for required in ('gpgv', '--keyring', 'sha256sum', 'VALIDSIG', 'GOODSIG',
+                         'MKVTOOLNIX_SOURCE_SHA256', 'MKVTOOLNIX_SIGNING_SUBKEY_FINGERPRINT',
+                         'rake apps:mkvmerge', '--enable-gui=no', '--disable-dbus',
+                         'dpkg-query', 'ldd'):
+            with self.subTest(required=required):
+                self.assertIn(required, script)
+        self.assertNotIn("--proto '=all'", script)
+
+    def test_repair_runtime_probe_covers_both_rates(self) -> None:
+        script = MKV_PROBE.read_text(encoding='utf-8')
+        self.assertIn('2997/100 high 2997', script)
+        self.assertIn('30000/1001 main 30000', script)
+        self.assertIn('--default-duration', script)
+        self.assertIn('data_hash', script)
+
+    def test_dockerignore_keeps_repair_build_inputs(self) -> None:
+        audit = _audit_module()
+        ignored = audit.dockerignore_patterns()
+        for path in ('scripts/mkvtoolnix.lock', 'scripts/mkvtoolnix-signing-key.gpg',
+                     'scripts/build-mkvmerge.sh', 'scripts/repair_runtime_probe.sh',
+                     'scripts/next_go_repair_fixture.py', 'Dockerfile.go'):
+            with self.subTest(path=path):
+                self.assertFalse(audit.is_ignored(path, ignored), f'{path} must reach the build context')
+
+    def test_workflow_runs_mkvmerge_and_repair_probe_smoke(self) -> None:
+        workflow = DOCKER_WORKFLOW.read_text(encoding='utf-8')
+        self.assertIn('mkvmerge --version | head -n1 | grep -F "v104.0"', workflow)
+        self.assertIn('repair_runtime_probe.sh --seconds 1', workflow)
+        self.assertIn('assert env.get("JAVSP_REPAIR_ENABLED") == "0", env', workflow)
+        self.assertIn('AS mkv-build', workflow)
+        if REPAIR_FIXTURE.exists():
+            source = REPAIR_FIXTURE.read_text(encoding='utf-8')
+            self.assertIn('ctts', source)
+            self.assertIn('free', source)
+
 if __name__ == '__main__':
     unittest.main()

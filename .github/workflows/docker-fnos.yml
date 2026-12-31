@@ -219,19 +219,26 @@ jobs:
           go_base=$(printf '%s' "$go_base" | tr -d '\r')
           preview_base=$(awk '/^FROM .* AS runtime$/{print $2}' \
             Dockerfile.go | tr -d '\r')
+          mkv_base=$(awk '/^FROM .* AS mkv-build$/{print $2}' Dockerfile.go | tr -d '\r')
           echo "production javsp stage base: ${prod_base}"
           echo "go runtime stage base: ${preview_base}"
           echo "go-build base: ${go_base}"
+          echo "mkv-build base: ${mkv_base}"
           test -n "$prod_base"
           test "$prod_base" = "$preview_base"
           test -n "$go_base"
+          test "$mkv_base" = "debian:trixie-slim"
           prod_codename=$(docker run --rm --entrypoint sh "$prod_base" -ec \
             '. /etc/os-release && printf "%s\n" "$VERSION_CODENAME"')
           go_codename=$(docker run --rm --entrypoint sh "$go_base" -ec \
             '. /etc/os-release && printf "%s\n" "$VERSION_CODENAME"')
+          mkv_codename=$(docker run --rm --entrypoint sh "$mkv_base" -ec \
+            '. /etc/os-release && printf "%s\n" "$VERSION_CODENAME"')
           echo "production base codename: ${prod_codename}"
           echo "go-build codename: ${go_codename}"
+          echo "mkv-build codename: ${mkv_codename}"
           test "$go_codename" = "$prod_codename"
+          test "$mkv_codename" = "$prod_codename"
           echo "PROD_CODENAME=${prod_codename}" >> "$GITHUB_ENV"
 
       - name: Extract production image metadata
@@ -289,6 +296,13 @@ jobs:
           ffmpeg -hide_banner -hwaccels | grep -qx vaapi
           ldd /app/javsp-go > /tmp/javsp-go-ldd.txt
           ! grep -q "not found" /tmp/javsp-go-ldd.txt
+          test -x "$(command -v mkvmerge)"
+          mkvmerge --version | head -n1 | grep -F "v104.0"
+          ldd "$(command -v mkvmerge)" > /tmp/mkvmerge-ldd.txt
+          ! grep -q "not found" /tmp/mkvmerge-ldd.txt
+          test -s /usr/share/doc/mkvtoolnix/COPYING
+          test -s /usr/share/doc/mkvtoolnix/MKVTOOLNIX-SOURCE-OFFER.txt
+          sh /app/scripts/repair_runtime_probe.sh --seconds 1
           python3 /app/scripts/go_browser_bridge.py --self-test
           ! python3 -c "import fastapi" 2>/dev/null
           SH
@@ -321,6 +335,8 @@ jobs:
           assert env.get("JAVSP_WEB_DATA_DIR") == "/app/data", env
           assert env.get("JAVSP_WEB_PORT") == "8090", env
           assert env.get("JAVSP_BROWSER_BRIDGE_PORT") == "8095", env
+          assert env.get("JAVSP_REPAIR_ENABLED") == "0", env
+          assert not env.get("JAVSP_REPAIR_ROOT"), env
           labels = config.get("Labels") or {}
           revision = labels.get("org.opencontainers.image.revision")
           assert revision == os.environ["EXPECTED_COMMIT"], labels
@@ -647,6 +663,8 @@ jobs:
             ffmpeg -version | head -1
             ffprobe -version >/dev/null
             ffmpeg -hide_banner -hwaccels | grep -qx vaapi
+            mkvmerge --version | head -n1 | grep -F "v104.0"
+            ! ldd "$(command -v mkvmerge)" | grep -q "not found"
             ldd /app/javsp-go > /tmp/javsp-go-ldd.txt
             ! grep -q "not found" /tmp/javsp-go-ldd.txt
             python3 /app/scripts/go_browser_bridge.py --self-test

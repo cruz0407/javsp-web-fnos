@@ -1,0 +1,29 @@
+# MKVToolNix pinned source release (item 324 phase A).
+#
+# Verified locally on 2026-12-31 against the official release directory
+# https://mkvtoolnix.download/sources/ before committing:
+#   * mkvtoolnix-104.0.tar.xz SHA256 == upstream .sha256 file (8f07b39d...)
+#   * gpgv --keyring scripts/mkvtoolnix-signing-key.gpg \
+#       mkvtoolnix-104.0.tar.xz.sig mkvtoolnix-104.0.tar.xz
+#     => VALIDSIG 3301A29D88D01A0CF999954F74AF00ADF2E32C85
+#        primary key D9199745B0545F2E8197062B0F92290A445B9007
+#        GOODSIG "Moritz Bunkus <moritz@bunkus.org>"
+#   * scripts/mkvtoolnix-signing-key.gpg is the unmodified
+#     https://mkvtoolnix.download/gpg-pub-moritzbunkus.gpg download.
+#
+# scripts/build-mkvmerge.sh sources this file (POSIX KEY=VALUE) and refuses any
+# mismatch. Do not edit to "latest" or a guess: bump the version, URL, hash,
+# signature and fingerprints together after re-verifying upstream.
+
+MKVTOOLNIX_VERSION=104.0
+MKVTOOLNIX_SOURCE_URL=https://mkvtoolnix.download/sources/mkvtoolnix-104.0.tar.xz
+MKVTOOLNIX_SOURCE_SHA256=8f07b39d6cea1aad029f253e0e6e6a54c0e0f3ba91bfc3b2157915630d48a62b
+MKVTOOLNIX_SHA256_FILE_URL=https://mkvtoolnix.download/sources/mkvtoolnix-104.0.tar.xz.sha256
+MKVTOOLNIX_SIGNATURE_URL=https://mkvtoolnix.download/sources/mkvtoolnix-104.0.tar.xz.sig
+MKVTOOLNIX_SIGNING_KEY_URL=https://mkvtoolnix.download/gpg-pub-moritzbunkus.gpg
+MKVTOOLNIX_SIGNING_KEY_SHA256=7e1f8b41cfdce8b241dcd80814d55e9d78c4cdab04d8dcba2e3cd6ea55454dc0
+MKVTOOLNIX_SIGNING_KEY_FINGERPRINT=D9199745B0545F2E8197062B0F92290A445B9007
+MKVTOOLNIX_SIGNING_SUBKEY_FINGERPRINT=3301A29D88D01A0CF999954F74AF00ADF2E32C85
+MKVTOOLNIX_SIGNING_KEY_UID='Moritz Bunkus <moritz@bunkus.org>'
+MKVTOOLNIX_SOURCE_FILE=mkvtoolnix-104.0.tar.xz
+MKVTOOLNIX_SOURCE_DIR=mkvtoolnix-104.0
