@@ -80,9 +80,30 @@ func analyzeFile(path, ext string) Result {
 		return Result{State: "error", Reason: "无法打开视频文件", Container: container}
 	}
 	defer f.Close()
+	return AnalyzeFile(f, ext)
+}
+
+// AnalyzeFile runs the same MP4/MOV ctts + B-frame detection on an already
+// opened file (item 324 fd-anchored repair pipeline). The caller keeps
+// ownership of f; only ReadAt/Stat are used so its offset is untouched.
+func AnalyzeFile(f *os.File, ext string) Result {
+	ext = strings.ToLower(ext)
+	container := "mp4"
+	if ext == ".mov" {
+		container = "mov"
+	}
+	if !isMP4ContainerExt(ext) {
+		return Result{State: "unsupported", Reason: "非 MP4/MOV 视频，已跳过检测", Container: extensionContainer(ext)}
+	}
+	if f == nil {
+		return Result{State: "error", Reason: "无法打开视频文件", Container: container}
+	}
 	info, err := f.Stat()
 	if err != nil {
 		return Result{State: "error", Reason: "无法读取视频文件信息", Container: container}
+	}
+	if info.IsDir() {
+		return Result{State: "unsupported", Reason: "不是视频文件", Container: container}
 	}
 	top, err := readTopBoxes(f, info.Size())
 	if err != nil {

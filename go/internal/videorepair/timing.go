@@ -1,0 +1,1397 @@
+// Package videorepair implements the guarded lossless ctts repair pipeline
+// (item 324 / plan 323+325): read-only probing and verification, fixed-argv
+// tool execution, file transactions and the persistent admin queue.
+package videorepair
+
+import (
+	"crypto/sha256"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"strings"
+)
+
+// Code is a stable, user-facing failure/skip classification. Jobs store only
+// this code plus a readable Chinese detail; raw tool output, paths and media
+// tags never leave the engine.
+type Code string
+
+const (
+	CodeNone               Code = ""
+	CodeNotRisk            Code = "NOT_RISK"
+	CodeAlreadyCtts        Code = "NOT_RISK"
+	CodeRateUncertain      Code = "RATE_UNCERTAIN"
+	CodeEditUnsafe         Code = "EDIT_UNSAFE"
+	CodeUnsupportedTracks  Code = "UNSUPPORTED_TRACKS"
+	CodeUnsupportedVideo   Code = "UNSUPPORTED_VIDEO"
+	CodeUnsupportedAudio   Code = "UNSUPPORTED_AUDIO"
+	CodeUnsupportedMeta    Code = "UNSUPPORTED_METADATA"
+	CodeUnsupportedContain Code = "UNSUPPORTED_CONTAINER"
+	CodeFragmented         Code = "FRAGMENTED"
+	CodeCorrupt            Code = "CORRUPT_CONTAINER"
+	CodeTooLarge           Code = "TOO_LARGE"
+	CodeSourceChanged      Code = "SOURCE_CHANGED"
+	CodeDecodeError        Code = "DECODE_ERROR"
+	CodePTSInvalid         Code = "PTS_INVALID"
+	CodePayloadChanged     Code = "PAYLOAD_CHANGED"
+	CodeAVDrift            Code = "AV_DRIFT"
+	CodeSizeDrift          Code = "SIZE_DRIFT"
+	CodeToolUnavailable    Code = "TOOLS_UNAVAILABLE"
+	CodeToolWarning        Code = "TOOL_WARNING"
+	CodeStalled            Code = "STALLED"
+	CodeBackupFailed       Code = "BACKUP_FAILED"
+	CodeRecoveryRequired   Code = "RECOVERY_REQUIRED"
+	CodeLowSpace           Code = "LOW_SPACE"
+	CodePlatformUnsupported Code = "PLATFORM_UNSUPPORTED"
+	CodeStoreUnavailable   Code = "STORE_UNAVAILABLE"
+	CodeStalePreview       Code = "STALE_PREVIEW"
+	CodeActiveJob          Code = "ACTIVE_JOB"
+	CodeBusy               Code = "BUSY"
+	CodeCommitLocked       Code = "COMMIT_LOCKED"
+	CodeAmbiguous          Code = "AMBIGUOUS"
+	CodeInvalidRequest     Code = "INVALID_REQUEST"
+	CodeConflict           Code = "CONFLICT"
+	CodeNotFound           Code = "NOT_FOUND"
+	CodeCleanupFailed      Code = "CLEANUP_FAILED"
+	CodeCleanupUnknown     Code = "CLEANUP_UNKNOWN"
+)
+
+// Error is a classified pipeline error with a safe detail string.
+type Error struct {
+	Code      Code
+	Detail    string
+	Retryable bool
+	Err       error
+}
+
+func (e *Error) Error() string {
+	if e == nil {
+		return ""
+	}
+	if e.Detail != "" {
+		return string(e.Code) + ": " + e.Detail
+	}
+	if e.Err != nil {
+		return string(e.Code) + ": " + e.Err.Error()
+	}
+	return string(e.Code)
+}
+
+func (e *Error) Unwrap() error { return e.Err }
+
+func failf(code Code, format string, args ...any) *Error {
+	return &Error{Code: code, Detail: fmt.Sprintf(format, args...)}
+}
+
+// CodeOf extracts the classified code from an error.
+func CodeOf(err error) Code {
+	if err == nil {
+		return CodeNone
+	}
+	var target *Error
+	if errors.As(err, &target) {
+		return target.Code
+	}
+	return CodeRecoveryRequired
+}
+
+// DetailOf returns a short safe detail for an error (never paths).
+func DetailOf(err error) string {
+	if err == nil {
+		return ""
+	}
+	var target *Error
+	if errors.As(err, &target) && target.Detail != "" {
+		return target.Detail
+	}
+	return "处理失败"
+}
+
+// Rate is an exact rational frame rate (frames per second = Num/Den).
+type Rate struct {
+	Num int64 `json:"num"`
+	Den int64 `json:"den"`
+}
+
+func (r Rate) String() string { return fmt.Sprintf("%d/%d", r.Num, r.Den) }
+
+func (r Rate) valid() bool { return r.Num > 0 && r.Den > 0 }
+
+// FrameDurationTicks returns floor(T*Den/Num) and whether it is exact.
+func (r Rate) frameTicks(timescale int64) (int64, int64, bool) {
+	num := timescale * r.Den
+	lo := num / r.Num
+	return lo, num % r.Num, num%r.Num == 0
+}
+
+// allowedRates is the closed whitelist for the first release. Rates are never
+// guessed from the H.264 profile or inherited from a batch.
+var allowedRates = []Rate{{Num: 2997, Den: 100}, {Num: 30000, Den: 1001}}
+
+// ParseRate parses an exact rational string such as "2997/100".
+func ParseRate(text string) (Rate, bool) {
+	parts := strings.Split(strings.TrimSpace(text), "/")
+	if len(parts) != 2 {
+		return Rate{}, false
+	}
+	num, ok1 := parsePositiveInt(parts[0])
+	den, ok2 := parsePositiveInt(parts[1])
+	if !ok1 || !ok2 {
+		return Rate{}, false
+	}
+	return Rate{Num: num, Den: den}, true
+}
+
+func parsePositiveInt(text string) (int64, bool) {
+	text = strings.TrimSpace(text)
+	if text == "" || len(text) > 12 {
+		return 0, false
+	}
+	var value int64
+	for _, r := range text {
+		if r < '0' || r > '9' {
+			return 0, false
+		}
+		value = value*10 + int64(r-'0')
+	}
+	return value, value > 0
+}
+
+func rateInWhitelist(rate Rate) bool {
+	for _, allowed := range allowedRates {
+		if allowed == rate {
+			return true
+		}
+	}
+	return false
+}
+
+// ---------------------------------------------------------------------------
+// ISO BMFF boxes
+// ---------------------------------------------------------------------------
+
+const (
+	mp4MaxMoovBytes  = 128 << 20
+	mp4MaxSamples    = 4_000_000
+	mp4MaxBoxCount   = 200_000
+	mp4MaxStsc       = 100_000
+	mp4MaxChunks     = 500_000
+	mp4MaxSourceSize = 64 << 30
+)
+
+type boxRef struct {
+	typ    string
+	offset int64 // absolute file offset of the box header
+	size   int64 // total box size including header
+	header int64
+	start  int // payload start within moov buffer (for nested boxes)
+	end    int
+}
+
+func (b boxRef) payloadSize() int64 { return b.size - b.header }
+
+func readTopBoxes(r io.ReaderAt, fileSize int64) ([]boxRef, error) {
+	var out []boxRef
+	var off int64
+	header := make([]byte, 16)
+	for off+8 <= fileSize {
+		if len(out) >= mp4MaxBoxCount {
+			return nil, failf(CodeCorrupt, "盒数量超出上限")
+		}
+		n, err := r.ReadAt(header[:8], off)
+		if err != nil && n < 8 {
+			return nil, failf(CodeCorrupt, "读取盒头失败")
+		}
+		size32 := binary.BigEndian.Uint32(header[:4])
+		typ := string(header[4:8])
+		size := int64(size32)
+		hdr := int64(8)
+		if size32 == 1 {
+			if n2, err2 := r.ReadAt(header[8:16], off+8); err2 != nil && n2 < 8 {
+				return nil, failf(CodeCorrupt, "读取 largesize 失败")
+			}
+			size = int64(binary.BigEndian.Uint64(header[8:16]))
+			hdr = 16
+		} else if size32 == 0 {
+			size = fileSize - off
+		}
+		if size < hdr {
+			return nil, failf(CodeCorrupt, "盒大小无效")
+		}
+		if off+size > fileSize {
+			if typ == "moov" {
+				return nil, failf(CodeCorrupt, "moov 被截断")
+			}
+			size = fileSize - off
+		}
+		out = append(out, boxRef{typ: typ, offset: off, size: size, header: hdr})
+		off += size
+	}
+	return out, nil
+}
+
+func parseChildBoxes(data []byte, start, end int) []boxRef {
+	var out []boxRef
+	off := start
+	for off+8 <= end {
+		if len(out) >= mp4MaxBoxCount {
+			break
+		}
+		size32 := binary.BigEndian.Uint32(data[off : off+4])
+		typ := string(data[off+4 : off+8])
+		size := int(size32)
+		hdr := 8
+		if size32 == 1 {
+			if off+16 > end {
+				break
+			}
+			large := binary.BigEndian.Uint64(data[off+8 : off+16])
+			if large > uint64(end-off) {
+				break
+			}
+			size = int(large)
+			hdr = 16
+		} else if size32 == 0 {
+			size = end - off
+		}
+		if size < hdr || off+size > end {
+			break
+		}
+		out = append(out, boxRef{typ: typ, start: off, end: off + size, header: int64(hdr)})
+		off += size
+	}
+	return out
+}
+
+func findChildBox(data []byte, start, end int, typ string) (boxRef, bool) {
+	for _, b := range parseChildBoxes(data, start, end) {
+		if b.typ == typ {
+			return b, true
+		}
+	}
+	return boxRef{}, false
+}
+
+func findPathBox(data []byte, start, end int, path ...string) (boxRef, bool) {
+	cur := boxRef{start: start, end: end}
+	ok := true
+	for _, part := range path {
+		cur, ok = findChildBox(data, cur.start+int(cur.header), cur.end, part)
+		if !ok {
+			return boxRef{}, false
+		}
+	}
+	return cur, true
+}
+
+// ---------------------------------------------------------------------------
+// Track / sample table parsing
+// ---------------------------------------------------------------------------
+
+type sttsEntry struct {
+	Count uint32
+	Delta uint32
+}
+
+type cttsEntry struct {
+	Count  uint32
+	Offset int32
+}
+
+type stscEntry struct {
+	FirstChunk      uint32
+	SamplesPerChunk uint32
+	SampleDescIndex uint32
+}
+
+type elstEntry struct {
+	SegmentDuration int64
+	MediaTime       int64
+	Rate            int32
+}
+
+type elstInfo struct {
+	Version int
+	Entries []elstEntry
+}
+
+type cttsInfo struct {
+	Version int
+	Entries []cttsEntry
+	Total   int64
+	Min     int64
+	Max     int64
+	NonZero bool
+}
+
+type avcConfig struct {
+	Version      byte
+	Profile      byte
+	Compat       byte
+	Level        byte
+	LengthSize   int
+	SPS          [][]byte
+	PPS          [][]byte
+	Extension    []byte
+	Raw          []byte
+	HasExtension bool
+}
+
+type trackBox struct {
+	handler    string
+	mdhdTS     int64
+	mdhdDur    int64
+	elst       *elstInfo
+	stts       []sttsEntry
+	sttsCount  int64
+	sttsTicks  int64
+	ctts       *cttsInfo
+	sampleSize uint32
+	sampleCnt  int64
+	sizes      []uint32
+	stsc       []stscEntry
+	chunks     []int64
+	avcC       *avcConfig
+	codec      string
+	width      int32
+	height     int32
+	audioRate  int64
+	audioChan  int
+	esds       []byte
+	drefSelf   bool
+	hasDref    bool
+}
+
+type mvhdInfo struct {
+	Timescale int64
+	Duration  int64
+}
+
+func parseFullBoxVersion(payload []byte) int {
+	if len(payload) < 4 {
+		return -1
+	}
+	return int(payload[0])
+}
+
+func parseMvhd(moov []byte, ref boxRef) (mvhdInfo, error) {
+	payload := moov[ref.start+int(ref.header) : ref.end]
+	ver := parseFullBoxVersion(payload)
+	var ts, dur int64
+	if ver == 1 {
+		if len(payload) < 32 {
+			return mvhdInfo{}, failf(CodeCorrupt, "mvhd 过短")
+		}
+		ts = int64(binary.BigEndian.Uint32(payload[20:24]))
+		dur = int64(binary.BigEndian.Uint64(payload[24:32]))
+	} else {
+		if len(payload) < 20 {
+			return mvhdInfo{}, failf(CodeCorrupt, "mvhd 过短")
+		}
+		ts = int64(binary.BigEndian.Uint32(payload[12:16]))
+		dur = int64(binary.BigEndian.Uint32(payload[16:20]))
+	}
+	return mvhdInfo{Timescale: ts, Duration: dur}, nil
+}
+
+func parseMdhd(moov []byte, ref boxRef) (int64, int64, error) {
+	payload := moov[ref.start+int(ref.header) : ref.end]
+	if len(payload) < 20 {
+		return 0, 0, failf(CodeCorrupt, "mdhd 过短")
+	}
+	if payload[0] == 1 {
+		if len(payload) < 36 {
+			return 0, 0, failf(CodeCorrupt, "mdhd v1 过短")
+		}
+		return int64(binary.BigEndian.Uint32(payload[20:24])), int64(binary.BigEndian.Uint64(payload[24:32])), nil
+	}
+	return int64(binary.BigEndian.Uint32(payload[12:16])), int64(binary.BigEndian.Uint32(payload[16:20])), nil
+}
+
+func parseElst(moov []byte, ref boxRef) (*elstInfo, error) {
+	payload := moov[ref.start+int(ref.header) : ref.end]
+	if len(payload) < 8 {
+		return nil, failf(CodeCorrupt, "elst 过短")
+	}
+	ver := int(payload[0])
+	count := int(binary.BigEndian.Uint32(payload[4:8]))
+	entrySize := 12
+	if ver == 1 {
+		entrySize = 20
+	}
+	if count < 0 || count > 64 || 8+count*entrySize > len(payload) {
+		return nil, failf(CodeCorrupt, "elst 条目异常")
+	}
+	info := &elstInfo{Version: ver}
+	for i := 0; i < count; i++ {
+		base := 8 + i*entrySize
+		var segDur, mediaTime int64
+		var rate int32
+		if ver == 1 {
+			segDur = int64(binary.BigEndian.Uint64(payload[base : base+8]))
+			mediaTime = int64(binary.BigEndian.Uint64(payload[base+8 : base+16]))
+			rate = int32(binary.BigEndian.Uint32(payload[base+16 : base+20]))
+		} else {
+			segDur = int64(binary.BigEndian.Uint32(payload[base : base+4]))
+			mediaTime = int64(int32(binary.BigEndian.Uint32(payload[base+4 : base+8])))
+			rate = int32(binary.BigEndian.Uint32(payload[base+8 : base+12]))
+		}
+		info.Entries = append(info.Entries, elstEntry{SegmentDuration: segDur, MediaTime: mediaTime, Rate: rate})
+	}
+	return info, nil
+}
+
+func parseStts(moov []byte, ref boxRef) ([]sttsEntry, int64, int64, error) {
+	payload := moov[ref.start+int(ref.header) : ref.end]
+	if len(payload) < 8 {
+		return nil, 0, 0, failf(CodeCorrupt, "stts 过短")
+	}
+	count := int(binary.BigEndian.Uint32(payload[4:8]))
+	if count < 0 || count > mp4MaxBoxCount || 8+count*8 > len(payload) {
+		return nil, 0, 0, failf(CodeCorrupt, "stts 条目异常")
+	}
+	entries := make([]sttsEntry, 0, count)
+	var totalCount, totalTicks int64
+	for i := 0; i < count; i++ {
+		at := 8 + i*8
+		c := binary.BigEndian.Uint32(payload[at : at+4])
+		d := binary.BigEndian.Uint32(payload[at+4 : at+8])
+		entries = append(entries, sttsEntry{Count: c, Delta: d})
+		totalCount += int64(c)
+		totalTicks += int64(c) * int64(d)
+		if totalCount > mp4MaxSamples || totalTicks < 0 {
+			return nil, 0, 0, failf(CodeCorrupt, "stts 样本数异常")
+		}
+	}
+	return entries, totalCount, totalTicks, nil
+}
+
+func parseCtts(moov []byte, ref boxRef, sampleCount int64) (*cttsInfo, error) {
+	payload := moov[ref.start+int(ref.header) : ref.end]
+	if len(payload) < 8 {
+		return nil, failf(CodeCorrupt, "ctts 过短")
+	}
+	ver := int(payload[0])
+	if ver != 0 && ver != 1 {
+		return nil, failf(CodeCorrupt, "ctts 版本不受支持")
+	}
+	count := int(binary.BigEndian.Uint32(payload[4:8]))
+	if count < 0 || 8+count*8 > len(payload) {
+		return nil, failf(CodeCorrupt, "ctts 条目异常")
+	}
+	info := &cttsInfo{Version: ver, Min: math.MaxInt64, Max: math.MinInt64}
+	for i := 0; i < count; i++ {
+		at := 8 + i*8
+		c := binary.BigEndian.Uint32(payload[at : at+4])
+		var off int32
+		if ver == 1 {
+			off = int32(binary.BigEndian.Uint32(payload[at+4 : at+8]))
+		} else {
+			off = int32(binary.BigEndian.Uint32(payload[at+4 : at+8]))
+		}
+		info.Entries = append(info.Entries, cttsEntry{Count: c, Offset: off})
+		info.Total += int64(c)
+		if int64(off) < info.Min {
+			info.Min = int64(off)
+		}
+		if int64(off) > info.Max {
+			info.Max = int64(off)
+		}
+		if off != 0 {
+			info.NonZero = true
+		}
+		if info.Total > mp4MaxSamples {
+			return nil, failf(CodeCorrupt, "ctts 样本数异常")
+		}
+	}
+	if count == 0 {
+		info.Min = 0
+		info.Max = 0
+	}
+	if sampleCount >= 0 && info.Total != sampleCount {
+		return nil, failf(CodeCorrupt, "ctts 样本数与 stsz 不一致")
+	}
+	return info, nil
+}
+
+func parseStsz(moov []byte, ref boxRef) (uint32, int64, []uint32, error) {
+	payload := moov[ref.start+int(ref.header) : ref.end]
+	if len(payload) < 12 {
+		return 0, 0, nil, failf(CodeCorrupt, "stsz 过短")
+	}
+	sampleSize := binary.BigEndian.Uint32(payload[4:8])
+	count := int64(binary.BigEndian.Uint32(payload[8:12]))
+	if count < 0 || count > mp4MaxSamples {
+		return 0, 0, nil, failf(CodeCorrupt, "stsz 样本数异常")
+	}
+	if sampleSize != 0 {
+		return sampleSize, count, nil, nil
+	}
+	if int64(len(payload)-12) < count*4 {
+		return 0, 0, nil, failf(CodeCorrupt, "stsz 表被截断")
+	}
+	sizes := make([]uint32, count)
+	for i := int64(0); i < count; i++ {
+		at := 12 + int(i)*4
+		sizes[i] = binary.BigEndian.Uint32(payload[at : at+4])
+	}
+	return 0, count, sizes, nil
+}
+
+func parseStsc(moov []byte, ref boxRef) ([]stscEntry, error) {
+	payload := moov[ref.start+int(ref.header) : ref.end]
+	if len(payload) < 8 {
+		return nil, failf(CodeCorrupt, "stsc 过短")
+	}
+	count := int(binary.BigEndian.Uint32(payload[4:8]))
+	if count < 0 || count > mp4MaxStsc || 8+count*12 > len(payload) {
+		return nil, failf(CodeCorrupt, "stsc 条目异常")
+	}
+	out := make([]stscEntry, 0, count)
+	for i := 0; i < count; i++ {
+		at := 8 + i*12
+		out = append(out, stscEntry{
+			FirstChunk:      binary.BigEndian.Uint32(payload[at : at+4]),
+			SamplesPerChunk: binary.BigEndian.Uint32(payload[at+4 : at+8]),
+			SampleDescIndex: binary.BigEndian.Uint32(payload[at+8 : at+12]),
+		})
+	}
+	return out, nil
+}
+
+func parseChunks(moov []byte, stco, co64 *boxRef) ([]int64, error) {
+	var ref boxRef
+	wide := false
+	if stco != nil {
+		ref = *stco
+	} else if co64 != nil {
+		ref = *co64
+		wide = true
+	} else {
+		return nil, nil
+	}
+	payload := moov[ref.start+int(ref.header) : ref.end]
+	if len(payload) < 8 {
+		return nil, failf(CodeCorrupt, "stco 过短")
+	}
+	count := int(binary.BigEndian.Uint32(payload[4:8]))
+	if count < 0 || count > mp4MaxChunks {
+		return nil, failf(CodeCorrupt, "stco 条目异常")
+	}
+	out := make([]int64, 0, count)
+	if wide {
+		if 8+count*8 > len(payload) {
+			return nil, failf(CodeCorrupt, "co64 被截断")
+		}
+		for i := 0; i < count; i++ {
+			at := 8 + i*8
+			out = append(out, int64(binary.BigEndian.Uint64(payload[at:at+8])))
+		}
+	} else {
+		if 8+count*4 > len(payload) {
+			return nil, failf(CodeCorrupt, "stco 被截断")
+		}
+		for i := 0; i < count; i++ {
+			at := 8 + i*4
+			out = append(out, int64(binary.BigEndian.Uint32(payload[at:at+4])))
+		}
+	}
+	return out, nil
+}
+
+func parseStsd(moov []byte, ref boxRef, track *trackBox) error {
+	payload := moov[ref.start+int(ref.header) : ref.end]
+	if len(payload) < 8 {
+		return nil
+	}
+	count := int(binary.BigEndian.Uint32(payload[4:8]))
+	if count < 1 || count > 8 {
+		return failf(CodeUnsupportedTracks, "样本描述数量异常")
+	}
+	entries := parseChildBoxes(payload, 8, len(payload))
+	if len(entries) == 0 {
+		return failf(CodeCorrupt, "stsd 样本描述缺失")
+	}
+	entry := entries[0]
+	track.codec = entry.typ
+	switch entry.typ {
+	case "avc1":
+		if entry.end-entry.start < 8+78 {
+			return failf(CodeCorrupt, "avc1 样本描述过短")
+		}
+		track.width = int32(binary.BigEndian.Uint16(payload[entry.start+8+24 : entry.start+8+26]))
+		track.height = int32(binary.BigEndian.Uint16(payload[entry.start+8+26 : entry.start+8+28]))
+		children := parseChildBoxes(payload, entry.start+8+78, entry.end)
+		for _, child := range children {
+			if child.typ == "avcC" {
+				cfg, err := parseAvcC(payload[child.start+int(child.header) : child.end])
+				if err != nil {
+					return err
+				}
+				track.avcC = cfg
+				break
+			}
+		}
+		if track.avcC == nil {
+			return failf(CodeUnsupportedVideo, "缺少 avcC 配置")
+		}
+	case "mp4a":
+		// AudioSampleEntry: 8 bytes box header + 28 bytes fixed fields.
+		if entry.end-entry.start < 8+28 {
+			return failf(CodeCorrupt, "mp4a 样本描述过短")
+		}
+		track.audioChan = int(binary.BigEndian.Uint16(payload[entry.start+8+16 : entry.start+8+18]))
+		track.audioRate = int64(binary.BigEndian.Uint32(payload[entry.start+8+24 : entry.start+8+28]) >> 16)
+		children := parseChildBoxes(payload, entry.start+8+28, entry.end)
+		for _, child := range children {
+			if child.typ == "esds" {
+				track.esds = append([]byte(nil), payload[child.start+int(child.header):child.end]...)
+			}
+		}
+	default:
+		// Recorded so Probe can classify unsupported codecs.
+	}
+	return nil
+}
+
+func parseAvcC(payload []byte) (*avcConfig, error) {
+	if len(payload) < 7 {
+		return nil, failf(CodeUnsupportedVideo, "avcC 过短")
+	}
+	cfg := &avcConfig{
+		Version:    payload[0],
+		Profile:    payload[1],
+		Compat:     payload[2],
+		Level:      payload[3],
+		LengthSize: int(payload[4]&0x03) + 1,
+		Raw:        append([]byte(nil), payload...),
+	}
+	if cfg.Version != 1 || cfg.LengthSize != 4 {
+		return nil, failf(CodeUnsupportedVideo, "avcC 版本或 NAL 长度字段不受支持")
+	}
+	pos := 6
+	spsCount := int(payload[5] & 0x1f)
+	for i := 0; i < spsCount; i++ {
+		if pos+2 > len(payload) {
+			return nil, failf(CodeCorrupt, "avcC SPS 长度缺失")
+		}
+		n := int(binary.BigEndian.Uint16(payload[pos : pos+2]))
+		pos += 2
+		if n <= 0 || pos+n > len(payload) {
+			return nil, failf(CodeCorrupt, "avcC SPS 越界")
+		}
+		cfg.SPS = append(cfg.SPS, append([]byte(nil), payload[pos:pos+n]...))
+		pos += n
+	}
+	if pos >= len(payload) {
+		return nil, failf(CodeCorrupt, "avcC PPS 计数缺失")
+	}
+	ppsCount := int(payload[pos])
+	pos++
+	for i := 0; i < ppsCount; i++ {
+		if pos+2 > len(payload) {
+			return nil, failf(CodeCorrupt, "avcC PPS 长度缺失")
+		}
+		n := int(binary.BigEndian.Uint16(payload[pos : pos+2]))
+		pos += 2
+		if n <= 0 || pos+n > len(payload) {
+			return nil, failf(CodeCorrupt, "avcC PPS 越界")
+		}
+		cfg.PPS = append(cfg.PPS, append([]byte(nil), payload[pos:pos+n]...))
+		pos += n
+	}
+	if pos < len(payload) {
+		rest := payload[pos:]
+		cfg.Extension = append([]byte(nil), rest...)
+		cfg.HasExtension = len(rest) > 0
+	}
+	return cfg, nil
+}
+
+func avcDefaultExtension(ext []byte) bool {
+	// ISO/IEC 14496-15 High-profile avcC extension defaults:
+	// chroma_format=1 (0xFD), bit_depth_luma_minus8=0 (0xF8),
+	// bit_depth_chroma_minus8=0 (0xF8), numOfSequenceParameterSetExt=0.
+	if len(ext) == 0 {
+		return true
+	}
+	return len(ext) == 4 && ext[0] == 0xFD && ext[1] == 0xF8 && ext[2] == 0xF8 && ext[3] == 0x00
+}
+
+func parseTracks(moov []byte) ([]*trackBox, error) {
+	var tracks []*trackBox
+	for _, trakRef := range parseChildBoxes(moov, 0, len(moov)) {
+		if trakRef.typ != "trak" {
+			continue
+		}
+		mdiaRef, ok := findChildBox(moov, trakRef.start+int(trakRef.header), trakRef.end, "mdia")
+		if !ok {
+			continue
+		}
+		hdlrRef, ok := findChildBox(moov, mdiaRef.start+int(mdiaRef.header), mdiaRef.end, "hdlr")
+		if !ok {
+			continue
+		}
+		hdlrPayload := moov[hdlrRef.start+int(hdlrRef.header) : hdlrRef.end]
+		if len(hdlrPayload) < 12 {
+			continue
+		}
+		track := &trackBox{handler: string(hdlrPayload[8:12])}
+
+		// dref self-contained check (minf/dinf/dref).
+		if minf, ok := findChildBox(moov, mdiaRef.start+int(mdiaRef.header), mdiaRef.end, "minf"); ok {
+			if dref, ok := findPathBox(moov, minf.start+int(minf.header), minf.end, "dinf", "dref"); ok {
+				payload := moov[dref.start+int(dref.header) : dref.end]
+				if len(payload) >= 8 {
+					entries := parseChildBoxes(payload, 8, len(payload))
+					track.hasDref = true
+					track.drefSelf = true
+					for _, e := range entries {
+						flags := uint32(0)
+						if len(payload) >= e.start+int(e.header)+4 {
+							ep := payload[e.start+int(e.header) : e.start+int(e.header)+4]
+							flags = binary.BigEndian.Uint32(ep) & 0xffffff
+						}
+						if e.typ != "url " || flags&0x01 == 0 {
+							track.drefSelf = false
+						}
+					}
+				}
+			}
+		}
+
+		if mdhdRef, ok := findChildBox(moov, mdiaRef.start+int(mdiaRef.header), mdiaRef.end, "mdhd"); ok {
+			ts, dur, err := parseMdhd(moov, mdhdRef)
+			if err != nil {
+				return nil, err
+			}
+			track.mdhdTS = ts
+			track.mdhdDur = dur
+		}
+		if edtsRef, ok := findChildBox(moov, trakRef.start+int(trakRef.header), trakRef.end, "edts"); ok {
+			if elstRef, ok := findChildBox(moov, edtsRef.start+int(edtsRef.header), edtsRef.end, "elst"); ok {
+				info, err := parseElst(moov, elstRef)
+				if err != nil {
+					return nil, err
+				}
+				track.elst = info
+			}
+		}
+		minfRef, ok := findChildBox(moov, mdiaRef.start+int(mdiaRef.header), mdiaRef.end, "minf")
+		if !ok {
+			return nil, failf(CodeCorrupt, "minf 缺失")
+		}
+		stblRef, ok := findChildBox(moov, minfRef.start+int(minfRef.header), minfRef.end, "stbl")
+		if !ok {
+			return nil, failf(CodeCorrupt, "stbl 缺失")
+		}
+		stblStart := stblRef.start + int(stblRef.header)
+		var stszRef, cttsRef, stcoRef, co64Ref, stscRef, stsdRef, sttsRef *boxRef
+		for _, child := range parseChildBoxes(moov, stblStart, stblRef.end) {
+			c := child
+			switch c.typ {
+			case "stsd":
+				stsdRef = &c
+			case "stts":
+				sttsRef = &c
+			case "ctts":
+				cttsRef = &c
+			case "stsz":
+				stszRef = &c
+			case "stsc":
+				stscRef = &c
+			case "stco":
+				stcoRef = &c
+			case "co64":
+				co64Ref = &c
+			}
+		}
+		if stsdRef == nil {
+			return nil, failf(CodeCorrupt, "stsd 缺失")
+		}
+		if err := parseStsd(moov, *stsdRef, track); err != nil {
+			return nil, err
+		}
+		if sttsRef != nil {
+			stts, count, ticks, err := parseStts(moov, *sttsRef)
+			if err != nil {
+				return nil, err
+			}
+			track.stts = stts
+			track.sttsCount = count
+			track.sttsTicks = ticks
+		} else if track.handler == "vide" {
+			return nil, failf(CodeCorrupt, "stts 缺失")
+		}
+		if stszRef != nil {
+			sampleSize, sampleCnt, sizes, err := parseStsz(moov, *stszRef)
+			if err != nil {
+				return nil, err
+			}
+			track.sampleSize = sampleSize
+			track.sampleCnt = sampleCnt
+			track.sizes = sizes
+		} else if track.handler == "vide" {
+			return nil, failf(CodeCorrupt, "stsz 缺失")
+		}
+		if track.handler == "vide" && cttsRef != nil {
+			ctts, err := parseCtts(moov, *cttsRef, track.sampleCnt)
+			if err != nil {
+				return nil, err
+			}
+			track.ctts = ctts
+		}
+		if stscRef != nil {
+			stsc, err := parseStsc(moov, *stscRef)
+			if err != nil {
+				return nil, err
+			}
+			track.stsc = stsc
+		}
+		chunks, err := parseChunks(moov, stcoRef, co64Ref)
+		if err != nil {
+			return nil, err
+		}
+		track.chunks = chunks
+		tracks = append(tracks, track)
+	}
+	return tracks, nil
+}
+
+// mvhdTimescale finds the movie timescale.
+func mvhdTimescale(moov []byte) (int64, error) {
+	ref, ok := findChildBox(moov, 0, len(moov), "mvhd")
+	if !ok {
+		return 0, failf(CodeCorrupt, "mvhd 缺失")
+	}
+	info, err := parseMvhd(moov, ref)
+	if err != nil {
+		return 0, err
+	}
+	if info.Timescale <= 0 {
+		return 0, failf(CodeCorrupt, "mvhd timescale 无效")
+	}
+	return info.Timescale, nil
+}
+
+// ---------------------------------------------------------------------------
+// Sample iteration / AU hashes
+// ---------------------------------------------------------------------------
+
+// forEachSample enumerates MP4 samples in decode order across stsc/stco/stsz.
+func (t *trackBox) forEachSample(fileSize int64, fn func(index int, offset int64, size int32) error) error {
+	if t.sampleCnt <= 0 || len(t.stsc) == 0 || len(t.chunks) == 0 {
+		return failf(CodeCorrupt, "样本表为空")
+	}
+	stscIndex := 0
+	var sampleIndex int64
+	for chunkIndex := 1; chunkIndex <= len(t.chunks) && sampleIndex < t.sampleCnt; chunkIndex++ {
+		for stscIndex+1 < len(t.stsc) && int64(t.stsc[stscIndex+1].FirstChunk) <= int64(chunkIndex) {
+			stscIndex++
+		}
+		if int64(t.stsc[stscIndex].FirstChunk) > int64(chunkIndex) {
+			break
+		}
+		perChunk := int64(t.stsc[stscIndex].SamplesPerChunk)
+		if perChunk <= 0 {
+			return failf(CodeCorrupt, "stsc 样本数无效")
+		}
+		off := t.chunks[chunkIndex-1]
+		for j := int64(0); j < perChunk && sampleIndex < t.sampleCnt; j++ {
+			size := t.sampleSize
+			if t.sampleSize == 0 {
+				if sampleIndex >= int64(len(t.sizes)) {
+					return failf(CodeCorrupt, "stsz 表不完整")
+				}
+				size = t.sizes[sampleIndex]
+			}
+			if size <= 0 || off < 0 || off+int64(size) > fileSize {
+				return failf(CodeCorrupt, "样本范围越界")
+			}
+			if err := fn(int(sampleIndex), off, int32(size)); err != nil {
+				return err
+			}
+			off += int64(size)
+			sampleIndex++
+		}
+	}
+	if sampleIndex != t.sampleCnt {
+		return failf(CodeCorrupt, "样本映射不完整")
+	}
+	return nil
+}
+
+func (t *trackBox) sampleSizeAt(index int64) (int32, bool) {
+	if t.sampleSize > 0 {
+		return int32(t.sampleSize), true
+	}
+	if index < 0 || index >= int64(len(t.sizes)) {
+		return 0, false
+	}
+	return int32(t.sizes[index]), true
+}
+
+// auDigester hashes length-prefixed NAL units of one access unit, ignoring
+// byte-identical SPS/PPS parameter sets that the Annex B round trip duplicated
+// in-band (the avcC parameter sets must match separately).
+type auDigester struct {
+	lengthSize int
+	params     map[string]bool
+	auHash     [32]byte
+}
+
+func newAUDigester(cfg *avcConfig) *auDigester {
+	d := &auDigester{lengthSize: cfg.LengthSize, params: map[string]bool{}}
+	for _, nal := range append(append([][]byte{}, cfg.SPS...), cfg.PPS...) {
+		d.params[string(nal)] = true
+	}
+	return d
+}
+
+func (d *auDigester) digestSample(buf []byte) ([32]byte, error) {
+	h := sha256.New()
+	pos := 0
+	for pos+d.lengthSize <= len(buf) {
+		n := 0
+		for i := 0; i < d.lengthSize; i++ {
+			n = (n << 8) | int(buf[pos+i])
+		}
+		pos += d.lengthSize
+		if n <= 0 || pos+n > len(buf) {
+			return [32]byte{}, failf(CodeCorrupt, "NAL 长度越界")
+		}
+		nal := buf[pos : pos+n]
+		pos += n
+		if len(nal) > 0 && (nal[0]&0x1f == 7 || nal[0]&0x1f == 8) && d.params[string(nal)] {
+			continue
+		}
+		var lenBuf [4]byte
+		binary.BigEndian.PutUint32(lenBuf[:], uint32(len(nal)))
+		h.Write(lenBuf[:])
+		h.Write(nal)
+	}
+	if pos != len(buf) {
+		return [32]byte{}, failf(CodeCorrupt, "样本尾部存在不完整 NAL 长度")
+	}
+	var out [32]byte
+	copy(out[:], h.Sum(nil))
+	return out, nil
+}
+
+// avcParamsCompatible compares SPS/PPS by content and rejects unknown changes.
+func avcParamsCompatible(src, cand *avcConfig) bool {
+	if src == nil || cand == nil {
+		return src == nil && cand == nil
+	}
+	if src.Profile != cand.Profile || src.Compat != cand.Compat || src.Level != cand.Level {
+		return false
+	}
+	sameList := func(a, b [][]byte) bool {
+		if len(a) != len(b) {
+			return false
+		}
+		for i := range a {
+			if string(a[i]) != string(b[i]) {
+				return false
+			}
+		}
+		return true
+	}
+	if !sameList(src.SPS, cand.SPS) || !sameList(src.PPS, cand.PPS) {
+		return false
+	}
+	if src.HasExtension || cand.HasExtension {
+		if !avcDefaultExtension(src.Extension) || !avcDefaultExtension(cand.Extension) {
+			if string(src.Extension) != string(cand.Extension) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// ---------------------------------------------------------------------------
+// Timing validation
+// ---------------------------------------------------------------------------
+
+type rateEvidence struct {
+	Rate          Rate
+	TicksPerFrame int64
+	Exact         bool
+	WorstDriftNum int64 // numerator of ticks drift scaled by Num (diff <= Num means <= 1 tick)
+}
+
+// analyzeVideoStts checks Σcount=N, delta>0 and cumulative prefix tolerance for
+// a candidate rate. It only accepts constant or adjacent rounding deltas.
+func analyzeVideoStts(track *trackBox, rate Rate) (*rateEvidence, error) {
+	if track == nil || track.mdhdTS <= 0 {
+		return nil, failf(CodeCorrupt, "视频时基无效")
+	}
+	if track.sttsCount <= 0 || track.sttsCount != track.sampleCnt {
+		return nil, failf(CodeCorrupt, "stts 与 stsz 样本数不一致")
+	}
+	if track.sttsTicks <= 0 {
+		return nil, failf(CodeCorrupt, "stts 时长无效")
+	}
+	lo, rem, exact := rate.frameTicks(track.mdhdTS)
+	hi := lo
+	if rem != 0 {
+		hi = lo + 1
+	}
+	var prefix int64
+	var k int64
+	var worst int64
+	for _, entry := range track.stts {
+		if entry.Delta == 0 {
+			return nil, failf(CodeCorrupt, "stts delta 为 0")
+		}
+		if int64(entry.Delta) != lo && int64(entry.Delta) != hi {
+			return nil, failf(CodeRateUncertain, "样本时长与帧率不符")
+		}
+		for i := uint32(0); i < entry.Count; i++ {
+			prefix += int64(entry.Delta)
+			k++
+			// |prefix - k*T*den/num| <= 1 tick <=> |prefix*num - k*T*den| <= num
+			diff := prefix*rate.Num - k*track.mdhdTS*rate.Den
+			if diff < 0 {
+				diff = -diff
+			}
+			if diff > rate.Num {
+				return nil, failf(CodeRateUncertain, "累计时间戳误差超出 1 tick")
+			}
+			if diff > worst {
+				worst = diff
+			}
+			if k > mp4MaxSamples {
+				return nil, failf(CodeRateUncertain, "样本数超出上限")
+			}
+		}
+	}
+	return &rateEvidence{Rate: rate, TicksPerFrame: lo, Exact: exact && len(track.stts) == 1 && track.stts[0].Count > 0, WorstDriftNum: worst}, nil
+}
+
+// exactConstantRate returns the exact rate when the sample table has one
+// constant delta and the timescale/delta ratio is one of the whitelisted rates.
+func exactConstantRate(track *trackBox) (Rate, bool) {
+	if len(track.stts) != 1 || track.stts[0].Delta == 0 {
+		return Rate{}, false
+	}
+	rate := Rate{Num: track.mdhdTS, Den: int64(track.stts[0].Delta)}
+	g := gcd(rate.Num, rate.Den)
+	rate.Num /= g
+	rate.Den /= g
+	if rateInWhitelist(rate) {
+		return rate, true
+	}
+	return Rate{}, false
+}
+
+func gcd(a, b int64) int64 {
+	if a < 0 {
+		a = -a
+	}
+	if b < 0 {
+		b = -b
+	}
+	for b != 0 {
+		a, b = b, a%b
+	}
+	return a
+}
+
+// rateUniqueness resolves the allowed rate. Multiple candidates that only fall
+// within tolerance require exact unique timebase evidence (constant exact ratio
+// or exact avg/r frame rates agreeing) or the probe rejects with RATE_UNCERTAIN.
+func rateUniqueness(track *trackBox, avgRate, rRate string) (Rate, error) {
+	var matched []Rate
+	var evidence []*rateEvidence
+	for _, candidate := range allowedRates {
+		ev, err := analyzeVideoStts(track, candidate)
+		if err == nil {
+			matched = append(matched, candidate)
+			evidence = append(evidence, ev)
+		}
+	}
+	if len(matched) == 0 {
+		return Rate{}, failf(CodeRateUncertain, "无法用整数样本表唯一确定帧率（VFR 或时间跳变）")
+	}
+	if len(matched) == 1 {
+		ev := evidence[0]
+		// Cross-check exact ffprobe frame rates when they parse as rationals.
+		if avg, ok := ParseRate(avgRate); ok && avg != ev.Rate {
+			if r, ok2 := ParseRate(rRate); ok2 && r == ev.Rate {
+				return ev.Rate, nil
+			}
+			return Rate{}, failf(CodeRateUncertain, "帧率证据冲突")
+		}
+		return ev.Rate, nil
+	}
+	// Two allowed rates fell within the tolerance (short clips can do this).
+	if exact, ok := exactConstantRate(track); ok {
+		avg, avgOK := ParseRate(avgRate)
+		rr, rOK := ParseRate(rRate)
+		if (avgOK && avg != exact) || (rOK && rr != exact) {
+			return Rate{}, failf(CodeRateUncertain, "帧率证据冲突")
+		}
+		return exact, nil
+	}
+	avg, avgOK := ParseRate(avgRate)
+	rr, rOK := ParseRate(rRate)
+	if avgOK && rOK && avg == rr && rateInWhitelist(avg) {
+		for _, candidate := range matched {
+			if candidate == avg {
+				return avg, nil
+			}
+		}
+	}
+	return Rate{}, failf(CodeRateUncertain, "帧率候选不唯一且缺少精确时基证据")
+}
+
+// validateVideoEdit enforces the strict source edit-list rule.
+func validateVideoEdit(track *trackBox, movieTimescale int64, rate Rate) error {
+	if track.elst == nil {
+		return nil
+	}
+	if len(track.elst.Entries) != 1 {
+		return failf(CodeEditUnsafe, "视频轨包含多段或空剪辑")
+	}
+	entry := track.elst.Entries[0]
+	if entry.Rate != 0x00010000 {
+		return failf(CodeEditUnsafe, "视频编辑速率不为 1")
+	}
+	if entry.MediaTime != 0 {
+		return failf(CodeEditUnsafe, "视频编辑起点非零")
+	}
+	if entry.SegmentDuration <= 0 {
+		return failf(CodeEditUnsafe, "视频编辑时长为空")
+	}
+	// Full length within 1 movie tick: segment_duration*movie_ts vs N*T*den/num.
+	expectedNum := track.sttsTicks * movieTimescale // in media tick * movie ts
+	actualNum := entry.SegmentDuration * track.mdhdTS
+	diff := expectedNum - actualNum
+	if diff < 0 {
+		diff = -diff
+	}
+	if diff > track.mdhdTS {
+		return failf(CodeEditUnsafe, "视频编辑时长与样本表不一致")
+	}
+	_ = rate
+	return nil
+}
+
+// validateAudioEdit checks the AAC edit list against priming/tail-padding
+// evidence. media_time must equal the first packet skip_samples and the
+// segment must cover totalSamples - mediaTime - tailDiscard within 1 audio tick.
+func validateAudioEdit(elst *elstInfo, audioTimescale, movieTimescale, totalSamples, priming, tailDiscard int64) error {
+	if audioTimescale <= 0 || movieTimescale <= 0 {
+		return failf(CodeCorrupt, "音频时基无效")
+	}
+	if elst == nil {
+		if priming != 0 || tailDiscard != 0 {
+			return failf(CodeEditUnsafe, "音频存在无编辑表解释的 priming/padding")
+		}
+		return nil
+	}
+	if len(elst.Entries) != 1 {
+		return failf(CodeEditUnsafe, "音频轨包含多段或空剪辑")
+	}
+	entry := elst.Entries[0]
+	if entry.Rate != 0x00010000 || entry.MediaTime < 0 {
+		return failf(CodeEditUnsafe, "音频编辑表不安全")
+	}
+	if entry.MediaTime != priming {
+		return failf(CodeEditUnsafe, "音频编辑起点与 priming 不一致")
+	}
+	if totalSamples <= 0 {
+		return failf(CodeCorrupt, "音频总采样数无效")
+	}
+	effective := totalSamples - priming - tailDiscard
+	if effective <= 0 {
+		return failf(CodeEditUnsafe, "音频有效采样为空")
+	}
+	// segment_duration is in movie timescale; convert to audio ticks.
+	segTicks := (entry.SegmentDuration*audioTimescale + movieTimescale/2) / movieTimescale
+	diff := segTicks - effective
+	if diff < 0 {
+		diff = -diff
+	}
+	// 1 audio tick + one movie-timescale tick (edit durations are stored in
+	// the movie timescale, e.g. 1 ms = 48 ticks at 48 kHz).
+	tolerance := int64(1) + (audioTimescale + movieTimescale - 1) / movieTimescale
+	if diff > tolerance {
+		return failf(CodeEditUnsafe, "音频编辑时长无法由 priming/padding 解释")
+	}
+	return nil
+}
+
+// displayTimeline maps candidate samples (decode order DTS + ctts - edit) to
+// display ticks and validates the exact sorted timeline against i/fps.
+// Tolerance is 2 ms + 1 output tick (accounts for MKV millisecond rounding).
+func displayTimeline(track *trackBox, rate Rate) (first, last int64, worstDriftTicks float64, duplicates int, err error) {
+	if track.ctts == nil {
+		return 0, 0, 0, 0, failf(CodePTSInvalid, "候选缺少 ctts")
+	}
+	if track.sttsCount != track.sampleCnt || track.ctts.Total != track.sampleCnt {
+		return 0, 0, 0, 0, failf(CodePTSInvalid, "候选样本计数不一致")
+	}
+	if track.mdhdTS <= 0 {
+		return 0, 0, 0, 0, failf(CodePTSInvalid, "候选时基无效")
+	}
+	n := int(track.sampleCnt)
+	if n <= 0 || n > mp4MaxSamples {
+		return 0, 0, 0, 0, failf(CodePTSInvalid, "候选样本数异常")
+	}
+	mediaTime := int64(0)
+	if track.elst != nil {
+		if len(track.elst.Entries) != 1 || track.elst.Entries[0].Rate != 0x00010000 {
+			return 0, 0, 0, 0, failf(CodePTSInvalid, "候选编辑表不受支持")
+		}
+		mediaTime = track.elst.Entries[0].MediaTime
+	}
+	// Expand DTS + ctts offsets per sample.
+	pts := make([]int64, 0, n)
+	var dts int64
+	cttsPos := 0
+	var cttsLeft int64
+	if len(track.ctts.Entries) == 0 {
+		return 0, 0, 0, 0, failf(CodePTSInvalid, "候选 ctts 为空")
+	}
+	cttsLeft = int64(track.ctts.Entries[0].Count)
+	curOff := int64(track.ctts.Entries[0].Offset)
+	for _, entry := range track.stts {
+		for i := uint32(0); i < entry.Count; i++ {
+			for cttsLeft == 0 {
+				cttsPos++
+				if cttsPos >= len(track.ctts.Entries) {
+					return 0, 0, 0, 0, failf(CodePTSInvalid, "候选 ctts 覆盖不足")
+				}
+				cttsLeft = int64(track.ctts.Entries[cttsPos].Count)
+				curOff = int64(track.ctts.Entries[cttsPos].Offset)
+			}
+			pts = append(pts, dts+curOff-mediaTime)
+			cttsLeft--
+			dts += int64(entry.Delta)
+		}
+	}
+	if int64(len(pts)) != track.sampleCnt {
+		return 0, 0, 0, 0, failf(CodePTSInvalid, "候选时间线样本数不一致")
+	}
+	sortInt64(pts)
+	for i := 1; i < len(pts); i++ {
+		if pts[i] == pts[i-1] {
+			duplicates++
+		}
+	}
+	if duplicates > 0 {
+		return 0, 0, 0, duplicates, failf(CodePTSInvalid, "候选显示时间存在重复")
+	}
+	// Compare each sorted display tick against i * T * den / num.
+	tol := (track.mdhdTS/500 + 1) * rate.Num // (2ms + 1 tick) scaled by Num
+	worst := 0.0
+	for i, value := range pts {
+		diff := value*rate.Num - int64(i)*track.mdhdTS*rate.Den
+		if diff < 0 {
+			diff = -diff
+		}
+		if diff > tol {
+			return 0, 0, 0, 0, failf(CodePTSInvalid, "候选显示时间与帧率偏差过大")
+		}
+		drift := float64(diff) / float64(rate.Num)
+		if drift > worst {
+			worst = drift
+		}
+	}
+	return pts[0], pts[len(pts)-1], worst, 0, nil
+}
+
+func sortInt64(values []int64) {
+	// Insertion sort is poor for 200k frames; use a simple quicksort.
+	quickSortInt64(values, 0, len(values)-1)
+}
+
+func quickSortInt64(a []int64, lo, hi int) {
+	for lo < hi {
+		if hi-lo < 16 {
+			for i := lo + 1; i <= hi; i++ {
+				v := a[i]
+				j := i - 1
+				for j >= lo && a[j] > v {
+					a[j+1] = a[j]
+					j--
+				}
+				a[j+1] = v
+			}
+			return
+		}
+		mid := lo + (hi-lo)/2
+		pivot := a[mid]
+		i, j := lo, hi
+		for i <= j {
+			for a[i] < pivot {
+				i++
+			}
+			for a[j] > pivot {
+				j--
+			}
+			if i <= j {
+				a[i], a[j] = a[j], a[i]
+				i++
+				j--
+			}
+		}
+		if j-lo < hi-i {
+			if lo < j {
+				quickSortInt64(a, lo, j)
+			}
+			lo = i
+		} else {
+			if i < hi {
+				quickSortInt64(a, i, hi)
+			}
+			hi = j
+		}
+	}
+}
+
+// parseContainer is a small helper used by tests and filesystem helpers to
+// parse a local file's top-level structure.
+func parseContainerFile(f *os.File) (moov []byte, fileSize int64, top []boxRef, err error) {
+	info, err := f.Stat()
+	if err != nil {
+		return nil, 0, nil, failf(CodeCorrupt, "无法读取文件信息")
+	}
+	fileSize = info.Size()
+	if fileSize <= 0 || fileSize > mp4MaxSourceSize {
+		return nil, 0, nil, failf(CodeTooLarge, "文件大小超出修复范围")
+	}
+	top, err = readTopBoxes(f, fileSize)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	var moovRef *boxRef
+	for i := range top {
+		switch top[i].typ {
+		case "moov":
+			if moovRef == nil {
+				moovRef = &top[i]
+			}
+		case "moof":
+			return nil, 0, nil, failf(CodeFragmented, "分片 MP4 不受支持")
+		}
+	}
+	if moovRef == nil {
+		return nil, 0, nil, failf(CodeCorrupt, "未找到 moov")
+	}
+	if moovRef.payloadSize() <= 0 || moovRef.payloadSize() > mp4MaxMoovBytes {
+		return nil, 0, nil, failf(CodeCorrupt, "moov 大小异常")
+	}
+	moov = make([]byte, moovRef.payloadSize())
+	n, rerr := f.ReadAt(moov, moovRef.offset+moovRef.header)
+	if rerr != nil && int64(n) != int64(len(moov)) {
+		return nil, 0, nil, failf(CodeCorrupt, "读取 moov 失败")
+	}
+	return moov, fileSize, top, nil
+}

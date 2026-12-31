@@ -17,10 +17,16 @@ import (
 	"syscall"
 
 	"javsp-go/internal/httpsrv"
+	"javsp-go/internal/videorepair"
 	"javsp-go/internal/wire"
 )
 
 func main() {
+	// Hidden internal low-priority launcher entry (item 324/326). It must run
+	// before flag parsing: the web client can never reach it.
+	if code, ok := videorepair.RunLauncherHelper(os.Args); ok {
+		os.Exit(code)
+	}
 	var (
 		dataDir      = flag.String("data-dir", "", "data directory (default $JAVSP_WEB_DATA_DIR or data)")
 		webDir       = flag.String("web-dir", "", "static frontend directory (default javsp_web/web)")

@@ -241,7 +241,7 @@ def check_stts_rate(stts: dict, timescale: int, num: int, den: int) -> dict:
             'delta_lo': lo, 'delta_hi': hi}
 
 
-def clean_group(data: bytearray) -> tuple[bytearray, dict]:
+def clean_group(data: bytes | bytearray) -> tuple[bytearray, dict]:
     """Fold the muxer's video edit list into ctts offsets; elst becomes identity."""
     out = bytearray(data)
     info = parse_video(out)
@@ -318,13 +318,13 @@ def make_edit_reject(broken: bytearray) -> bytearray:
 
 def run_ffmpeg(ffmpeg: str, rate_num: int, rate_den: int, x264_profile: str,
                timescale: int, seconds: float, dest: Path, extra: list[str] | None = None,
-               with_audio: bool = True) -> None:
+               with_audio: bool = True, bframes: int = 3) -> None:
     cmd = [ffmpeg, '-nostdin', '-n', '-v', 'error',
            '-f', 'lavfi', '-i', f'testsrc2=size=640x360:rate={rate_num}/{rate_den}']
     if with_audio:
         cmd += ['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000']
     cmd += ['-t', str(seconds), '-c:v', 'libx264', '-profile:v', x264_profile,
-            '-pix_fmt', 'yuv420p', '-bf', '3' if with_audio else '0', '-g', '60',
+            '-pix_fmt', 'yuv420p', '-bf', str(bframes), '-g', '60',
             '-video_track_timescale', str(timescale)]
     if with_audio:
         cmd += ['-c:a', 'aac']
@@ -393,7 +393,7 @@ def build_clips(ffmpeg: str, ffprobe: str, out_dir: Path, seconds: float) -> dic
         broken = make_broken(clean)
         broken_path.write_bytes(broken)
         reject_path.write_bytes(make_edit_reject(broken))
-        run_ffmpeg(ffmpeg, num, den, x264_profile, timescale, seconds, nob_path, with_audio=False)
+        run_ffmpeg(ffmpeg, num, den, x264_profile, timescale, seconds, nob_path, bframes=0)
 
         good_frames = probe_frames(ffprobe, good_path)
         broken_frames = probe_frames(ffprobe, broken_path)
