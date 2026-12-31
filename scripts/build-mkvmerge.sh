@@ -4,6 +4,7 @@
 #
 #   scripts/build-mkvmerge.sh --dest /out [--work /tmp/mkvbuild] [--skip-build]
 #   scripts/build-mkvmerge.sh --locate-only <source-root>   # diagnostics/contract
+#   scripts/build-mkvmerge.sh --parse-packages <file>        # diagnostics/contract
 #
 # Steps, each failing closed:
 #   1. download the pinned source tarball, upstream .sha256 and .sig over HTTPS;
@@ -26,6 +27,7 @@ dest=/out
 work=/tmp/mkvbuild
 skip_build=0
 locate_only=
+parse_packages=
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -35,7 +37,8 @@ while [ $# -gt 0 ]; do
     --key) key_file=$2; shift 2 ;;
     --skip-build) skip_build=1; shift ;;
     --locate-only) locate_only=$2; shift 2 ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    --parse-packages) parse_packages=$2; shift 2 ;;
+    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
     *) echo "build-mkvmerge.sh: unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -59,6 +62,37 @@ resolve_built_mkvmerge() {
   done
   return 1
 }
+
+# Parse `dpkg-query -S` output for one shared library into one valid Debian
+# package name per line. Real output can include:
+#   diversion by libc6 from: /lib/x86_64-linux-gnu/libc.so.6
+#   diversion by libc6 to: /lib/...
+#   libc6:amd64: /lib/x86_64-linux-gnu/libc.so.6
+#   pkg1:amd64, pkg2:amd64: /usr/lib/x86_64-linux-gnu/libX.so
+# Diversion lines and anything that is not a legal package name are dropped;
+# the colon-architecture suffix is stripped (apt resolves the native arch).
+parse_dpkg_query_packages() {
+  awk '
+    /^[ \t]*diversion / { next }
+    /: \// {
+      line = $0
+      sub(/: \/.*$/, "", line)
+      n = split(line, parts, ",")
+      for (i = 1; i <= n; i++) {
+        pkg = parts[i]
+        gsub(/^[ \t]+|[ \t]+$/, "", pkg)
+        sub(/:.*$/, "", pkg)
+        if (pkg ~ /^[a-z0-9][a-z0-9+.-]+$/) print pkg
+      }
+    }
+  '
+}
+
+if [ -n "$parse_packages" ]; then
+  [ -f "$parse_packages" ] || fail "package input file not found: $parse_packages"
+  parse_dpkg_query_packages < "$parse_packages" | awk 'NF' | sort -u
+  exit 0
+fi
 
 [ -f "$lock_file" ] || fail "lock file missing: $lock_file"
 [ -f "$key_file" ] || fail "signing key missing: $key_file"
@@ -182,15 +216,27 @@ if [ "$skip_build" = 0 ]; then
       *) continue ;;
     esac
     [ -e "$lib" ] || continue
-    pkg=$(dpkg-query -S "$lib" 2>/dev/null | head -n1 | cut -d: -f1 | cut -d, -f1 || true)
-    [ -n "$pkg" ] || continue
-    case "$pkg" in
-      libc-bin|libc6|libc6-dev|libstdc++6|libgcc-s1|gcc-*|g++-*) continue ;;
-    esac
-    printf '%s\n' "$pkg" >> "$dest/mkvmerge-runtime-packages.txt"
+    # dpkg-query -S may print diversion lines ("diversion by libc6 from: ...")
+    # and comma/multi-arch package lists; parse_dpkg_query_packages keeps only
+    # legal package names (stripping :arch) so the runtime apt manifest never
+    # contains words like "diversion".
+    if ! query_output=$(dpkg-query -S "$lib" 2>/dev/null); then
+      query_output=""
+    fi
+    printf '%s\n' "$query_output" | parse_dpkg_query_packages | while IFS= read -r pkg; do
+      case "$pkg" in
+        libc-bin|libc6|libc6-dev|libstdc++6|libgcc-s1|gcc-*|g++-*) continue ;;
+      esac
+      printf '%s\n' "$pkg" >> "$dest/mkvmerge-runtime-packages.txt"
+    done
   done < "$dest/mkvmerge-runtime-libs.txt"
   rm -f "$dest/mkvmerge-runtime-libs.txt"
   sort -u -o "$dest/mkvmerge-runtime-packages.txt" "$dest/mkvmerge-runtime-packages.txt"
+  # Fail the build if the manifest ever contains a non-package token.
+  if grep -Ev '^[a-z0-9][a-z0-9+.-]+$' "$dest/mkvmerge-runtime-packages.txt" | grep -q .; then
+    cat "$dest/mkvmerge-runtime-packages.txt" >&2
+    fail "invalid package name in mkvmerge runtime manifest"
+  fi
   log "runtime packages: $(tr '\n' ' ' < "$dest/mkvmerge-runtime-packages.txt")"
 fi
 

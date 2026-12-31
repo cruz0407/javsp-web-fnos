@@ -449,7 +449,8 @@ class GoRepairImageContract(unittest.TestCase):
                          'MKVTOOLNIX_SOURCE_SHA256', 'MKVTOOLNIX_SIGNING_SUBKEY_FINGERPRINT',
                          'rake apps:mkvmerge', '--enable-gui=no', '--disable-dbus',
                          'resolve_built_mkvmerge', 'src/mkvmerge', 'src/mkvtoolnix/mkvmerge',
-                         '--locate-only', 'dpkg-query', 'ldd'):
+                         '--locate-only', 'parse_dpkg_query_packages', '--parse-packages',
+                         'invalid package name', 'dpkg-query', 'ldd'):
             with self.subTest(required=required):
                 self.assertIn(required, script)
         self.assertNotIn("--proto '=all'", script)
@@ -467,7 +468,7 @@ class GoRepairImageContract(unittest.TestCase):
         if not sh or os.name == 'nt' and not shutil.which('sh'):
             self.skipTest('POSIX sh not available for the locate-only contract check')
         with tempfile.TemporaryDirectory() as tmp:
-            def fake_tree(relative: str) -> pathlib.Path:
+            def fake_tree(relative: str) -> Path:
                 root = Path(tmp) / relative.replace('/', '_')
                 binary = root / relative
                 binary.parent.mkdir(parents=True, exist_ok=True)
@@ -504,6 +505,74 @@ class GoRepairImageContract(unittest.TestCase):
                                     capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('does not report v104.0', result.stderr)
+
+    def test_build_script_parses_dpkg_query_diversions_multiarch_and_blanks(self) -> None:
+        # `dpkg-query -S <lib>` can emit diversion lines before/alongside the
+        # owning package, comma-separated multi-package matches and :arch
+        # suffixes. Only legal Debian package names may reach the apt manifest.
+        script = MKV_BUILD.read_text(encoding='utf-8')
+        for required in ('parse_dpkg_query_packages', '/^[ \\t]*diversion / { next }',
+                         'sub(/: \\/.*$/, \"\", line)', 'split(line, parts, \",\")',
+                         'sub(/:.*$/, \"\", pkg)', '/^[a-z0-9][a-z0-9+.-]+$/',
+                         'invalid package name'):
+            with self.subTest(required=required):
+                self.assertIn(required, script)
+        sh = shutil.which('sh') or shutil.which('bash')
+        if not sh:
+            self.skipTest('POSIX sh not available for the parse-packages contract check')
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / 'dpkg-query.txt'
+            fixture.write_text('\n'.join([
+                'diversion by libc6 from: /lib/x86_64-linux-gnu/libc.so.6',
+                'diversion by libc6 to: /lib/x86_64-linux-gnu/libc.so.6',
+                'libc6:amd64: /lib/x86_64-linux-gnu/libc.so.6',
+                'libgcc-s1:amd64: /lib/x86_64-linux-gnu/libgcc_s.so.1',
+                'libqt6core6t64:amd64, libqt6dbus6t64:amd64: /usr/lib/x86_64-linux-gnu/libQt6Core.so.6',
+                'libboost-filesystem1.83.0:amd64: /usr/lib/x86_64-linux-gnu/libboost_filesystem.so.1.83.0',
+                'libb2-1:amd64: /usr/lib/x86_64-linux-gnu/libb2.so.1',
+                'libc6:amd64: /lib/x86_64-linux-gnu/libc.so.6',
+                '',
+                '   ',
+                'diversion by dash from: /bin/sh',
+                'libz.so.1:amd64: /lib/x86_64-linux-gnu/libz.so.1',
+                'Bad+Upper:amd64: /usr/lib/x86_64-linux-gnu/libBad.so',
+                'libok_under:amd64: /usr/lib/x86_64-linux-gnu/libok.so',
+                'not a package line without path',
+                'libc-marked: /usr/lib/x86_64-linux-gnu/libc-marked.so',
+            ]) + '\n', encoding='utf-8')
+            result = subprocess.run([sh, str(MKV_BUILD), '--parse-packages', str(fixture)],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            packages = result.stdout.split()
+            self.assertEqual(packages, sorted(set(packages)), 'output must be unique and sorted')
+            self.assertEqual(packages, [
+                'libb2-1',
+                'libboost-filesystem1.83.0',
+                'libc-marked',
+                'libc6',
+                'libgcc-s1',
+                'libqt6core6t64',
+                'libqt6dbus6t64',
+                'libz.so.1',
+            ])
+            for forbidden in ('diversion', 'by', 'from', 'Bad+Upper', 'libok_under', 'line'):
+                self.assertNotIn(forbidden, packages)
+
+            # Only diversion lines / blanks / invalid tokens -> empty manifest,
+            # never the words from "diversion by ...".
+            bad_only = Path(tmp) / 'bad-only.txt'
+            bad_only.write_text('\n\ndiversion by libc6 from: /lib/libc.so.6\n\n'
+                                'not a package line\nBad Name: /x\n', encoding='utf-8')
+            result = subprocess.run([sh, str(MKV_BUILD), '--parse-packages', str(bad_only)],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), '')
+
+            # Missing input file fails closed.
+            result = subprocess.run([sh, str(MKV_BUILD), '--parse-packages', str(Path(tmp) / 'missing')],
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('package input file not found', result.stderr)
 
     def test_repair_runtime_probe_covers_both_rates(self) -> None:
         script = MKV_PROBE.read_text(encoding='utf-8')
