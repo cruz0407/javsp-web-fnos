@@ -2,7 +2,6 @@ package videocompat
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -108,6 +107,7 @@ type Service struct {
 	mu        sync.Mutex
 	dataDir   string
 	cachePath string
+	store     *compatStore
 	entries   map[string]*Entry
 	revision  string
 	updatedAt string
@@ -124,46 +124,45 @@ type Service struct {
 	analyze func(string) Result
 }
 
-type cacheFile struct {
-	Version   int               `json:"version"`
-	UpdatedAt string            `json:"updated_at"`
-	Revision  string            `json:"revision"`
-	Entries   map[string]*Entry `json:"entries"`
-}
-
-const cacheVersion = 1
-
-// New loads the persisted cache (if any) and prepares a service. The cache is
-// keyed by the cleaned path and invalidated by size + mtime on every rescan.
+// New loads the persisted SQLite cache (if any) and prepares a service. The
+// cache is keyed by the cleaned path and invalidated by size + mtime on every
+// rescan. A legacy video-compatibility.json is imported once when the database
+// is still empty.
 func New(dataDir string) *Service {
 	svc := &Service{
 		dataDir:   dataDir,
-		cachePath: filepath.Join(dataDir, "video-compatibility.json"),
+		cachePath: filepath.Join(dataDir, cacheFileName),
 		entries:   map[string]*Entry{},
 		clock:     time.Now,
 		analyze:   Analyze,
 	}
 	svc.ctx, svc.cancel = context.WithCancel(context.Background())
-	if dataDir != "" {
-		svc.load()
+	if strings.TrimSpace(dataDir) != "" {
+		store := newCompatStore(dataDir)
+		svc.store = store
+		if err := svc.load(); err != nil {
+			svc.entries = map[string]*Entry{}
+		}
+		if len(svc.entries) == 0 {
+			if _, migrated := store.migrateLegacyJSON(); migrated {
+				if err := svc.load(); err != nil {
+					svc.entries = map[string]*Entry{}
+				}
+			}
+		}
 	}
 	return svc
 }
 
-func (s *Service) load() {
-	raw, err := os.ReadFile(s.cachePath)
+func (s *Service) load() error {
+	entries, updatedAt, revision, err := s.store.load()
 	if err != nil {
-		return
+		return err
 	}
-	var file cacheFile
-	if err := json.Unmarshal(raw, &file); err != nil || file.Version != cacheVersion {
-		return
-	}
-	if file.Entries != nil {
-		s.entries = file.Entries
-	}
-	s.revision = file.Revision
-	s.updatedAt = file.UpdatedAt
+	s.entries = entries
+	s.revision = revision
+	s.updatedAt = updatedAt
+	return nil
 }
 
 func (s *Service) nowString() string { return s.clock().Format(time.RFC3339) }
@@ -179,6 +178,9 @@ func (s *Service) Close() {
 	s.cancel()
 	s.mu.Unlock()
 	s.wg.Wait()
+	if s.store != nil {
+		s.store.close()
+	}
 }
 
 // EnsureScan starts a background scan when the source revision changed, the
@@ -291,16 +293,41 @@ func (s *Service) runScan(ctx context.Context, src Source, force bool, rev strin
 			delete(s.entries, key)
 		}
 	}
+	finalEntries := make(map[string]*Entry, len(s.entries))
+	for key, entry := range s.entries {
+		finalEntries[key] = cloneEntry(entry)
+	}
+	s.mu.Unlock()
+
+	// Persist the complete snapshot before marking the scan successful. A
+	// failed write leaves the previous database snapshot intact and forces
+	// the next request to retry instead of reporting a false success.
+	var saveErr error
+	if s.dataDir != "" && s.store != nil {
+		saveErr = s.store.save(finalEntries, now, rev)
+	}
+
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
 	s.running = false
 	s.scan.Running = false
 	s.scan.FinishedAt = now
 	s.scan.Total = len(order)
 	s.scan.Checked = len(order)
+	if saveErr != nil {
+		s.scanned = false
+		s.scan.Error = "保存兼容性缓存失败"
+		s.mu.Unlock()
+		return
+	}
+	s.scan.Error = ""
 	s.revision = rev
 	s.scanned = true
 	s.updatedAt = now
 	s.mu.Unlock()
-	_ = s.persist()
 }
 
 func (s *Service) scanOne(ctx context.Context, target *Target, key string, force bool) (*Entry, bool) {
@@ -515,7 +542,7 @@ func cloneEntry(entry *Entry) *Entry {
 }
 
 func (s *Service) persist() error {
-	if s.dataDir == "" {
+	if s.dataDir == "" || s.store == nil {
 		return nil
 	}
 	s.mu.Lock()
@@ -523,55 +550,10 @@ func (s *Service) persist() error {
 	for key, entry := range s.entries {
 		entries[key] = cloneEntry(entry)
 	}
-	file := cacheFile{
-		Version:   cacheVersion,
-		UpdatedAt: s.updatedAt,
-		Revision:  s.revision,
-		Entries:   entries,
-	}
+	updatedAt := s.updatedAt
+	revision := s.revision
 	s.mu.Unlock()
-	raw, err := json.MarshalIndent(file, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(s.dataDir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(s.dataDir, "video-compatibility-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpName)
-		}
-	}()
-	if _, err := tmp.Write(raw); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpName, s.cachePath); err != nil {
-		// Windows rename can fail when the destination is open; retry once
-		// after removing the stale file (the temp copy is complete).
-		if removeErr := os.Remove(s.cachePath); removeErr == nil || errors.Is(removeErr, os.ErrNotExist) {
-			if retryErr := os.Rename(tmpName, s.cachePath); retryErr == nil {
-				cleanup = false
-				return nil
-			}
-		}
-		return err
-	}
-	cleanup = false
-	return nil
+	return s.store.save(entries, updatedAt, revision)
 }
 
 // CachePath exposes the persistence file location (tests/diagnostics).

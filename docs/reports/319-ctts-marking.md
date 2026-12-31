@@ -49,7 +49,7 @@
 
 ## 2. 缓存、后台扫描与重扫
 
-- 服务 `go/internal/videocompat/service.go`，持久化文件：`<dataDir>/video-compatibility.json`（`version:1`、`revision`、`updated_at`、`entries` 按清理后路径索引）。写入用同目录临时文件 + fsync + rename，损坏缓存忽略重建。
+- 服务 `go/internal/videocompat/service.go`，持久化文件（322 起）：`<dataDir>/video-compatibility.sqlite3`（SQLite，`meta` + `entries`，WAL/busy_timeout，事务 upsert，损坏缓存重建）。旧的 `<dataDir>/video-compatibility.json` 只在首次迁移时读取并改名为 `.migrated`，不再生成或读取；详见 `docs/reports/322-ctts-sqlite.md`。
 - 失效条件：每条缓存保存 `size` + `mtime_ns`；增量扫描/重扫时 `stat` 不一致就重新检测，未变化直接复用（不读文件）；手动重扫 `force=true` 重新检测全部。
 - 触发方式：
   - `GET /api/library/video-compatibility` 只读内存/已加载缓存，不阻塞、不读文件；当本地库 revision 或媒体连接 revision 变化（或进程首次请求）时启动**单飞后台 goroutine** 增量扫描，页面轮询进度即可；

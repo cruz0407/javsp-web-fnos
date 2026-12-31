@@ -2,6 +2,7 @@ package wire
 
 import (
 	"context"
+	"database/sql"
 	"encoding/binary"
 	"encoding/json"
 	"net/http"
@@ -354,5 +355,23 @@ func TestVideoCompatibilityAPIAndPermissions(t *testing.T) {
 	decoded = waitCompatScan(t, admin)
 	if decoded.Summary.Risky != 1 {
 		t.Fatalf("rescan summary = %+v", decoded.Summary)
+	}
+
+	// The cache is persisted in SQLite (never JSON) and survives rescan.
+	sqlitePath := filepath.Join(app.Options.DataDir, "video-compatibility.sqlite3")
+	if info, err := os.Stat(sqlitePath); err != nil || info.Size() == 0 {
+		t.Fatalf("sqlite cache missing after rescan: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(app.Options.DataDir, "video-compatibility.json")); !os.IsNotExist(err) {
+		t.Fatalf("legacy JSON must not be written: %v", err)
+	}
+	db, err := sql.Open("sqlite", sqlitePath)
+	if err != nil {
+		t.Fatalf("open compatibility sqlite: %v", err)
+	}
+	defer db.Close()
+	var rows int
+	if err := db.QueryRow(`SELECT count(*) FROM entries`).Scan(&rows); err != nil || rows != 2 {
+		t.Fatalf("sqlite entries after rescan = %d err=%v", rows, err)
 	}
 }
