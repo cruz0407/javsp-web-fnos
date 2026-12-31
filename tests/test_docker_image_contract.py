@@ -703,6 +703,8 @@ esac
         self.assertIn('--default-duration', script)
         self.assertIn('data_hash', script)
         self.assertIn('base64 -d', script)
+        self.assertNotIn('--ui-language', code_lines,
+                         'probe must use mkvmerge default English output (no translation catalogues in image)')
         self.assertIn('h264_mp4toannexb', script)
         self.assertIn('has no ctts box', script)
         self.assertIn('has no decoded B frames', script)
@@ -750,6 +752,40 @@ esac
             self.assertIn('run[encoders]', result.stderr)
             self.assertIn('FAILED[encoders] exit=2', result.stderr)
             self.assertIn('fake-ffmpeg-stderr-boom', result.stderr)
+
+    def test_runtime_tool_argv_never_pass_ui_language(self) -> None:
+        # The CLI-only mkvmerge build installs no translation catalogues;
+        # --ui-language fails in the container ("no translation available").
+        # Runtime call sites must rely on the default English output.
+        import glob
+        paths = [MKV_PROBE, MKV_BUILD, ROOT / 'go/internal/videorepair/build.go']
+        paths += [Path(p) for p in glob.glob(str(ROOT / 'go/internal/videorepair/*.go'))]
+        paths += [Path(p) for p in glob.glob(str(ROOT / 'go/internal/wire/*videorepair*.go'))]
+        paths += [Path(p) for p in glob.glob(str(ROOT / 'scripts/repair*.sh'))]
+        for path in sorted(set(paths)):
+            if path.name.endswith('_test.go'):
+                continue  # tests assert on the forbidden flag literal
+            lines = path.read_text(encoding='utf-8').splitlines()
+            if path.suffix == '.go':
+                code = '\n'.join(line for line in lines if not line.lstrip().startswith('//'))
+            elif path.suffix == '.sh':
+                code = '\n'.join(line for line in lines if not line.lstrip().startswith('#'))
+            else:
+                code = '\n'.join(lines)
+            with self.subTest(path=path.relative_to(ROOT).as_posix()):
+                self.assertNotIn('--ui-language', code)
+        build_go = (ROOT / 'go/internal/videorepair/build.go').read_text(encoding='utf-8')
+        self.assertIn('mkvmergeRebuildArgs', build_go)
+        self.assertIn('--default-duration', build_go)
+        probe = MKV_PROBE.read_text(encoding='utf-8')
+        self.assertIn('--default-duration "0:${rate}p" "fixture_${tag}.h264"', probe)
+        self.assertIn('--default-duration "0:${rate}p" "raw_${tag}.h264"', probe)
+        # Docs updated too: the plan command block has no UI language flag and
+        # the report has no stale mkvmerge --ui-language invocation.
+        plan = (ROOT / 'docs/reports/323-ctts-repair-feature-plan.md').read_text(encoding='utf-8')
+        self.assertNotIn('--ui-language', plan)
+        report = (ROOT / 'docs/reports/324-ctts-repair-impl.md').read_text(encoding='utf-8')
+        self.assertNotIn('mkvmerge --ui-language', report)
 
     def test_dockerignore_keeps_repair_build_inputs(self) -> None:
         audit = _audit_module()

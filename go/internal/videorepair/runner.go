@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -419,7 +418,34 @@ func ExitCodeFromWait(err error) (int, bool) {
 	return -1, false
 }
 
-var mkvProgressRe = regexp.MustCompile(`Progress:\s*(\d+)%`)
+// parseMkvmergeProgressLine parses a mkvmerge progress line without depending
+// on the UI language. The container's CLI-only build has no translations and
+// prints "Progress: 42%"; localized developer binaries may print e.g.
+// "进度: 42%". Both are "<localized label>: <n>%".
+func parseMkvmergeProgressLine(line string) (int, bool) {
+	text := strings.TrimSpace(line)
+	if !strings.HasSuffix(text, "%") {
+		return 0, false
+	}
+	idx := strings.LastIndex(text, ":")
+	if idx < 0 {
+		return 0, false
+	}
+	value := strings.TrimSpace(text[idx+1 : len(text)-1])
+	if value == "" || len(value) > 3 {
+		return 0, false
+	}
+	for _, r := range value {
+		if r < '0' || r > '9' {
+			return 0, false
+		}
+	}
+	pct, err := strconv.Atoi(value)
+	if err != nil || pct < 0 || pct > 100 {
+		return 0, false
+	}
+	return pct, true
+}
 
 func (r *Runner) pumpFFmpeg(reader io.Reader, spec RunSpec, capture *bytes.Buffer, maxCapture int64, last *atomic.Int64) {
 	scanner := bufio.NewReaderSize(reader, 64<<10)
@@ -517,16 +543,12 @@ func (r *Runner) pumpMkvmerge(reader io.Reader, spec RunSpec, capture *bytes.Buf
 				}
 				line := string(pending[:idx])
 				pending = pending[idx+1:]
-				if match := mkvProgressRe.FindStringSubmatch(line); match != nil {
-					if pct, perr := strconv.Atoi(match[1]); perr == nil {
-						emitPct(pct)
-					}
-				}
-			}
-			if match := mkvProgressRe.FindStringSubmatch(string(pending)); match != nil {
-				if pct, perr := strconv.Atoi(match[1]); perr == nil {
+				if pct, ok := parseMkvmergeProgressLine(line); ok {
 					emitPct(pct)
 				}
+			}
+			if pct, ok := parseMkvmergeProgressLine(string(pending)); ok {
+				emitPct(pct)
 			}
 		}
 		if err != nil {

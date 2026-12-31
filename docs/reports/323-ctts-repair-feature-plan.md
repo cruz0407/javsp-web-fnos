@@ -91,7 +91,7 @@ ffprobe -v error -protocol_whitelist file -f mov -ignore_editlist 1 -show_stream
 
 ```sh
 ffmpeg -nostdin -n -v error -xerror -progress pipe:1 -nostats -protocol_whitelist file -f mov -ignore_editlist 1 -i "$SRC" -map 0:v:0 -an -sn -dn -c:v copy -bsf:v h264_mp4toannexb -f h264 raw.h264
-mkvmerge --ui-language en --output rebuilt.mkv --default-duration "0:${RATE}p" raw.h264
+mkvmerge --output rebuilt.mkv --default-duration "0:${RATE}p" raw.h264
 ffmpeg -nostdin -n -v error -xerror -progress pipe:1 -nostats -protocol_whitelist file -f matroska -i rebuilt.mkv -protocol_whitelist file -f mov -i "$SRC" -map 0:v:0 -map 1:a -map_metadata 1 -map_metadata:s:v:0 1:s:v:0 -map_metadata:s:a:0 1:s:a:0 -map_chapters -1 -c copy -movflags +faststart -f mp4 candidate.part
 ```
 
@@ -150,7 +150,7 @@ ffprobe -v error -select_streams a:0 -show_packets -show_entries packet=pts,dura
 
 - 管理员显式勾选 1–20 个 ID，预检逐项展示可修、受阻、重复、帧率与字节；默认按选择顺序，可选小文件优先或按精确帧率分组再按大小、原序稳定排序。未知帧率不猜。批次为单片作业集合，不合并命令或共享 fps；首批推荐两组各 1 片先验收，余下再手动提交。默认逐片删除时按 `max_i(4.2*S_i)+保留线` 估计新增同卷峰值，选择保留时按 `max_i(Σ前序保留备份大小 + 4.2*S_i)+保留线`；开跑前及每片重算，空间不足暂停剩余项，不替用户删除备份或无声缩减选择。
 - 状态 `queued → running(preflight/extract/rebuild/remux) → verifying → backing_up → replacing → post_verifying → refreshing → cleaning → success`；另有 `awaiting_playback/success_retained/cleanup_failed/cleanup_unknown`（后两项批次记 partial，禁止转码重试）；并列 `paused/cancel_requested/cancelled/skipped/failed/interrupted/refresh_pending/rolled_back/needs_attention`，恢复操作 `restoring`。预检不适用 skipped；单片验证失败不影响已成功片，可继续下一片；依赖/空间/DB/锁环境失效、连续两片验证失败或不明提交状态暂停全批。取消 queued 直接终态，运行中等清理完再终态。重试生成新 job、链接 retry_of、重走授权预检，未决提交禁止重试。批次显示 completed/partial/failed/cancelled 或运行/暂停和各状态计数，不把 skipped 计成成功。
-- 每秒最多更新一次内存快照，5 s 或变化 ≥2 个百分点做 DB 检查点，阶段/意图即时持久化。ffmpeg 读 `-progress pipe:1` 的 frame/out_time_us/total_size，损坏源优先用 frame/N；faststart 时显示“整理索引”，等待进程成功。mkvmerge 固定语言解析 `Progress: n%`（兼容 CR、分片读取），失败用不定条；验证按替换前两轮、正式复验一轮分别统计帧数与哈希字节，备份按复制及复读量。工具未退出不能提前报阶段完成。
+- 每秒最多更新一次内存快照，5 s 或变化 ≥2 个百分点做 DB 检查点，阶段/意图即时持久化。ffmpeg 读 `-progress pipe:1` 的 frame/out_time_us/total_size，损坏源优先用 frame/N；faststart 时显示“整理索引”，等待进程成功。mkvmerge 默认英文输出解析 `Progress: n%`（兼容 CR、分片读取），失败用不定条；验证按替换前两轮、正式复验一轮分别统计帧数与哈希字节，备份按复制及复读量。工具未退出不能提前报阶段完成。
 - 初始权重预检 5、抽流 8、重建 12、回封 15、验证 26、备份 10、替换 1、正式复验 20、刷新和清理 3；显示阶段真实进度和加权**估计**总进度，同一 attempt 单调、成功前 ≤99%。批总进度按预检预计工作秒数加权，缺样本退回按 S；终态算已处理并单列成功数，取消标停止而非全绿。近 30 s EWMA 分别给 MiB/s 或 fps；样本不足、暂停、主动让步、窗口外、阶段不可计量显示“估算中/等待”，不编 ETA。累计剩余工作量与下次开跑时间分开显示。仅活跃页一个列表轮询（2 s，后台标签页停，空闲 30 s 或手刷，断网指数退避上限 30 s），不逐行开连接、不新增 SSE。
 
 ## 7. API 合同（全部 AuthAdmin）

@@ -2,13 +2,20 @@ package videorepair
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
 )
+
+// mkvmergeRebuildArgs builds the fixed rebuild argv. It deliberately omits
+// --ui-language: the container's mkvmerge is built as a CLI-only binary without
+// translation catalogues, so passing a language fails; default output is
+// English and matches the "Progress: n%" parser.
+func mkvmergeRebuildArgs(rate, outputName, rawName string) []string {
+	return []string{"--output", outputName, "--default-duration", "0:" + rate + "p", rawName}
+}
 
 // Build runs the fixed three-step lossless rebuild inside workDir (private
 // per-job directory created by the files layer):
@@ -86,8 +93,10 @@ func (r *Runner) Build(ctx context.Context, plan *Plan, source *Source, workDir 
 	emit("extract", plan.FrameCount, plan.FrameCount, "frame", 100)
 
 	// Step 2: mkvmerge rebuilds AVC picture-order timestamps at the exact rate.
-	rateArg := fmt.Sprintf("0:%sp", plan.Rate.String())
-	mkvArgs := []string{"--ui-language", "en", "--output", "rebuilt.mkv", "--default-duration", rateArg, "raw.h264"}
+	// No --ui-language flag: the pinned CLI build installs no translation
+	// catalogues (passing --ui-language fails with "no translation available");
+	// mkvmerge's default output is English and the Progress parser expects it.
+	mkvArgs := mkvmergeRebuildArgs(plan.Rate.String(), "rebuilt.mkv", "raw.h264")
 	res, err = r.Run(ctx, RunSpec{
 		Tool: "mkvmerge", Args: mkvArgs, Dir: workDir,
 		Stage: "rebuild", ProgressKind: "mkvmerge", Stagnation: stagnation, OnProgress: onProgress,

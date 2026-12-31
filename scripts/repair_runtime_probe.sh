@@ -11,7 +11,9 @@
 # as base64. It muxes them with the target ffmpeg's native AAC encoder
 # (`sine` lavfi) through the real mkvmerge -> ffmpeg path, then runs the actual
 # three-step lossless rebuild (extract -> mkvmerge -> remux) and asserts:
-#   * ffmpeg has H.264 decode + native AAC encode; mkvmerge/ffprobe work;
+#   * ffmpeg has H.264 decode + native AAC encode; mkvmerge/ffprobe work
+#     (mkvmerge runs with default English output; the CLI-only build installs
+#     no translation catalogues, so --ui-language is never passed);
 #   * both supported rational frame rates/profiles produce a source MP4 and a
 #     rebuilt candidate with the same decoded frame count;
 #   * the candidate's decoded frame PTS are strictly increasing and it contains
@@ -160,7 +162,7 @@ for spec in \
   # Build a source MP4 from the neutral H.264 stream + native AAC sine bed.
   # mkvmerge first rebuilds picture-order timestamps from the raw Annex B stream
   # (the source needs real display times), then ffmpeg muxes video copy + AAC.
-  run_logged "source-mkv-${tag}" "$MKVMERGE" --ui-language en \
+  run_logged "source-mkv-${tag}" "$MKVMERGE" \
     --output "pre_${tag}.mkv" --default-duration "0:${rate}p" "fixture_${tag}.h264"
   run_logged "source-mp4-${tag}" "$FFMPEG" -nostdin -n -v error -xerror -nostats \
     -f matroska -i "pre_${tag}.mkv" \
@@ -182,7 +184,7 @@ for spec in \
     -map 0:v:0 -an -sn -dn -c:v copy -bsf:v h264_mp4toannexb -f h264 "raw_${tag}.h264"
 
   # Step 2: rebuild picture-order timestamps with the locked mkvmerge.
-  run_logged "rebuild-${tag}" "$MKVMERGE" --ui-language en --output "rebuilt_${tag}.mkv" \
+  run_logged "rebuild-${tag}" "$MKVMERGE" --output "rebuilt_${tag}.mkv" \
     --default-duration "0:${rate}p" "raw_${tag}.h264"
 
   # Step 3: remux rebuilt video + original AAC audio.
