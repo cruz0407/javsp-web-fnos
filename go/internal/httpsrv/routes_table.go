@@ -1,6 +1,6 @@
 // Code generated from javsp_web route decorators (inventory §2: 231 endpoints)
 // plus Go-only supplemental routes added by later workstreams; the current
-// table holds 239 endpoints.
+// table holds 245 endpoints.
 package httpsrv
 
 // RouteAuth is the authentication level declared by the Python decorator.
@@ -135,6 +135,12 @@ var allRoutes = []Route{
 	{Method: "POST", Path: "/api/library/repair", Auth: AuthUser, Name: "repair_library_entries"},
 	{Method: "GET", Path: "/api/library/video-compatibility", Auth: AuthUser, Name: "video_compatibility"},
 	{Method: "POST", Path: "/api/library/video-compatibility/rescan", Auth: AuthAdmin, Name: "rescan_video_compatibility"},
+	{Method: "GET", Path: "/api/library/video-repairs", Auth: AuthAdmin, Name: "video_repairs"},
+	{Method: "GET", Path: "/api/library/video-repairs/job", Auth: AuthAdmin, Name: "video_repair_job"},
+	{Method: "POST", Path: "/api/library/video-repairs/preview", Auth: AuthAdmin, Name: "preview_video_repairs"},
+	{Method: "POST", Path: "/api/library/video-repairs/batches", Auth: AuthAdmin, Name: "create_video_repair_batch"},
+	{Method: "POST", Path: "/api/library/video-repairs/actions", Auth: AuthAdmin, Name: "video_repair_action"},
+	{Method: "POST", Path: "/api/library/video-repairs/settings", Auth: AuthAdmin, Name: "update_video_repair_settings"},
 	{Method: "GET", Path: "/api/manual-browser", Auth: AuthAdmin, Name: "sessions"},
 	{Method: "POST", Path: "/api/manual-browser/internal/fetch", Auth: AuthInternal, Name: "fetch"},
 	{Method: "GET", Path: "/api/manual-browser/internal/result/{job_id}", Auth: AuthInternal, Name: "result"},
@@ -267,7 +273,7 @@ var allRoutes = []Route{
 	{Method: "GET", Path: "/{path:path}", Auth: AuthPublic, Name: "next_spa_fallback"},
 }
 
-// Routes returns a copy of the current route inventory (239 endpoints).
+// Routes returns a copy of the current route inventory (245 endpoints).
 func Routes() []Route {
 	out := make([]Route, len(allRoutes))
 	copy(out, allRoutes)

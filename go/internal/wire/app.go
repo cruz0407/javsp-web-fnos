@@ -37,6 +37,7 @@ import (
 	"javsp-go/internal/taskscan"
 	"javsp-go/internal/verif"
 	"javsp-go/internal/videocompat"
+	"javsp-go/internal/videorepair"
 )
 
 // App is the assembled Go web/orchestration process: A1 httpsrv wired with the
@@ -145,6 +146,10 @@ type App struct {
 	// VideoCompat owns the MP4/MOV direct-play compatibility cache and its
 	// single background rescan (admin rescan, user read).
 	VideoCompat *videocompat.Service
+
+	// VideoRepair owns the guarded lossless ctts repair queue, file
+	// transactions and recovery (admin-only API, default disabled).
+	VideoRepair *videorepair.Manager
 
 	// A2 scheduler.
 	Scheduler   *tasks.Scheduler
@@ -548,6 +553,11 @@ func New(opts Options) (*App, error) {
 	// environment and the mounted container socket only; nothing comes from
 	// requests.
 	app.SystemUpdate = sysupdate.NewFromEnv(systemUpdateVersion(opts), sysupdate.RevisionFromEnv())
+
+	// Guarded ctts repair manager (item 324/325/326). Starts after the index
+	// and compatibility cache exist; its closer is appended last so it stops
+	// the worker and closes the repair DB before VideoCompat/index close.
+	app.initVideoRepair()
 
 	// Outer mux: wired A4/A2/A3 routes first, then the complete httpsrv handler
 	// (its own mux with 501 stubs + SPA fallback) as the catch-all.

@@ -122,6 +122,18 @@ type Service struct {
 
 	clock   func() time.Time
 	analyze func(string) Result
+
+	// Shared scan/repair lease coordination (item 324 §3.2): a repair job holds
+	// the lease from before preflight until refresh+cleanup decision, and a
+	// scan holds it for the whole run. GET stays non-blocking; busy scans merge
+	// into a pending request that starts after the lease is released.
+	leaseMu       sync.Mutex
+	scanLease     bool
+	repairLease   bool
+	repairWaiters int
+	pendingScan   bool
+	pendingForce  bool
+	lastSrc       Source
 }
 
 // New loads the persisted SQLite cache (if any) and prepares a service. The
@@ -185,30 +197,227 @@ func (s *Service) Close() {
 
 // EnsureScan starts a background scan when the source revision changed, the
 // service has not scanned yet, or force is set. It never blocks on the scan.
+// A busy scan/repair lease merges the request into a pending flag that runs
+// after the lease is released (manual rescan then reports started=false).
 func (s *Service) EnsureScan(src Source, force bool) bool {
 	s.mu.Lock()
-	if s.closed || s.running {
+	if s.closed {
 		s.mu.Unlock()
+		return false
+	}
+	s.mu.Unlock()
+	s.leaseMu.Lock()
+	if s.scanLease || s.repairLease {
+		if s.scanLease || s.repairWaiters == 0 {
+			s.pendingScan = true
+			s.pendingForce = s.pendingForce || force
+			s.lastSrc = src
+		} else {
+			s.pendingScan = true
+			s.pendingForce = s.pendingForce || force
+			s.lastSrc = src
+		}
+		s.leaseMu.Unlock()
 		return false
 	}
 	rev := ""
 	if src.Revision != nil {
 		rev = src.Revision()
 	}
+	s.mu.Lock()
+	if s.closed || s.running {
+		s.mu.Unlock()
+		s.leaseMu.Unlock()
+		return false
+	}
 	if !force && s.scanned && rev == s.revision {
 		s.mu.Unlock()
+		s.leaseMu.Unlock()
 		return false
 	}
 	s.running = true
 	s.scan = ScanStatus{Running: true, StartedAt: s.nowString()}
+	s.scanLease = true
+	s.lastSrc = src
 	s.wg.Add(1)
 	ctx := s.ctx
 	s.mu.Unlock()
+	s.leaseMu.Unlock()
 	go func() {
 		defer s.wg.Done()
+		defer s.releaseScanLease()
 		s.runScan(ctx, src, force, rev)
 	}()
 	return true
+}
+
+func (s *Service) releaseScanLease() {
+	s.leaseMu.Lock()
+	s.scanLease = false
+	if s.pendingScan && s.repairWaiters == 0 && !s.repairLease {
+		s.pendingScan = false
+		force := s.pendingForce
+		s.pendingForce = false
+		src := s.lastSrc
+		s.leaseMu.Unlock()
+		if src.Targets != nil {
+			go s.EnsureScan(src, force)
+		}
+		return
+	}
+	s.leaseMu.Unlock()
+}
+
+// BeginRepairLease waits fairly for the active scan (and any earlier repair)
+// to finish, then holds the lease until the returned release func is called.
+// New scans merge into pending while the repair lease is held.
+func (s *Service) BeginRepairLease(ctx context.Context) (func(), error) {
+	s.leaseMu.Lock()
+	s.repairWaiters++
+	s.leaseMu.Unlock()
+	dec := func() {
+		s.leaseMu.Lock()
+		if s.repairWaiters > 0 {
+			s.repairWaiters--
+		}
+		s.leaseMu.Unlock()
+	}
+	for {
+		s.leaseMu.Lock()
+		if !s.scanLease && !s.repairLease {
+			s.repairLease = true
+			s.repairWaiters--
+			s.leaseMu.Unlock()
+			var once sync.Once
+			return func() {
+				once.Do(func() {
+					s.leaseMu.Lock()
+					s.repairLease = false
+					startPending := s.pendingScan && s.repairWaiters == 0
+					force := s.pendingForce
+					src := s.lastSrc
+					if startPending {
+						s.pendingScan = false
+						s.pendingForce = false
+					}
+					s.leaseMu.Unlock()
+					if startPending && src.Targets != nil {
+						go s.EnsureScan(src, force)
+					}
+				})
+			}, nil
+		}
+		s.leaseMu.Unlock()
+		select {
+		case <-ctx.Done():
+			dec()
+			return nil, failfVideocompat("等待兼容性扫描结束被取消")
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+func failfVideocompat(detail string) error {
+	return &leaseError{detail: detail}
+}
+
+type leaseError struct{ detail string }
+
+func (e *leaseError) Error() string { return e.detail }
+
+// RefreshTarget re-resolves the target while the repair lease is held, forces
+// a fresh Analyze, updates all aliases plus size/mtime in the 322 SQLite cache
+// and publishes the new snapshot. On persist failure the old entry is
+// invalidated and a rescan is queued; it never triggers another repair.
+func (s *Service) RefreshTarget(ctx context.Context, path string) (Entry, error) {
+	path = filepath.Clean(strings.TrimSpace(path))
+	if path == "" || path == "." {
+		return Entry{}, &leaseError{detail: "目标路径无效"}
+	}
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return Entry{}, &leaseError{detail: "兼容性服务已关闭"}
+	}
+	existing := s.entries[path]
+	var filmIDs []string
+	title, dvdid := "", ""
+	if existing != nil {
+		filmIDs = append([]string(nil), existing.FilmIDs...)
+		title, dvdid = existing.Title, existing.DVDID
+	}
+	s.mu.Unlock()
+	result := Result{}
+	size, mtime := int64(0), int64(0)
+	if info, err := os.Stat(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			result = Result{State: "missing", Reason: "文件不存在"}
+		} else {
+			result = Result{State: "error", Reason: "无法读取文件信息"}
+		}
+	} else if info.IsDir() {
+		result = Result{State: "unsupported", Reason: "不是视频文件"}
+	} else {
+		size = info.Size()
+		mtime = info.ModTime().UnixNano()
+		if ctx.Err() != nil {
+			return Entry{}, &leaseError{detail: "刷新被取消"}
+		}
+		result = s.analyze(path)
+	}
+	entry := &Entry{
+		Path: path, FilmIDs: filmIDs, Title: title, DVDID: dvdid,
+		Size: size, MTimeNS: mtime, CheckedAt: s.nowString(), Result: result,
+	}
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return Entry{}, &leaseError{detail: "兼容性服务已关闭"}
+	}
+	s.entries[path] = entry
+	snapshot := make(map[string]*Entry, len(s.entries))
+	for key, e := range s.entries {
+		snapshot[key] = cloneEntry(e)
+	}
+	rev := s.revision
+	updated := s.nowString()
+	s.mu.Unlock()
+	var saveErr error
+	if s.store != nil {
+		saveErr = s.store.save(snapshot, updated, rev)
+		if saveErr == nil {
+			// Read the SQLite cache back in the same lease to prove the new
+			// identity's size/mtime/verdict is actually persisted.
+			reloaded, _, _, lerr := s.store.load()
+			if lerr != nil {
+				saveErr = lerr
+			} else if persisted := reloaded[path]; persisted == nil || persisted.Size != size ||
+				persisted.MTimeNS != mtime || persisted.Result.State != result.State ||
+				persisted.Result.Risk != result.Risk || persisted.Result.MissingCtts != result.MissingCtts {
+				saveErr = errors.New("compat cache readback mismatch")
+			}
+		}
+	}
+	if saveErr != nil {
+		// Invalidate the old entry so GET never shows a stale green verdict,
+		// and queue a background rescan.
+		s.mu.Lock()
+		s.entries[path] = &Entry{Path: path, FilmIDs: filmIDs, Title: title, DVDID: dvdid,
+			Size: size, MTimeNS: mtime, CheckedAt: s.nowString(),
+			Result: Result{State: "error", Reason: "缓存刷新失败，等待重新扫描"}}
+		s.updatedAt = updated
+		s.mu.Unlock()
+		s.leaseMu.Lock()
+		s.pendingScan = true
+		s.lastSrc = Source{}
+		s.leaseMu.Unlock()
+		return Entry{Path: path, FilmIDs: filmIDs, Result: entry.Result, Size: size, MTimeNS: mtime}, &leaseError{detail: "兼容性缓存保存失败"}
+	}
+	s.mu.Lock()
+	s.updatedAt = updated
+	clone := cloneEntry(entry)
+	s.mu.Unlock()
+	return *clone, nil
 }
 
 func (s *Service) failScan(message string) {

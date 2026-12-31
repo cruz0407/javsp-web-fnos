@@ -83,6 +83,15 @@ func (a *App) registerWiredRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/library/video-compatibility", a.guard("GET", "/api/library/video-compatibility", http.HandlerFunc(a.videoCompatHandler)))
 	mux.Handle("POST /api/library/video-compatibility/rescan", a.guard("POST", "/api/library/video-compatibility/rescan", http.HandlerFunc(a.videoCompatRescanHandler)))
 
+	// 324/325/326 ctts repair center (all Admin, fixed paths, no dynamic route
+	// ambiguity). GET is read-only; POST enforces JSON + same-origin + no-store.
+	mux.Handle("GET /api/library/video-repairs", a.guard("GET", "/api/library/video-repairs", http.HandlerFunc(a.videoRepairsRootHandler)))
+	mux.Handle("GET /api/library/video-repairs/job", a.guard("GET", "/api/library/video-repairs/job", http.HandlerFunc(a.videoRepairJobHandler)))
+	mux.Handle("POST /api/library/video-repairs/preview", a.guard("POST", "/api/library/video-repairs/preview", http.HandlerFunc(a.videoRepairPreviewHandler)))
+	mux.Handle("POST /api/library/video-repairs/batches", a.guard("POST", "/api/library/video-repairs/batches", http.HandlerFunc(a.videoRepairBatchesHandler)))
+	mux.Handle("POST /api/library/video-repairs/actions", a.guard("POST", "/api/library/video-repairs/actions", http.HandlerFunc(a.videoRepairActionsHandler)))
+	mux.Handle("POST /api/library/video-repairs/settings", a.guard("POST", "/api/library/video-repairs/settings", http.HandlerFunc(a.videoRepairSettingsHandler)))
+
 	// A2 task write operations (queue + tasks.db).
 	mux.Handle("POST /api/tasks/{task_id}/cancel", a.guard("POST", "/api/tasks/{task_id}/cancel", http.HandlerFunc(a.taskCancelHandler)))
 	mux.Handle("DELETE /api/tasks/{task_id}", a.guard("DELETE", "/api/tasks/{task_id}", http.HandlerFunc(a.taskDeleteHandler)))
