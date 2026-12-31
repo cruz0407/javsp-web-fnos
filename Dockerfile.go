@@ -117,8 +117,9 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 # Build-time toolchain contract: both supported rational frame rates run
 # through the real extract -> mkvmerge -> remux probe (no runtime download).
-COPY scripts/repair_runtime_probe.sh /tmp/repair_runtime_probe.sh
-RUN sh /tmp/repair_runtime_probe.sh --seconds 1 && rm -f /tmp/repair_runtime_probe.sh
+COPY scripts/repair_runtime_probe.sh scripts/repair_probe_high_2997.h264.b64 scripts/repair_probe_main_30000.h264.b64 /tmp/
+RUN sh /tmp/repair_runtime_probe.sh --seconds 1 \
+    && rm -f /tmp/repair_runtime_probe.sh /tmp/repair_probe_high_2997.h264.b64 /tmp/repair_probe_main_30000.h264.b64
 # Browser and X stack for crawling and the manual-browser viewer (same layer as
 # ./Dockerfile): Chromium + chromedriver drive UC/selenium in the Python
 # bridge, Xvfb/x11vnc own the desktop, noVNC is served by Go from

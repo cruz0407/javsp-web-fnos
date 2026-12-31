@@ -338,6 +338,10 @@ MKV_LOCK = ROOT / 'scripts' / 'mkvtoolnix.lock'
 MKV_KEY = ROOT / 'scripts' / 'mkvtoolnix-signing-key.gpg'
 MKV_BUILD = ROOT / 'scripts' / 'build-mkvmerge.sh'
 MKV_PROBE = ROOT / 'scripts' / 'repair_runtime_probe.sh'
+PROBE_FIXTURES = [
+    (ROOT / 'scripts' / 'repair_probe_high_2997.h264.b64', 100),  # High profile
+    (ROOT / 'scripts' / 'repair_probe_main_30000.h264.b64', 77),   # Main profile
+]
 REPAIR_FIXTURE = ROOT / 'scripts' / 'next_go_repair_fixture.py'
 DOCKER_WORKFLOW = ROOT / '.github' / 'workflows' / 'docker-fnos.yml'
 
@@ -391,6 +395,8 @@ class GoRepairImageContract(unittest.TestCase):
         self.assertIn('/out/mkvmerge-runtime-packages.txt', text)
         self.assertIn('ldd "$(command -v mkvmerge)"', text)
         self.assertIn('repair_runtime_probe.sh', text)
+        self.assertIn('scripts/repair_probe_high_2997.h264.b64', text)
+        self.assertIn('scripts/repair_probe_main_30000.h264.b64', text)
         self.assertIn('sh /tmp/repair_runtime_probe.sh --seconds 1', text)
         # The Debian archive package must not replace the pinned source build.
         self.assertIsNone(re.search(r'apt-get install[^\n]*\bmkvtoolnix(-gui)?\b', text))
@@ -686,16 +692,72 @@ esac
 
     def test_repair_runtime_probe_covers_both_rates(self) -> None:
         script = MKV_PROBE.read_text(encoding='utf-8')
-        self.assertIn('2997/100 high 2997', script)
-        self.assertIn('30000/1001 main 30000', script)
+        # Debian trixie ffmpeg 7.1.6 is built without libx264: the probe must
+        # not try to encode the H.264 fixture with libx264/testsrc2 video.
+        code_lines = '\n'.join(line for line in script.splitlines()
+                              if not line.strip().startswith('#'))
+        self.assertNotIn('-c:v libx264', code_lines)
+        self.assertNotIn('testsrc2', code_lines)
+        self.assertIn('high-2997 2997/100 High 2997 repair_probe_high_2997.h264.b64', script)
+        self.assertIn('main-30000 30000/1001 Main 30000 repair_probe_main_30000.h264.b64', script)
         self.assertIn('--default-duration', script)
         self.assertIn('data_hash', script)
+        self.assertIn('base64 -d', script)
+        self.assertIn('h264_mp4toannexb', script)
+        self.assertIn('has no ctts box', script)
+        self.assertIn('has no decoded B frames', script)
+        self.assertIn('frame count mismatch', script)
+        self.assertIn('audio payload mismatch', script)
+        # Visible step-by-step diagnostics on failure.
+        for required in ('run_logged()', 'run_capture()', 'FAILED[', '--- stderr[', 'ffmpeg has no native AAC encoder'):
+            self.assertIn(required, script)
+
+    def test_repair_probe_fixtures_are_small_neutral_annexb_h264(self) -> None:
+        import base64
+        for path, expected_profile in PROBE_FIXTURES:
+            with self.subTest(fixture=path.name):
+                self.assertTrue(path.exists(), f'missing probe fixture {path.name}')
+                raw = base64.b64decode(''.join(path.read_text(encoding='ascii').split()), validate=True)
+                self.assertGreater(len(raw), 500)
+                self.assertLess(len(raw), 64 * 1024, 'probe fixture must stay tiny/synthetic')
+                self.assertTrue(raw.startswith(b'\x00\x00\x00\x01'), 'Annex B start code expected')
+                pos = 4
+                self.assertEqual(raw[pos] & 0x1f, 7, 'first NAL should be SPS')
+                self.assertEqual(raw[pos + 1], expected_profile,
+                                 f'expected SPS profile_idc {expected_profile}')
+                self.assertIn('High' if expected_profile == 100 else 'Main', path.name.replace('main', 'Main').replace('high', 'High'))
+        # Diagnostics: a failing ffmpeg must print command + captured stderr,
+        # not exit silently.
+        sh = shutil.which('sh') or shutil.which('bash')
+        if not sh:
+            self.skipTest('POSIX sh not available for probe diagnostics check')
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / 'ffmpeg-fail'
+            fake.write_text('#!/bin/sh\nif [ "$1" = "-version" ]; then echo "ffmpeg fake"; exit 0; fi\necho "fake-ffmpeg-stderr-boom" >&2\nexit 2\n', encoding='utf-8')
+            fake.chmod(0o755)
+            fake_probe = Path(tmp) / 'ffprobe-fake'
+            fake_probe.write_text('#!/bin/sh\necho "ffprobe version fake"\nexit 0\n', encoding='utf-8')
+            fake_probe.chmod(0o755)
+            fake_mkv = Path(tmp) / 'mkvmerge-fake'
+            fake_mkv.write_text('#!/bin/sh\necho "mkvmerge v104.0 (fake) 64-bit"\nexit 0\n', encoding='utf-8')
+            fake_mkv.chmod(0o755)
+            env = dict(os.environ)
+            env['JAVSP_FFMPEG'] = str(fake)
+            env['JAVSP_FFPROBE'] = str(fake_probe)
+            env['JAVSP_MKVMERGE'] = str(fake_mkv)
+            result = subprocess.run([sh, str(MKV_PROBE), '--seconds', '1'], capture_output=True, text=True, env=env)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('run[encoders]', result.stderr)
+            self.assertIn('FAILED[encoders] exit=2', result.stderr)
+            self.assertIn('fake-ffmpeg-stderr-boom', result.stderr)
 
     def test_dockerignore_keeps_repair_build_inputs(self) -> None:
         audit = _audit_module()
         ignored = audit.dockerignore_patterns()
         for path in ('scripts/mkvtoolnix.lock', 'scripts/mkvtoolnix-signing-key.gpg',
                      'scripts/build-mkvmerge.sh', 'scripts/repair_runtime_probe.sh',
+                     'scripts/repair_probe_high_2997.h264.b64',
+                     'scripts/repair_probe_main_30000.h264.b64',
                      'scripts/next_go_repair_fixture.py', 'Dockerfile.go'):
             with self.subTest(path=path):
                 self.assertFalse(audit.is_ignored(path, ignored), f'{path} must reach the build context')
