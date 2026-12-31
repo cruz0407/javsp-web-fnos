@@ -86,18 +86,19 @@ export function Artwork({ src, srcSet, sizes, fallbackSrc, alt = '', lazy = true
     onError={() => { if (useFallback) setFailedFallback(fallbackSrc); else setFailedPrimary(src); onError?.(); }} />;
 }
 
-function PosterContent({ src, srcSet, sizes, fallbackSrc, code, name, summary, rank, label, solidLabel }: {
+function PosterContent({ src, srcSet, sizes, fallbackSrc, code, name, summary, rank, label, solidLabel, warning }: {
   src?: string; srcSet?: string; sizes?: string; fallbackSrc?: string;
-  code?: string; name: string; summary?: string; rank?: number; label?: string; solidLabel?: boolean;
+  code?: string; name: string; summary?: string; rank?: number; label?: string; solidLabel?: boolean; warning?: string;
 }) {
   return <><div className="poster-artwork"><Artwork src={src} srcSet={srcSet} sizes={sizes} fallbackSrc={fallbackSrc} /></div><div className="poster-indicators">
     {rank != null && <span className="media-badge">#{rank}</span>}
+    {warning && <span className="media-badge warning-badge" title={warning} aria-label={`直放风险：${warning}`}><AlertTriangle size={13} aria-hidden />直放风险</span>}
     {label && (solidLabel ? <span className="media-badge owned-badge"><BadgeCheck size={14} strokeWidth={2.5} aria-hidden />{label}</span>
       : <span className="media-badge">{label}</span>)}
   </div><div className="poster-caption">{code && <span>{code}</span>}<h2 title={name}>{name}</h2>{summary && <small>{summary}</small>}</div></>;
 }
 
-export function PosterCard({ task, fromLibrary }: { task: Task; fromLibrary?: LibraryReturnState }) {
+export function PosterCard({ task, fromLibrary, warning }: { task: Task; fromLibrary?: LibraryReturnState; warning?: string }) {
   const meta = metadata(task);
   const name = title(task);
   const summary = [...list(meta.actress), ...list(meta.tags || meta.genre)].slice(0, 3).join(' · ') || meta.publish_date?.slice(0, 4);
@@ -106,9 +107,9 @@ export function PosterCard({ task, fromLibrary }: { task: Task; fromLibrary?: Li
   // backdrop, then the stable placeholder. A failed image never leaves a blank card.
   return <article className="poster-card" data-film-id={task.id}><Link to={filmRoute(task.id)}
     state={{ film: task, ...(fromLibrary ? { libraryReturn: fromLibrary } : {}) }}
-    aria-label={`${name}${meta.dvdid ? ` · ${meta.dvdid}` : ''}${collection ? ` · ${collection}` : ''}`}>
+    aria-label={`${name}${meta.dvdid ? ` · ${meta.dvdid}` : ''}${collection ? ` · ${collection}` : ''}${warning ? ' · 直放风险' : ''}`}>
     <PosterContent src={artwork(task, 'cover', 0, true)} srcSet={posterCoverSrcSet(task)} sizes={posterCoverSizes}
-      fallbackSrc={backdrop(task)} code={meta.dvdid} name={name} summary={summary} label={collection} />
+      fallbackSrc={backdrop(task)} code={meta.dvdid} name={name} summary={summary} label={collection} warning={warning} />
   </Link></article>;
 }
 

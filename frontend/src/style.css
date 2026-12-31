@@ -493,6 +493,18 @@ nav a > svg.lucide, .mobile-header .button > svg { width: 20px; height: 20px; }
   background: var(--chip-bg); border: 1px solid var(--chip-line); color: var(--chip-ink); font-size: 12px; font-weight: 500;
 }
 .chip.warning { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-line); }
+/* Direct-play compatibility (missing ctts + B frames) shared markers. */
+.compat-chip-risk { gap: 5px; color: var(--danger); background: var(--danger-bg); border-color: var(--danger-line); }
+.media-badge.warning-badge { gap: 4px; color: var(--danger); background: var(--danger-bg); border-color: var(--danger-line); font-size: 11px; }
+.library-heading-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.library-heading-actions .button { flex: none; }
+.compat-entry.warning { color: var(--danger); background: var(--danger-bg); border-color: var(--danger-line); }
+.compat-entry .compat-count {
+  display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px;
+  border: 1px solid var(--danger-line); border-radius: var(--radius-tag); font-size: 11px; line-height: 1;
+}
+.notice.compat-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.compat-notice a { margin-left: 0; }
 .notice { padding: 10px 12px; background: var(--notice-bg); border: 1px solid var(--notice-line); color: var(--notice-ink); border-radius: var(--radius-control); }
 .notice.info { background: var(--info-bg); border-color: var(--info-line); color: var(--info-ink); }
 .notice a { margin-left: 8px; color: var(--accent); }

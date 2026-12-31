@@ -36,6 +36,7 @@ import (
 	"javsp-go/internal/tasks"
 	"javsp-go/internal/taskscan"
 	"javsp-go/internal/verif"
+	"javsp-go/internal/videocompat"
 )
 
 // App is the assembled Go web/orchestration process: A1 httpsrv wired with the
@@ -141,6 +142,10 @@ type App struct {
 	// a compatibility fallback only when the socket is unavailable.
 	SystemUpdate *sysupdate.Service
 
+	// VideoCompat owns the MP4/MOV direct-play compatibility cache and its
+	// single background rescan (admin rescan, user read).
+	VideoCompat *videocompat.Service
+
 	// A2 scheduler.
 	Scheduler   *tasks.Scheduler
 	schedulerOK bool
@@ -213,6 +218,8 @@ func New(opts Options) (*App, error) {
 
 	app := &App{Options: opts}
 	app.Data = tasks.NewDataStore(opts.DataDir)
+	app.VideoCompat = videocompat.New(opts.DataDir)
+	app.closers = append(app.closers, app.VideoCompat.Close)
 
 	store, err := tasks.OpenTaskStore(opts.DataDir)
 	if err != nil {

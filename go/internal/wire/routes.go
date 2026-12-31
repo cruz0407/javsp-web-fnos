@@ -77,6 +77,12 @@ func (a *App) registerWiredRoutes(mux *http.ServeMux) {
 	mux.Handle("PATCH /api/subscriptions/{subscription_id}", a.guard("PATCH", "/api/subscriptions/{subscription_id}", http.HandlerFunc(a.subscriptionPatchHandler)))
 	mux.Handle("DELETE /api/subscriptions/{subscription_id}", a.guard("DELETE", "/api/subscriptions/{subscription_id}", http.HandlerFunc(a.subscriptionDeleteHandler)))
 
+	// B5 video direct-play compatibility (missing ctts + B frames). The read
+	// path is cache-only and starts an incremental background scan when the
+	// catalog revision moves; rescan is admin-only.
+	mux.Handle("GET /api/library/video-compatibility", a.guard("GET", "/api/library/video-compatibility", http.HandlerFunc(a.videoCompatHandler)))
+	mux.Handle("POST /api/library/video-compatibility/rescan", a.guard("POST", "/api/library/video-compatibility/rescan", http.HandlerFunc(a.videoCompatRescanHandler)))
+
 	// A2 task write operations (queue + tasks.db).
 	mux.Handle("POST /api/tasks/{task_id}/cancel", a.guard("POST", "/api/tasks/{task_id}/cancel", http.HandlerFunc(a.taskCancelHandler)))
 	mux.Handle("DELETE /api/tasks/{task_id}", a.guard("DELETE", "/api/tasks/{task_id}", http.HandlerFunc(a.taskDeleteHandler)))

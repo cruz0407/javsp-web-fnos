@@ -1,0 +1,63 @@
+/* Direct-play compatibility page (missing ctts + B frames). All colours come
+   from the Lumen Glass tokens in style.css so both light and dark remain legible. */
+.compat-panel { display: grid; gap: 14px; min-width: 0; }
+.compat-toolbar { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.compat-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; flex: 1 1 520px; }
+.compat-stat {
+  display: grid; gap: 2px; min-width: 0; padding: 12px;
+  background: var(--surface); border: 1px solid var(--panel-border); border-radius: var(--radius-control); box-shadow: var(--shadow-card);
+}
+.compat-stat > span { color: var(--muted); font-size: 12px; }
+.compat-stat > strong { color: var(--ink); font-size: 22px; line-height: 1.2; }
+.compat-stat > small { color: var(--label3); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+.compat-stat-danger { border-color: var(--danger-line); background: var(--danger-bg); }
+.compat-stat-danger > strong, .compat-stat-danger > span { color: var(--danger); }
+.compat-stat-warn { border-color: var(--warn-line); background: var(--warn-bg); }
+.compat-stat-warn > strong, .compat-stat-warn > span { color: var(--warn); }
+.compat-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.compat-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.compat-progress { display: grid; gap: 6px; }
+.compat-progress-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.compat-progress progress { width: 100%; height: 8px; accent-color: var(--accent); }
+.compat-filters { width: fit-content; max-width: 100%; flex-wrap: wrap; }
+.compat-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.compat-item {
+  display: grid; gap: 8px; min-width: 0; padding: 14px;
+  background: var(--surface); border: 1px solid var(--panel-border); border-radius: var(--radius-control); box-shadow: var(--shadow-card);
+}
+.compat-item-risk { border-color: var(--danger-line); }
+.compat-item-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; }
+.compat-item-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; min-width: 0; }
+.compat-item-title a { color: var(--ink); font-size: 15px; font-weight: 650; text-decoration: none; overflow-wrap: anywhere; }
+.compat-item-title a:hover { color: var(--accent); }
+.compat-item-title strong { color: var(--ink); font-size: 15px; overflow-wrap: anywhere; }
+.compat-code { color: var(--label3); font-size: 12px; overflow-wrap: anywhere; }
+.compat-chips { gap: 6px; }
+.compat-chip-risk { gap: 5px; color: var(--danger); background: var(--danger-bg); border-color: var(--danger-line); }
+.compat-reason { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.compat-item-risk .compat-reason { color: var(--danger); }
+.compat-meta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 14px; margin: 0; }
+.compat-meta > div { display: grid; gap: 2px; min-width: 0; }
+.compat-meta dt { color: var(--label3); font-size: 11px; }
+.compat-meta dd { margin: 0; color: var(--ink); font-size: 12px; overflow-wrap: anywhere; }
+.compat-meta .compat-path { grid-column: 1 / -1; }
+.compat-meta code { color: var(--muted); font-size: 12px; white-space: pre-wrap; word-break: break-all; }
+.compat-method {
+  padding: 10px 12px; background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--radius-control);
+}
+.compat-method > summary { color: var(--muted); cursor: pointer; font-size: 13px; font-weight: 600; }
+.compat-method > p { margin: 8px 0 0; color: var(--muted); font-size: 12px; line-height: 1.65; }
+@media (max-width: 960px) {
+  .compat-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); flex-basis: 100%; }
+}
+@media (max-width: 700px) {
+  .compat-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .compat-item { padding: 12px; }
+}
+@media (max-width: 430px) {
+  .compat-summary { grid-template-columns: minmax(0, 1fr); }
+  .compat-actions .button { width: 100%; }
+}
+@media (prefers-contrast: more) {
+  .compat-item, .compat-stat, .compat-method { border-color: var(--line-control); }
+}

@@ -227,3 +227,24 @@ body:has(dialog[open]) .film-back { visibility: hidden; pointer-events: none; }
 .collection-chip.collection-collection { border-color: var(--warn-line); color: var(--warn); background: var(--warn-bg); }
 .collection-chip.collection-not_collection { color: var(--label3); }
 .collection-chip.collection-unjudged { border-style: dashed; color: var(--label3); }
+
+/* Direct-play compatibility warning on the film detail (Lumen tokens only). */
+.film-compat-alert {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px;
+  margin: 10px clamp(20px, 4vw, 46px) 0; padding: 10px 12px;
+  border: 1px solid var(--danger-line); border-radius: var(--radius-control); background: var(--danger-bg); color: var(--danger);
+}
+.film-compat-alert > svg { flex: none; }
+.film-compat-alert-text { display: grid; gap: 2px; flex: 1 1 220px; min-width: 0; }
+.film-compat-alert-text strong { font-size: 13px; overflow-wrap: anywhere; }
+.film-compat-alert-text span { color: var(--ink); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.film-compat-alert > .button { flex: none; }
+.film-compat { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--rail); }
+.film-compat > h3 { margin: 0; color: var(--ink); font-size: 13px; }
+.film-compat-item { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); }
+.film-compat-item.risk { border-color: var(--danger-line); }
+.film-compat-item .film-note { margin: 0; }
+@media (max-width: 700px) {
+  .film-compat-alert { margin: 10px 12px 0; }
+  .film-compat-alert > .button { width: 100%; }
+}

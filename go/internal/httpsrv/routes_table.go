@@ -1,6 +1,6 @@
 // Code generated from javsp_web route decorators (inventory §2: 231 endpoints)
-// plus Go-only admin diagnostic routes added by later workstreams; the current
-// table holds 237 endpoints.
+// plus Go-only supplemental routes added by later workstreams; the current
+// table holds 239 endpoints.
 package httpsrv
 
 // RouteAuth is the authentication level declared by the Python decorator.
@@ -24,7 +24,7 @@ type Route struct {
 }
 
 // allRoutes holds the frozen 231-endpoint Python inventory plus the Go-only
-// admin diagnostic additions (image-search settings/cleanup, memory monitor).
+// additions (image-search settings/cleanup, memory monitor, video compatibility).
 var allRoutes = []Route{
 	{Method: "GET", Path: "/", Auth: AuthPublic, Name: "index_page"},
 	{Method: "POST", Path: "/api/ai/chat", Auth: AuthAdmin, Name: "chat"},
@@ -133,6 +133,8 @@ var allRoutes = []Route{
 	{Method: "PUT", Path: "/api/library/collection/rules", Auth: AuthAdmin, Name: "update_collection_rules"},
 	{Method: "POST", Path: "/api/library/delete", Auth: AuthUser, Name: "remove_library_entries"},
 	{Method: "POST", Path: "/api/library/repair", Auth: AuthUser, Name: "repair_library_entries"},
+	{Method: "GET", Path: "/api/library/video-compatibility", Auth: AuthUser, Name: "video_compatibility"},
+	{Method: "POST", Path: "/api/library/video-compatibility/rescan", Auth: AuthAdmin, Name: "rescan_video_compatibility"},
 	{Method: "GET", Path: "/api/manual-browser", Auth: AuthAdmin, Name: "sessions"},
 	{Method: "POST", Path: "/api/manual-browser/internal/fetch", Auth: AuthInternal, Name: "fetch"},
 	{Method: "GET", Path: "/api/manual-browser/internal/result/{job_id}", Auth: AuthInternal, Name: "result"},
@@ -265,7 +267,7 @@ var allRoutes = []Route{
 	{Method: "GET", Path: "/{path:path}", Auth: AuthPublic, Name: "next_spa_fallback"},
 }
 
-// Routes returns a copy of the current route inventory (237 endpoints).
+// Routes returns a copy of the current route inventory (239 endpoints).
 func Routes() []Route {
 	out := make([]Route, len(allRoutes))
 	copy(out, allRoutes)

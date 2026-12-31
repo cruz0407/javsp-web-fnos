@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { ArrowLeft, Copy, Play, Star } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Copy, Play, ShieldAlert, Star } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ApiError, errorMessage, httpLink, post, put, taskUrl } from '../../api';
 import { filmLibraryReturn, filmVersionState } from '../../film-summary';
@@ -16,6 +16,7 @@ import { linkedFilmAvailable } from './linked';
 import { FilmCopy } from './FilmCopy';
 import { FilmPreview } from './FilmPreview';
 import { nfoLabel } from './nfo';
+import { compatibilityFilmPath, compatItemReason, compatMethodLabel, compatStateLabel, compatTimeLabel, type VideoCompatSnapshot } from '../../video-compat';
 import './film-detail.css';
 
 const playbackLabel = (link: { name: string; item?: string }) => link.item ? `${link.name} · ${link.item}` : link.name;
@@ -156,6 +157,10 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
   // Overview cards carry the film record id; an auxiliary task opened directly
   // as /film/{auxId} resolves to that film through linked_film_id.
   const linkedFilmId = linkedFilmAvailable(task) ? task.linked_film_id : undefined;
+  const compatFilmId = linkedFilmId ?? task.id;
+  const compatibility = useApi<VideoCompatSnapshot>(compatibilityFilmPath(compatFilmId));
+  const compatItems = compatibility.data?.items ?? [];
+  const riskyCompat = compatItems.find(item => item.risk);
   async function judgeCollection(action: 'collection' | 'not_collection' | null | 'recompute') {
     setCollectionBusy(true);
     setCollectionMessage('');
@@ -199,6 +204,14 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
         <h1 data-testid="film-title" title={title(task)}>{title(task)}</h1>
         {!complete && !detailError && <p className="sr-only" role="status">正在加载完整资料</p>}
       </div>
+      {riskyCompat && <div className="film-compat-alert" role="alert">
+        <ShieldAlert size={18} aria-hidden />
+        <div className="film-compat-alert-text">
+          <strong>直放兼容性：缺 ctts + B 帧，可能抽搐</strong>
+          <span>建议转码或修复 ctts 后再直连播放。</span>
+        </div>
+        <Link className="button" to="/compatibility">查看问题视频清单</Link>
+      </div>}
       {detailError ? <div className="film-detail-alert" role="alert">
         <span>完整资料加载失败：{errorMessage(detailError)}</span>
         <Button onClick={() => void refresh()}>重试</Button>
@@ -218,6 +231,11 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
         <div className="film-detail-meta">
           <div className="chips">
             <span className="chip">{stateLabel(task.status)}</span>
+            {riskyCompat && <span className="chip compat-chip-risk" title={riskyCompat.risk_label}>
+              <ShieldAlert size={13} aria-hidden />缺 ctts + B 帧</span>}
+            {!riskyCompat && compatItems.some(item => item.state === 'ok' && item.missing_ctts) &&
+              <span className="chip warning" title="缺少 ctts 但未检测到 B 帧，通常可正常播放">
+                <AlertTriangle size={13} aria-hidden />缺 ctts（无 B 帧）</span>}
             {collection && <span className={`chip collection-chip collection-${collection.state}`}
               title={collection.reason}>{collectionLabels[collection.state]}{collection.source === 'manual' ? ' · 人工' : ''}</span>}
             {task.metadata_override && <span className="chip">人工资料</span>}
@@ -304,6 +322,24 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
                 <Button onClick={() => void judgeCollection('recompute')} disabled={collectionBusy}>重新判定</Button>
               </div>
               {collectionMessage && <p role="status" className="film-note">{collectionMessage}</p>}
+            </section>
+            <section className="film-compat" aria-label="直放兼容性">
+              <h3>直放兼容性</h3>
+              {compatibility.isPending && <p role="status" className="film-note">正在读取直放兼容性检测结果…</p>}
+              {compatibility.isError && <p role="status" className="film-note">检测结果暂不可用：{errorMessage(compatibility.error)} <Link to="/compatibility">打开检测面板</Link></p>}
+              {compatibility.isSuccess && compatItems.length === 0 && <p role="status" className="film-note">尚未检测到该影片的视频文件（可能未索引或路径未就绪）。<Link to="/compatibility">查看已检测视频</Link></p>}
+              {compatItems.map((item, index) => <div key={`${item.film_id || 'compat'}-${index}`} className={`film-compat-item${item.risk ? ' risk' : ''}`}>
+                <div className="chips">
+                  <span className={`chip${item.risk ? ' compat-chip-risk' : item.state === 'ok' && item.missing_ctts ? ' warning' : ''}`}>
+                    {item.risk ? '高风险：缺 ctts + B 帧，可能抽搐' : item.state === 'ok' ? (item.missing_ctts ? '缺 ctts 但无 B 帧' : '未发现风险') : compatStateLabel(item)}
+                  </span>
+                  {item.state === 'ok' && item.has_b_frames && <span className="chip">检测到 B 帧</span>}
+                  {item.state === 'ok' && item.missing_ctts && <span className="chip">缺少 ctts</span>}
+                </div>
+                <p className="film-note">{compatItemReason(item)} · {compatMethodLabel(item.detect_method)} · {compatTimeLabel(item.checked_at)}</p>
+                {item.path && <p className="film-note">文件：{item.path}</p>}
+              </div>)}
+              <div className="film-management-actions"><Link className="button" to="/compatibility">查看问题视频清单</Link></div>
             </section>
             {playback.isError && <p className="error-text">播放诊断：{errorMessage(playback.error)}</p>}
             {managementOpen && <SyncPanel />}

@@ -33,6 +33,7 @@ const routeModules = {
   'ai-scrape': () => import('./pages/Assistant'),
   settings: () => import('./pages/Settings'),
   'fnos-bridge': () => import('./pages/FnosBridge'),
+  compatibility: () => import('./pages/Compatibility'),
 };
 type RouteName = keyof typeof routeModules;
 
@@ -68,6 +69,7 @@ const Downloads = lazy(() => loadRoute('downloads', routeModules.downloads));
 const Assistant = lazy(() => loadRoute('ai-scrape', routeModules['ai-scrape']));
 const Settings = lazy(() => loadRoute('settings', routeModules.settings));
 const FnosBridge = lazy(() => loadRoute('fnos-bridge', routeModules['fnos-bridge']));
+const Compatibility = lazy(() => loadRoute('compatibility', routeModules.compatibility));
 const sessionKey = ['session'];
 
 /**
@@ -171,7 +173,7 @@ function Layout({ user, signOut }: { user: User; signOut: () => void }) {
   const drawer = useRef<HTMLDialogElement>(null);
   const isFilm = Boolean(useMatch('/film/:id'));
   const isTask = Boolean(useMatch('/task/:id'));
-  const active = isFilm ? '/library'
+  const active = isFilm || location.pathname === '/compatibility' ? '/library'
     : isTask || location.pathname.startsWith('/organize') || location.pathname === '/presets'
       || location.pathname === '/crawlers' || location.pathname === '/health' ? '/scrape'
       : location.pathname === '/rankings' || location.pathname === '/subscriptions' ? '/discover'
@@ -280,6 +282,7 @@ function App() {
       <Route path="ai-scrape" element={<Assistant canManage={session.data.role === 'admin'} />} />
       <Route path="settings" element={<Settings user={session.data} />} />
       <Route path="fnos-bridge" element={<FnosBridge canManage={session.data.role === 'admin'} />} />
+      <Route path="compatibility" element={<Compatibility admin={session.data.role === 'admin'} />} />
       <Route path="automation" element={<Navigate to="/scrape?tab=automation" replace />} />
       <Route path="crawler-config" element={<Navigate to="/crawlers" replace />} />
       <Route path="maintenance" element={<Navigate to="/settings?tab=maintenance" replace />} />

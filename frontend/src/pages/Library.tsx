@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { FolderInput, RefreshCw, Search } from 'lucide-react';
+import { FolderInput, RefreshCw, Search, ShieldAlert } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { errorMessage } from '../api';
 import { pickLibraryAnchor, readLibraryPosition, resolveLibraryScroll, writeLibraryPosition } from '../library-position';
 import type { LibraryPosition } from '../library-position';
 import { collectionFilters, groupLabels, groups, libraryRequest, parseLibrary, sorts } from '../library-url';
-import { useRefreshAvailability } from '../query';
+import { useApi, useRefreshAvailability } from '../query';
+import { compatibilityPath, type VideoCompatSnapshot } from '../video-compat';
 import { CollectionHeader } from '../features/library/CollectionHeader';
 import { Button, Header, State } from '../ui';
 import { LibraryCategories } from './LibraryCategories';
@@ -188,6 +189,9 @@ export default function Library({ location, active }: { location: LibraryLocatio
   // One explicit refresh takes every visible availability-cached view through
   // one `refresh=1` request; polling probes keep sharing the backend TTL cache.
   const { refreshing, error: refreshError, refresh } = useRefreshAvailability();
+  const compatibility = useApi<VideoCompatSnapshot>(compatibilityPath, value => value?.scan?.running ? 1500 : false);
+  const compatData = compatibility.data?.summary ? compatibility.data : undefined;
+  const compatRisk = compatData?.summary?.risky ?? 0;
   const categoryName = params.get('label') || filters.group || '未分类';
   let content: ReactNode;
   if (category === 'series' && !selected) {
@@ -231,7 +235,13 @@ export default function Library({ location, active }: { location: LibraryLocatio
       {categories}
     </> : <Header title="影片库">
       {categories}
-      <Link className="button primary organize-link" to="/organize"><FolderInput size={16} aria-hidden />整理影片</Link>
+      <div className="library-heading-actions">
+        {compatData && <Link className={`button compat-entry${compatRisk > 0 ? ' warning' : ''}`} to="/compatibility"
+          aria-label={`播放兼容性${compatRisk > 0 ? `：${compatRisk} 部高风险` : ''}`}>
+          <ShieldAlert size={16} aria-hidden />直放兼容性{compatRisk > 0 ? <strong className="compat-count">{compatRisk}</strong> : null}
+        </Link>}
+        <Link className="button primary organize-link" to="/organize"><FolderInput size={16} aria-hidden />整理影片</Link>
+      </div>
     </Header>}
     {content}
   </>;

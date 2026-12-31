@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
+import { AlertTriangle } from 'lucide-react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import type { InfiniteData } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -14,6 +15,7 @@ import { Masonry } from '../Masonry';
 import { masonryRowMargin } from '../masonry-layout';
 import type { TaskList } from '../types';
 import { Button, Failure, PosterCard, State } from '../ui';
+import { compatibilityFilmIds, compatibilityPath, type VideoCompatSnapshot } from '../video-compat';
 
 export function LibraryResults({ filters, clear, restore, locationKey, search, active = true, onLoaded, onRestored }: {
   filters: LibraryState; clear: () => void; restore?: LibraryPosition;
@@ -79,6 +81,9 @@ export function LibraryResults({ filters, clear, restore, locationKey, search, a
     if (!active || recordsVersion === seenRecords.current) return;
     void refreshFirstPage();
   }, [active, recordsVersion, refreshFirstPage]);
+  const compatibility = useApi<VideoCompatSnapshot>(compatibilityPath, value => value?.scan?.running ? 1500 : false);
+  const riskyFilmIds = useMemo(() => compatibilityFilmIds(compatibility.data), [compatibility.data]);
+  const compatRisk = compatibility.data?.summary?.risky ?? 0;
   const films = useMemo(() => data && uniqueLibraryFilms(data.pages), [data]);
   const latest = data?.pages.at(-1);
   const filtered = Boolean(filters.query) || filters.group !== null;
@@ -211,6 +216,7 @@ export function LibraryResults({ filters, clear, restore, locationKey, search, a
     else if (latest?.warnings?.length) emptyTitle = '暂无可显示的影片';
     const listBody = films.length
       ? <><Masonry active={active}>{films.map(task => <PosterCard key={task.id} task={task}
+          warning={riskyFilmIds.has(task.id) ? '直放兼容性：缺 ctts + B 帧，可能抽搐' : undefined}
           fromLibrary={{ key: locationKey, search }} />)}</Masonry>
         <div className="library-tail" ref={tail}>{tailContent}</div></>
       : <State title={emptyTitle} detail={filtered ? '调整搜索词或分组后再试。' : '整理影片后，有资料的记录会出现在这里。'}>
@@ -219,7 +225,11 @@ export function LibraryResults({ filters, clear, restore, locationKey, search, a
     const warnings = latest?.warnings?.length
       ? <div className="notice" role="status">部分媒体库未能读取。 {latest.warnings.map(value => typeof value === 'string' ? value : value.error || value.message || value.name || '媒体连接失败').join(' · ')} <Button onClick={() => void refetch()} disabled={isFetching}>重试</Button></div>
       : null;
-    body = <>{warnings}{listBody}</>;
+    const compatNotice = compatRisk > 0
+      ? <div className="notice compat-notice" role="status"><AlertTriangle size={15} aria-hidden />
+          发现 {compatRisk} 部高风险视频（缺 ctts + B 帧），直连播放可能抽搐。<Link to="/compatibility">查看问题视频清单</Link></div>
+      : null;
+    body = <>{warnings}{compatNotice}{listBody}</>;
   }
   return <>
     <div className="results-meta" role="status">{latest ? <><strong>{latest.total}</strong> 部影片 {films?.length ? <span>已显示 {films.length} 部</span> : null}</> : !isError && '正在加载影片'}</div>
