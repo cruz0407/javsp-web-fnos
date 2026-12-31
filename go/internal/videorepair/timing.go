@@ -56,6 +56,9 @@ const (
 	CodeConflict           Code = "CONFLICT"
 	CodeNotFound           Code = "NOT_FOUND"
 	CodeCleanupFailed      Code = "CLEANUP_FAILED"
+	CodeDisabled           Code = "DISABLED"
+	CodeRootUnavailable    Code = "ROOT_UNAVAILABLE"
+	CodeRefreshPending     Code = "REFRESH_PENDING"
 	CodeCleanupUnknown     Code = "CLEANUP_UNKNOWN"
 )
 

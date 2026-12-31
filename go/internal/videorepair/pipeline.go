@@ -1,0 +1,1560 @@
+package videorepair
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"javsp-go/internal/videocompat"
+)
+
+func (m *Manager) workerLoop() {
+	defer m.wg.Done()
+	ticker := time.NewTicker(400 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-m.ctx.Done():
+			return
+		case <-m.wake:
+		case <-ticker.C:
+		}
+		m.tick(m.ctx)
+	}
+}
+
+// tick claims the next unit of work conservatively: recovery statuses first,
+// then the single execution slot when policy/window/tools allow.
+func (m *Manager) tick(ctx context.Context) {
+	if ctx.Err() != nil {
+		return
+	}
+	if available, _, _ := m.Availability(); !available {
+		return
+	}
+	if m.store == nil {
+		return
+	}
+	m.mu.Lock()
+	busy := m.busyJobID
+	closed := m.closed
+	m.mu.Unlock()
+	if closed || busy != "" {
+		return
+	}
+	// Retry compatibility refresh for replaced files (never auto-deletes).
+	m.retryRefreshJobs(ctx)
+	m.mu.Lock()
+	busy = m.busyJobID
+	m.mu.Unlock()
+	if busy != "" {
+		return
+	}
+	// Restoring/cleaning actions (explicit admin) run through the same slot.
+	if jobs, err := m.store.ListJobsByStatuses("restoring"); err == nil && len(jobs) > 0 {
+		m.startJob(ctx, jobs[0], "restore")
+		return
+	}
+	if jobs, err := m.store.ListJobsByStatuses("cleaning"); err == nil && len(jobs) > 0 {
+		m.startJob(ctx, jobs[0], "cleanup")
+		return
+	}
+	policy, err := m.store.Policy()
+	if err != nil {
+		return
+	}
+	if !policy.Enabled || policy.MaxActive == 0 {
+		return
+	}
+	if policy.WindowEnabled && !policy.InWindow(m.clock()) {
+		return
+	}
+	// Fair ordering: let a pending compatibility scan finish before the next
+	// repair film claims the shared media lease.
+	if m.deps.WaitForScan != nil {
+		if err := m.deps.WaitForScan(ctx); err != nil {
+			return
+		}
+	}
+	now := m.clock().UTC().Format(time.RFC3339)
+	job, err := m.store.ClaimNextJob(now)
+	if err != nil || job == nil {
+		job, err = m.store.ClaimNextWindowJob(now)
+	}
+	if err != nil || job == nil {
+		return
+	}
+	m.startJob(ctx, job, "run")
+}
+
+func (m *Manager) startJob(parent context.Context, job *JobRecord, mode string) {
+	jobID := job.ID
+	runCtx, cancel := context.WithCancel(parent)
+	m.mu.Lock()
+	if m.closed || m.busyJobID != "" {
+		m.mu.Unlock()
+		cancel()
+		return
+	}
+	m.busyJobID = jobID
+	m.runCancel = cancel
+	m.mu.Unlock()
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		defer func() {
+			cancel()
+			m.mu.Lock()
+			if m.busyJobID == jobID {
+				m.busyJobID = ""
+				m.runCancel = nil
+			}
+			m.mu.Unlock()
+			m.clearProgress(jobID)
+			m.wakeWorker()
+		}()
+		switch mode {
+		case "restore":
+			_, _ = m.restoreJob(runCtx, job, "admin")
+		case "cleanup":
+			_ = m.cleanupJob(runCtx, job)
+		default:
+			m.runJob(runCtx, job)
+		}
+	}()
+}
+
+func (m *Manager) event(jobID, actorID, stage, code string, done, total int64) {
+	if m.store != nil {
+		_ = m.store.AddEvent(jobID, actorID, stage, code, done, total)
+	}
+}
+
+func (m *Manager) finishJob(jobID, status string, fields map[string]any) {
+	if fields == nil {
+		fields = map[string]any{}
+	}
+	fields["status"] = status
+	if _, exists := fields["updated_at"]; !exists {
+		fields["updated_at"] = m.clock().UTC().Format(time.RFC3339)
+	}
+	switch status {
+	case "success", "success_retained", "failed", "skipped", "cancelled", "interrupted", "rolled_back", "cleanup_failed", "cleanup_unknown", "needs_attention":
+		if _, exists := fields["finished_at"]; !exists {
+			fields["finished_at"] = m.clock().UTC().Format(time.RFC3339)
+		}
+	}
+	if _, err := m.store.UpdateJob(jobID, fields); err != nil {
+		// Best effort; the store error will surface through availability.
+		_ = err
+	}
+}
+
+func (m *Manager) setStatusStage(jobID, status, stage string, done, total int64, pct int) {
+	_, _ = m.store.UpdateJob(jobID, map[string]any{
+		"status": status, "stage": stage, "stage_done": done, "stage_total": total,
+	})
+	m.setProgress(jobID, stage, done, total, pct, "")
+}
+
+func (m *Manager) reloadJob(jobID string) *JobRecord {
+	if m.store == nil {
+		return nil
+	}
+	job, err := m.store.GetJob(jobID)
+	if err != nil {
+		return nil
+	}
+	return job
+}
+
+func (m *Manager) checkStop(jobID string) (string, *JobRecord) {
+	job := m.reloadJob(jobID)
+	if job == nil {
+		return "cancel", nil
+	}
+	if job.CancelRequested {
+		return "cancel", job
+	}
+	if job.PauseRequested {
+		return "pause", job
+	}
+	return "", job
+}
+
+func (m *Manager) cleanupWorkTemps(work *WorkDir) {
+	if work == nil {
+		return
+	}
+	for _, name := range []string{"raw.h264", "rebuilt.mkv", "candidate.part", "original.partial", "restore.part"} {
+		_ = m.fs.RemoveWorkFile(work, name)
+	}
+}
+
+func (m *Manager) releaseWork(work *WorkDir, keepBackup bool) {
+	if work == nil {
+		return
+	}
+	for _, name := range []string{"raw.h264", "rebuilt.mkv", "candidate.part", "original.partial", "restore.part"} {
+		_ = m.fs.RemoveWorkFile(work, name)
+	}
+	if !keepBackup {
+		_ = m.fs.RemoveWorkDir(work)
+	}
+	m.fs.CloseWorkDir(work)
+}
+
+func (m *Manager) batchSnapshot(job *JobRecord) Policy {
+	if m.store == nil {
+		return DefaultPolicy()
+	}
+	batch, err := m.store.GetBatch(job.BatchID)
+	if err != nil || batch.PolicySnapshot == "" {
+		return DefaultPolicy()
+	}
+	var p Policy
+	if json.Unmarshal([]byte(batch.PolicySnapshot), &p) != nil {
+		return DefaultPolicy()
+	}
+	return p
+}
+
+func repairBudgetBytes(size int64, reserveGiB int) int64 {
+	reserve := int64(reserveGiB) << 30
+	if reserve < 5<<30 {
+		reserve = 5 << 30
+	}
+	return int64(float64(size)*4.2+0.999) + reserve
+}
+
+func (m *Manager) hashLockedSource(ctx context.Context, src *LockedSource, bucket *RateBucket, onBytes func(int64)) (string, int64, error) {
+	reader := io.NewSectionReader(src.File, 0, src.Stat.Size)
+	return copyReaderToFile(ctx, reader, func([]byte) error { return nil }, bucket, onBytes)
+}
+
+// runJob executes the full guarded pipeline for one claimed job.
+func (m *Manager) runJob(ctx context.Context, job *JobRecord) {
+	jobID := job.ID
+	// A resumable confirm_playback/finalize job already has an installed
+	// candidate and a verified commit; skip conversion and finish.
+	if commit, _ := m.store.GetCommit(jobID); commit != nil {
+		switch commit.Phase {
+		case "verified_installed", "post_verified":
+			m.finalizeInstalled(ctx, job)
+			return
+		case "replace_intent", "installed":
+			// A retry/claim must never rewrite an in-flight commit.
+			m.finishJob(jobID, "needs_attention", map[string]any{
+				"error_code": string(CodeRecoveryRequired), "error_detail": "存在未决提交，禁止重新转换",
+			})
+			return
+		}
+	}
+	m.setStatusStage(jobID, "running", "preflight", 0, 0, 0)
+	m.event(jobID, "", "preflight", "started", 0, 0)
+
+	target, err := m.resolveFilmTarget(ctx, job.FilmID)
+	if err != nil {
+		m.failJob(jobID, CodeOf(err), DetailOf(err), "failed")
+		return
+	}
+	rel, err := m.relativeUnderRoot(target.Path)
+	if err != nil || rel != job.RelativeName {
+		m.failJob(jobID, CodeSourceChanged, "源文件路径或索引映射已变化", "failed")
+		return
+	}
+	var expect *SourceStat
+	if job.SrcStat != "" {
+		var st SourceStat
+		if json.Unmarshal([]byte(job.SrcStat), &st) == nil && (st.Size != 0 || st.Ino != 0) {
+			expect = &st
+		}
+	}
+	src, err := m.fs.Resolve(rel, expect)
+	if err != nil {
+		m.failJob(jobID, CodeOf(err), DetailOf(err), "failed")
+		return
+	}
+	srcReleased := false
+	releaseSrc := func() {
+		if !srcReleased && src != nil {
+			m.fs.Release(src)
+			srcReleased = true
+		}
+	}
+	defer releaseSrc()
+
+	var work *WorkDir
+	keepBackup := false
+	defer func() {
+		if work != nil {
+			m.releaseWork(work, keepBackup)
+		}
+	}()
+
+	policy, _ := m.store.Policy()
+	m.runner.SetPolicy(policy)
+	plan, perr := m.runner.Probe(ctx, src.asSource())
+	if perr != nil {
+		code := CodeOf(perr)
+		if isSkipCode(code) {
+			m.finishJob(jobID, "skipped", map[string]any{
+				"error_code": string(code), "error_detail": DetailOf(perr), "stage": "preflight",
+			})
+			m.event(jobID, "", "preflight", string(code), 0, 0)
+			return
+		}
+		m.failJob(jobID, code, DetailOf(perr), "failed")
+		return
+	}
+	planRaw, _ := json.Marshal(plan)
+	_, _ = m.store.UpdateJob(jobID, map[string]any{
+		"plan_json": string(planRaw), "fps_num": plan.Rate.Num, "fps_den": plan.Rate.Den,
+	})
+	m.setProgress(jobID, "preflight", 100, 100, 100, "percent")
+
+	if stop, _ := m.checkStop(jobID); stop != "" {
+		m.stopBeforeCommit(jobID, stop, nil, nil)
+		return
+	}
+	// Space preflight: ceil(4.2*S)+max(5GiB,reserve).
+	budget := repairBudgetBytes(plan.SizeBytes, policy.ReserveGiB)
+	avail, _, ferr := m.fs.FreeSpace()
+	if ferr != nil || avail < budget {
+		m.pauseBatch(job.BatchID, "空间不足，已暂停批次剩余任务")
+		m.failJob(jobID, CodeLowSpace, "可用空间不足以安全完成修复与备份", "failed")
+		return
+	}
+	if plan.SizeBytes > mp4MaxSourceSize/4 {
+		m.failJob(jobID, CodeTooLarge, "源文件过大", "skipped")
+		return
+	}
+
+	work, err = m.fs.CreateWorkDir(src, jobID)
+	if err != nil {
+		m.failJob(jobID, CodeOf(err), DetailOf(err), "failed")
+		return
+	}
+	bucket := NewRateBucket(policy.IOMiBS, m.clock)
+	var stageStart = m.clock()
+	var lastStage string
+	progressCb := func(p Progress) {
+		pct := p.Percent
+		if p.Total == 0 && p.Unit == "frame" && plan.FrameCount > 0 {
+			p.Total = plan.FrameCount
+			pct = int(p.Done * 100 / p.Total)
+		}
+		if pct > 100 {
+			pct = 100
+		}
+		if lastStage != p.Stage {
+			lastStage = p.Stage
+			stageStart = m.clock()
+		}
+		m.mu.Lock()
+		prog := m.progress[jobID]
+		if prog == nil {
+			prog = &JobProgress{}
+			m.progress[jobID] = prog
+		}
+		elapsed := m.clock().Sub(stageStart).Seconds()
+		if elapsed > 0.3 && p.Done > 0 {
+			speed := float64(p.Done) / elapsed
+			prog.SpeedValue = speed
+			if p.Unit == "percent" {
+				prog.SpeedValue = 0
+			}
+			prog.SpeedUnit = p.Unit
+			if p.Total > p.Done && speed > 0 && p.Unit != "percent" {
+				eta := int64(float64(p.Total-p.Done) / speed)
+				prog.ETA = &eta
+			} else {
+				prog.ETA = nil
+			}
+		}
+		m.mu.Unlock()
+		m.setProgress(jobID, p.Stage, p.Done, p.Total, pct, p.Unit)
+	}
+	candidate, err := m.runner.Build(ctx, plan, src.asSource(), work.Path, progressCb)
+	if err != nil {
+		if ctx.Err() != nil {
+			m.stopBeforeCommit(jobID, "cancel", work, nil)
+			return
+		}
+		m.failJob(jobID, CodeOf(err), DetailOf(err), "failed")
+		return
+	}
+	if stop, _ := m.checkStop(jobID); stop != "" {
+		m.stopBeforeCommit(jobID, stop, work, nil)
+		return
+	}
+
+	// Pre-replace full verification (2nd full decode of the film).
+	m.setStatusStage(jobID, "verifying", "verify", 0, plan.FrameCount, 0)
+	m.event(jobID, "", "verify", "started", 0, plan.FrameCount)
+	checks, verr := m.runner.Verify(ctx, plan, src.asSource(), candidate)
+	checksRaw, _ := json.Marshal(checks)
+	_, _ = m.store.UpdateJob(jobID, map[string]any{"checks_json": string(checksRaw)})
+	if verr != nil {
+		if ctx.Err() != nil || m.reloadJob(jobID) != nil && m.reloadJob(jobID).CancelRequested {
+			m.stopBeforeCommit(jobID, "cancel", work, nil)
+			return
+		}
+		m.failJob(jobID, CodeOf(verr), DetailOf(verr), "failed")
+		m.noteVerifyFailure(job)
+		return
+	}
+	m.setProgress(jobID, "verify", plan.FrameCount, plan.FrameCount, 100, "frame")
+	m.event(jobID, "", "verify", "passed", plan.FrameCount, plan.FrameCount)
+	m.resetVerifyFailures()
+	if stop, _ := m.checkStop(jobID); stop != "" {
+		m.stopBeforeCommit(jobID, stop, work, nil)
+		return
+	}
+
+	// Candidate + source digests (bound to this attempt/check version).
+	if err := m.fs.VerifyParent(src); err != nil {
+		m.failJob(jobID, CodeOf(err), DetailOf(err), "failed")
+		return
+	}
+	sourceSHA, sourceSize, herr := m.hashLockedSource(ctx, src, bucket, nil)
+	if herr != nil {
+		if ctx.Err() != nil {
+			m.stopBeforeCommit(jobID, "cancel", work, nil)
+			return
+		}
+		m.failJob(jobID, CodeOf(herr), DetailOf(herr), "failed")
+		return
+	}
+	if sourceSize != src.Stat.Size {
+		m.failJob(jobID, CodeSourceChanged, "源文件在验证期间大小已变化", "failed")
+		return
+	}
+	outputSHA, outputSize, oerr := m.fs.HashWorkFile(work, "candidate.part", bucket, nil)
+	if oerr != nil || outputSize != candidate.Size {
+		m.failJob(jobID, CodeOf(oerr), DetailOf(oerr), "failed")
+		return
+	}
+	snapshot := m.batchSnapshot(job)
+	snapshotRaw, _ := json.Marshal(snapshot)
+	commit := &CommitRecord{
+		JobID: jobID, Phase: "prepared", OriginalSHA256: sourceSHA, OutputSHA256: outputSHA,
+		BackupState: "none", CreatedAt: m.clock().UTC().Format(time.RFC3339),
+		PolicySnapshot: string(snapshotRaw), CheckVersion: CurrentCheckVersion,
+		ChecksJSON: string(checksRaw), PlanJSON: string(planRaw), WorkJobID: jobID,
+		OriginRelative: job.RelativeName, OriginRootID: m.fs.RootID(),
+	}
+	if err := m.store.UpsertCommit(commit); err != nil {
+		m.failJob(jobID, CodeOf(err), DetailOf(err), "failed")
+		return
+	}
+
+	// Backup step: independent same-volumes copy, verify hash, rename.
+	m.setStatusStage(jobID, "backing_up", "backing_up", 0, sourceSize, 0)
+	m.event(jobID, "", "backing_up", "started", 0, sourceSize)
+	backupSHA, backupSize, cerr := m.fs.CopyFromSource(src, work, "original.partial", bucket, func(done int64) {
+		pct := 0
+		if sourceSize > 0 {
+			pct = int(done * 100 / sourceSize)
+		}
+		m.setProgress(jobID, "backing_up", done, sourceSize, pct, "bytes")
+	})
+	if cerr != nil {
+		_ = m.fs.RemoveWorkFile(work, "original.partial")
+		m.failJob(jobID, CodeBackupFailed, DetailOf(cerr), "failed")
+		return
+	}
+	if backupSHA != sourceSHA || backupSize != sourceSize {
+		_ = m.fs.RemoveWorkFile(work, "original.partial")
+		m.failJob(jobID, CodeBackupFailed, "备份摘要与源不一致", "failed")
+		return
+	}
+	rereadSHA, rereadSize, rerr := m.fs.HashWorkFile(work, "original.partial", bucket, nil)
+	if rerr != nil || rereadSHA != sourceSHA || rereadSize != sourceSize {
+		_ = m.fs.RemoveWorkFile(work, "original.partial")
+		m.failJob(jobID, CodeBackupFailed, "备份复读校验失败", "failed")
+		return
+	}
+	if err := m.fs.FsyncWorkDir(work); err != nil {
+		m.failJob(jobID, CodeBackupFailed, "备份目录刷盘失败", "failed")
+		return
+	}
+	if err := m.fs.RenameWithinWork(work, "original.partial", "original.bak", true); err != nil {
+		m.failJob(jobID, CodeBackupFailed, DetailOf(err), "failed")
+		return
+	}
+	if err := m.fs.SyncDirs(src, work); err != nil {
+		m.failJob(jobID, CodeBackupFailed, "备份目录同步失败", "failed")
+		return
+	}
+	backupMeta, _ := m.fs.StatWorkFile(work, "original.bak")
+	backupMeta.SHA256 = sourceSHA
+	originalMeta := metaFromSourceStat(src.Stat, sourceSHA)
+	originalMetaRaw, _ := json.Marshal(originalMeta)
+	backupMetaRaw, _ := json.Marshal(backupMeta)
+	_ = m.store.UpdateCommit(jobID, map[string]any{
+		"phase": "backup_ready", "backup_state": "ready", "backup_bytes": backupSize,
+		"backup_stat": string(backupMetaRaw), "backup_meta": string(backupMetaRaw),
+		"original_meta": string(originalMetaRaw),
+	})
+	keepBackup = true
+	m.event(jobID, "", "backing_up", "backup_ready", backupSize, sourceSize)
+
+	// After backup_ready the commit is inside the critical section for pause;
+	// an explicit cancel before the replace intent still aborts safely and
+	// removes the temporary backup because the original target is untouched.
+	if cur := m.reloadJob(jobID); cur != nil && cur.CancelRequested {
+		_ = m.fs.VerifyParent(src)
+		_ = m.fs.RemoveWorkFile(work, "original.bak")
+		keepBackup = false
+		m.stopBeforeCommit(jobID, "cancel", work, &keepBackup)
+		return
+	}
+
+	// Prepare candidate attributes and atomically replace the target.
+	m.setStatusStage(jobID, "replacing", "replacing", 0, 1, 50)
+	if err := m.fs.PrepareCandidate(work, src, "candidate.part"); err != nil {
+		m.failJob(jobID, CodeOf(err), DetailOf(err), "failed")
+		return
+	}
+	outputMeta, _ := m.fs.StatWorkFile(work, "candidate.part")
+	outputMeta.SHA256 = outputSHA
+	outputMetaRaw, _ := json.Marshal(outputMeta)
+	// Re-confirm index identity and source metadata before the intent write.
+	if live, lerr := m.resolveFilmTarget(ctx, job.FilmID); lerr != nil {
+		m.failJob(jobID, CodeSourceChanged, "索引目标已变化", "failed")
+		return
+	} else if lrel, _ := m.relativeUnderRoot(live.Path); lrel != job.RelativeName {
+		m.failJob(jobID, CodeSourceChanged, "索引目标路径已变化", "failed")
+		return
+	}
+	if err := m.fs.VerifyParent(src); err != nil {
+		m.failJob(jobID, CodeOf(err), DetailOf(err), "failed")
+		return
+	}
+	if err := m.store.UpdateCommit(jobID, map[string]any{
+		"phase": "replace_intent", "output_stat": string(outputMetaRaw), "output_meta": string(outputMetaRaw),
+	}); err != nil {
+		m.failJob(jobID, CodeOf(err), DetailOf(err), "failed")
+		return
+	}
+	if err := m.fs.AtomicReplace(work, src, "candidate.part"); err != nil {
+		// Determine whether the rename happened despite the error.
+		installed := false
+		if st, serr := m.fs.StatTarget(src); serr == nil && st.Size == outputSize {
+			if sha, _, herr := m.hashLockedSource(ctx, src, bucket, nil); herr == nil && sha == outputSHA {
+				installed = true
+			}
+		}
+		if installed {
+			_ = m.store.UpdateCommit(jobID, map[string]any{"phase": "installed"})
+			m.finishJob(jobID, "needs_attention", map[string]any{
+				"error_code": string(CodeRecoveryRequired), "error_detail": "替换后同步异常，需人工复核（备份保留）",
+			})
+			keepBackup = true
+			return
+		}
+		_ = m.store.UpdateCommit(jobID, map[string]any{"phase": "backup_ready"})
+		m.failJob(jobID, CodeOf(err), DetailOf(err), "failed")
+		return
+	}
+	_ = m.store.UpdateCommit(jobID, map[string]any{"phase": "installed"})
+	m.event(jobID, "", "replacing", "installed", 1, 1)
+	// Commit critical section begins: no pause/cancel from here; release the
+	// old source fd/lock and re-resolve the official path from the trusted root.
+	releaseSrc()
+	safeCtx := context.WithoutCancel(ctx)
+	m.postReplace(safeCtx, job, commit, work, plan, outputMeta, backupMeta, originalMeta, outputSHA, sourceSHA, &keepBackup)
+}
+
+func (m *Manager) noteVerifyFailure(job *JobRecord) {
+	m.mu.Lock()
+	m.verifyFail++
+	count := m.verifyFail
+	m.mu.Unlock()
+	if count >= 2 {
+		m.pauseBatch(job.BatchID, "连续两片验证失败，已暂停批次")
+		m.mu.Lock()
+		m.verifyFail = 0
+		m.mu.Unlock()
+	}
+}
+
+func (m *Manager) resetVerifyFailures() {
+	m.mu.Lock()
+	m.verifyFail = 0
+	m.mu.Unlock()
+}
+
+func (m *Manager) pauseBatch(batchID, detail string) {
+	if m.store == nil || batchID == "" {
+		return
+	}
+	paused := true
+	_ = m.store.UpdateBatch(batchID, &paused, nil)
+	m.event("", "", "batch", "paused", 0, 0)
+	_ = detail
+}
+
+func (m *Manager) failJob(jobID string, code Code, detail, status string) {
+	if status == "" {
+		status = "failed"
+	}
+	if detail == "" {
+		detail = "处理失败"
+	}
+	m.finishJob(jobID, status, map[string]any{
+		"error_code": string(code), "error_detail": detail,
+	})
+	m.event(jobID, "", "job", string(code)+":"+status, 0, 0)
+}
+
+func isSkipCode(code Code) bool {
+	switch code {
+	case CodeNotRisk, CodeUnsupportedTracks, CodeUnsupportedVideo, CodeUnsupportedAudio,
+		CodeUnsupportedMeta, CodeUnsupportedContain, CodeFragmented, CodeCorrupt,
+		CodeEditUnsafe, CodeRateUncertain, CodeTooLarge:
+		return true
+	}
+	return false
+}
+
+// stopBeforeCommit handles pause/cancel before the replace intent: the
+// original file is untouched. Backups (if any) are kept for safety.
+func (m *Manager) stopBeforeCommit(jobID, stop string, work *WorkDir, keepBackup *bool) {
+	now := m.clock().UTC().Format(time.RFC3339)
+	if stop == "pause" {
+		if _, err := m.store.UpdateJob(jobID, map[string]any{
+			"status": "paused", "pause_requested": 0, "error_code": "", "error_detail": "",
+		}); err == nil {
+			m.event(jobID, "", "pause", "paused", 0, 0)
+		}
+		if keepBackup != nil {
+			*keepBackup = false
+		}
+		return
+	}
+	detail := "已取消（原件未动）"
+	if keepBackup != nil && *keepBackup {
+		detail = "已取消（原件未动，原片备份保留）"
+	}
+	m.finishJob(jobID, "cancelled", map[string]any{
+		"cancel_requested": 1, "error_code": "CANCELLED", "error_detail": detail, "finished_at": now,
+	})
+	m.event(jobID, "", "cancel", "cancelled", 0, 0)
+}
+
+// postReplace runs the 325 §5.1 post-install verification on the official
+// path, refresh, optional playback gate and §5.2 cleanup decision.
+func (m *Manager) postReplace(ctx context.Context, job *JobRecord, commit *CommitRecord, work *WorkDir, plan *Plan, outputMeta, backupMeta, originalMeta FileMeta, outputSHA, sourceSHA string, keepBackup *bool) {
+	jobID := job.ID
+	m.setStatusStage(jobID, "post_verifying", "post_verify", 0, plan.FrameCount, 0)
+	m.event(jobID, "", "post_verify", "started", 0, plan.FrameCount)
+
+	// Re-open the official path from the trusted root and verify identity+hash.
+	targetSrc, err := m.resolveOfficialTarget(ctx, job)
+	if err != nil {
+		m.finishJob(jobID, "needs_attention", map[string]any{
+			"error_code": string(CodeRecoveryRequired), "error_detail": "已替换，复验未完成，原片备份仍在",
+		})
+		*keepBackup = true
+		return
+	}
+	defer m.fs.Release(targetSrc)
+	targetMeta, err := m.fs.StatTarget(targetSrc)
+	if err != nil || !sameReplacedIdentity(targetMeta, outputMeta) {
+		m.finishJob(jobID, "needs_attention", map[string]any{
+			"error_code": string(CodeSourceChanged), "error_detail": "正式路径身份与已安装候选不一致，原片备份仍在",
+		})
+		m.event(jobID, "", "post_verify", "identity_mismatch", 0, 0)
+		*keepBackup = true
+		return
+	}
+	bucket := NewRateBucket(m.currentPolicy().IOMiBS, m.clock)
+	targetSHA, targetSize, herr := m.hashLockedSource(ctx, targetSrc, bucket, nil)
+	if herr != nil || targetSHA != outputSHA || targetSize != outputMeta.Size {
+		m.finishJob(jobID, "needs_attention", map[string]any{
+			"error_code": string(CodePayloadChanged), "error_detail": "正式路径整文件摘要与候选不一致，原片备份仍在",
+		})
+		m.event(jobID, "", "post_verify", "hash_mismatch", 0, 0)
+		*keepBackup = true
+		return
+	}
+	// Re-run 319 detection on the official path.
+	newFile, ferr := os.Open(targetSrc.Path)
+	if ferr != nil {
+		m.finishJob(jobID, "needs_attention", map[string]any{
+			"error_code": string(CodeRecoveryRequired), "error_detail": "已替换，复验无法重开正式文件，原片备份仍在",
+		})
+		*keepBackup = true
+		return
+	}
+	analysis := videocompat.AnalyzeFile(newFile, ".mp4")
+	_ = newFile.Close()
+	if analysis.State != "ok" || analysis.MissingCtts || analysis.Risk {
+		m.rollbackAfterFailure(ctx, job, work, targetSrc, outputSHA, originalMeta, backupMeta, sourceSHA, outputMeta, "成品兼容性检测未通过")
+		*keepBackup = true
+		return
+	}
+	// Full output-side audit from the official path, comparing against the
+	// verified backup as the source baseline (3rd full decode overall).
+	checksPost, verr := m.verifyOfficialTarget(ctx, plan, work, targetSrc.Path, outputMeta.Size)
+	if verr != nil {
+		code := CodeOf(verr)
+		if isExplicitOutputError(code) {
+			m.rollbackAfterFailure(ctx, job, work, targetSrc, outputSHA, originalMeta, backupMeta, sourceSHA, outputMeta, "正式路径复验失败已回滚")
+			*keepBackup = true
+			return
+		}
+		postRaw, _ := json.Marshal(checksPost)
+		_ = m.store.UpdateCommit(jobID, map[string]any{"checks_json": string(postRaw)})
+		m.finishJob(jobID, "needs_attention", map[string]any{
+			"error_code": string(code), "error_detail": "已替换，复验未完成，原片备份仍在",
+		})
+		m.event(jobID, "", "post_verify", string(code), 0, 0)
+		*keepBackup = true
+		return
+	}
+	postRaw, _ := json.Marshal(checksPost)
+	now := m.clock().UTC().Format(time.RFC3339)
+	if err := m.store.UpdateCommit(jobID, map[string]any{
+		"phase": "verified_installed", "checks_json": string(postRaw), "postchecked_at": now,
+		"check_version": CurrentCheckVersion,
+	}); err != nil {
+		m.finishJob(jobID, "needs_attention", map[string]any{
+			"error_code": string(CodeStoreUnavailable), "error_detail": "复验通过但记录落库失败，原片备份仍在",
+		})
+		*keepBackup = true
+		return
+	}
+	_, _ = m.store.UpdateJob(jobID, map[string]any{"checks_json": string(postRaw)})
+	m.setProgress(jobID, "post_verify", plan.FrameCount, plan.FrameCount, 100, "frame")
+	m.event(jobID, "", "post_verify", "passed", plan.FrameCount, plan.FrameCount)
+
+	// Refresh the 322 compatibility cache and read back the same identity.
+	if refreshOK, detail := m.refreshCompatibility(ctx, job, targetSrc, targetMeta); !refreshOK {
+		m.finishJob(jobID, "refresh_pending", map[string]any{
+			"error_code": string(CodeRefreshPending), "error_detail": detail,
+		})
+		m.scheduleRefreshRetry(jobID)
+		*keepBackup = true
+		return
+	}
+	_ = m.store.UpdateCommit(jobID, map[string]any{"refreshed_at": m.clock().UTC().Format(time.RFC3339)})
+
+	// Optional explicit playback confirmation gate (325 require_playback).
+	snapshot := m.batchSnapshot(job)
+	if snapshot.RequirePlayback && !job.AwaitingPlayback {
+		updated, uerr := m.store.UpdateJob(jobID, map[string]any{
+			"status": "awaiting_playback", "awaiting_playback": 1,
+			"error_code": "AWAITING_PLAYBACK", "error_detail": "已替换并校验，等待管理员确认飞牛实际直放",
+		})
+		if uerr == nil {
+			m.event(updated.ID, "", "playback", "awaiting", 0, 0)
+		}
+		*keepBackup = true
+		return
+	}
+	m.cleanupDecision(ctx, job, work, targetSrc, targetMeta, outputMeta, backupMeta, plan, *keepBackup, keepBackup)
+}
+
+func isExplicitOutputError(code Code) bool {
+	switch code {
+	case CodeDecodeError, CodePayloadChanged, CodePTSInvalid, CodeAVDrift, CodeSizeDrift, CodeNotRisk:
+		return true
+	}
+	return false
+}
+
+func sameReplacedIdentity(actual, expected FileMeta) bool {
+	if expected.Dev != 0 || expected.Ino != 0 || actual.Dev != 0 || actual.Ino != 0 {
+		if actual.Dev != expected.Dev || actual.Ino != expected.Ino {
+			return false
+		}
+	}
+	if actual.Size != expected.Size {
+		return false
+	}
+	return actual.MTimeNS == expected.MTimeNS
+}
+
+func (m *Manager) resolveOfficialTarget(ctx context.Context, job *JobRecord) (*LockedSource, error) {
+	rel := job.RelativeName
+	if rel == "" {
+		return nil, failf(CodeSourceChanged, "缺少目标相对位置")
+	}
+	return m.fs.Resolve(rel, nil)
+}
+
+// verifyOfficialTarget runs the full §4.3 output-side audit from the official
+// path using the protected backup as the source baseline (bound to original
+// digest).
+func (m *Manager) verifyOfficialTarget(ctx context.Context, plan *Plan, work *WorkDir, targetPath string, targetSize int64) (*Checks, error) {
+	if plan == nil {
+		return &Checks{CheckVersion: CurrentCheckVersion}, failf(CodeRecoveryRequired, "缺少源侧基准")
+	}
+	backupPath := filepath.Join(work.Path, "original.bak")
+	backupFile, err := os.Open(backupPath)
+	if err != nil {
+		return &Checks{CheckVersion: CurrentCheckVersion}, failf(CodeBackupFailed, "无法读取受保护备份作为基准")
+	}
+	info, serr := backupFile.Stat()
+	if serr != nil || !info.Mode().IsRegular() {
+		_ = backupFile.Close()
+		return &Checks{CheckVersion: CurrentCheckVersion}, failf(CodeBackupFailed, "受保护备份不可读")
+	}
+	backupSrc := &Source{
+		File: backupFile, Path: backupPath, Ext: ".mp4", Size: info.Size(),
+		Stat: statFromInfo(info),
+	}
+	checks, verr := m.runner.Verify(ctx, plan, backupSrc, &Candidate{Path: targetPath, Size: targetSize})
+	_ = backupFile.Close()
+	return checks, verr
+}
+
+func (m *Manager) refreshCompatibility(ctx context.Context, job *JobRecord, targetSrc *LockedSource, targetMeta FileMeta) (bool, string) {
+	if m.deps.RefreshTarget == nil {
+		return false, "兼容性缓存刷新接口未配置"
+	}
+	res, err := m.deps.RefreshTarget(ctx, job.FilmID, targetSrc.Path)
+	if err != nil {
+		return false, "兼容性缓存刷新失败，稍后重试"
+	}
+	if res == nil || res.State != "ok" || res.MissingCtts || res.Risk {
+		return false, "兼容性缓存回读仍显示风险，稍后重试"
+	}
+	if res.Size != targetMeta.Size || (res.MTimeNS != 0 && res.MTimeNS != targetMeta.MTimeNS) {
+		return false, "兼容性缓存文件身份与已安装目标不一致，稍后重试"
+	}
+	// Alias check: the refreshed target must still belong to the film's IDs.
+	found := false
+	for _, id := range res.FilmIDs {
+		if id == job.FilmID {
+			found = true
+			break
+		}
+	}
+	if !found && len(res.FilmIDs) > 0 {
+		return false, "刷新后的别名未包含原影片 ID"
+	}
+	return true, ""
+}
+
+func (m *Manager) scheduleRefreshRetry(jobID string) {
+	m.mu.Lock()
+	m.refreshRetry[jobID] = m.clock().Add(15 * time.Second)
+	m.mu.Unlock()
+}
+
+// retryRefreshJobs is called from tick to complete refresh_pending jobs.
+func (m *Manager) retryRefreshJobs(ctx context.Context) {
+	jobs, err := m.store.ListJobsByStatuses("refresh_pending")
+	if err != nil || len(jobs) == 0 {
+		return
+	}
+	m.mu.Lock()
+	busy := m.busyJobID
+	m.mu.Unlock()
+	if busy != "" {
+		return
+	}
+	for _, job := range jobs {
+		m.mu.Lock()
+		at := m.refreshRetry[job.ID]
+		m.mu.Unlock()
+		if !at.IsZero() && m.clock().Before(at) {
+			continue
+		}
+		m.startJob(ctx, job, "run")
+		return
+	}
+}
+
+// finalizeInstalled resumes after confirm_playback: re-lock target, recheck
+// identity/digest and refresh result, then proceed to cleanup decision.
+func (m *Manager) finalizeInstalled(ctx context.Context, job *JobRecord) {
+	commit, _ := m.store.GetCommit(job.ID)
+	if commit == nil {
+		m.finishJob(job.ID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": "缺少提交记录"})
+		return
+	}
+	var plan Plan
+	if commit.PlanJSON == "" || json.Unmarshal([]byte(commit.PlanJSON), &plan) != nil {
+		m.finishJob(job.ID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": "缺少源侧基准，原片备份仍在"})
+		return
+	}
+	var outputMeta, backupMeta FileMeta
+	_ = json.Unmarshal([]byte(commit.OutputMeta), &outputMeta)
+	_ = json.Unmarshal([]byte(commit.BackupMeta), &backupMeta)
+	work, werr := m.openWorkForJob(job)
+	if werr != nil {
+		m.finishJob(job.ID, "needs_attention", map[string]any{
+			"error_code": string(CodeRecoveryRequired), "error_detail": "无法打开任务工作目录（备份待核）",
+		})
+		return
+	}
+	keepBackup := true
+	defer func() { m.releaseWork(work, keepBackup) }()
+	targetSrc, err := m.resolveOfficialTarget(ctx, job)
+	if err != nil {
+		m.finishJob(job.ID, "needs_attention", map[string]any{"error_code": string(CodeSourceChanged), "error_detail": "正式文件无法重新打开，原片备份仍在"})
+		return
+	}
+	defer m.fs.Release(targetSrc)
+	targetMeta, err := m.fs.StatTarget(targetSrc)
+	if err != nil || !sameReplacedIdentity(targetMeta, outputMeta) {
+		m.finishJob(job.ID, "needs_attention", map[string]any{"error_code": string(CodeSourceChanged), "error_detail": "正式文件身份已变化，原片备份仍在"})
+		return
+	}
+	if sha, _, herr := m.hashLockedSource(ctx, targetSrc, NewRateBucket(m.currentPolicy().IOMiBS, m.clock), nil); herr != nil || sha != commit.OutputSHA256 {
+		m.finishJob(job.ID, "needs_attention", map[string]any{"error_code": string(CodePayloadChanged), "error_detail": "正式文件摘要与记录不一致，原片备份仍在"})
+		return
+	}
+	if ok, detail := m.refreshCompatibility(ctx, job, targetSrc, targetMeta); !ok {
+		m.finishJob(job.ID, "refresh_pending", map[string]any{"error_code": string(CodeRefreshPending), "error_detail": detail})
+		m.scheduleRefreshRetry(job.ID)
+		return
+	}
+	_ = m.store.UpdateCommit(job.ID, map[string]any{"refreshed_at": m.clock().UTC().Format(time.RFC3339)})
+	job.AwaitingPlayback = false
+	m.cleanupDecision(ctx, job, work, targetSrc, targetMeta, outputMeta, backupMeta, &plan, true, &keepBackup)
+}
+
+func (m *Manager) openWorkForJob(job *JobRecord) (*WorkDir, error) {
+	src, err := m.fs.Resolve(job.RelativeName, nil)
+	if err != nil {
+		return nil, err
+	}
+	workID := job.ID
+	if commit, _ := m.store.GetCommit(job.ID); commit != nil && commit.WorkJobID != "" {
+		workID = commit.WorkJobID
+	}
+	work, werr := m.fs.OpenWorkDir(src, workID)
+	if werr != nil {
+		m.fs.Release(src)
+		return nil, werr
+	}
+	// WorkDir keeps the parent fd; release our resolve lock after opening.
+	m.fs.Release(src)
+	return work, nil
+}
+
+// cleanupDecision implements the 325 §5.2 auto-delete gate.
+func (m *Manager) cleanupDecision(ctx context.Context, job *JobRecord, work *WorkDir, targetSrc *LockedSource, targetMeta, outputMeta, backupMeta FileMeta, plan *Plan, haveBackup bool, keepBackup *bool) {
+	jobID := job.ID
+	commit, _ := m.store.GetCommit(jobID)
+	if commit == nil {
+		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": "缺少提交记录"})
+		return
+	}
+	snapshot := m.batchSnapshot(job)
+	current, _ := m.store.Policy()
+	// Authorization: only tasks consented at submit time AND still allowed now.
+	if !haveBackup || commit.BackupState != "ready" {
+		m.finishJob(jobID, "success_retained", map[string]any{"error_code": "", "error_detail": ""})
+		return
+	}
+	if !snapshot.AutoDeleteVerifiedBackup || !current.AutoDeleteVerifiedBackup {
+		detail := "检查通过，按策略保留原片备份"
+		if snapshot.AutoDeleteVerifiedBackup && !current.AutoDeleteVerifiedBackup {
+			detail = "管理员已关闭自动删除，原片备份保留"
+		}
+		m.finishJob(jobID, "success_retained", map[string]any{"error_code": "", "error_detail": detail})
+		m.event(jobID, "", "cleanup", "retained", 0, 0)
+		return
+	}
+	if commit.Phase != "verified_installed" || commit.PostCheckedAt == "" || commit.CheckVersion != CurrentCheckVersion {
+		m.finishJob(jobID, "success_retained", map[string]any{"error_code": "", "error_detail": "复验证据不完整，保留原片备份待核"})
+		return
+	}
+	// CanDelete: identity re-check before intent.
+	if nowJob := m.reloadJob(jobID); nowJob == nil || nowJob.CancelRequested || nowJob.PauseRequested {
+		m.finishJob(jobID, "success_retained", map[string]any{"error_code": "", "error_detail": "任务出现取消/暂停位，保留原片备份待核"})
+		return
+	}
+	targetNow, terr := m.fs.StatTarget(targetSrc)
+	if terr != nil || !sameReplacedIdentity(targetNow, outputMeta) {
+		m.finishJob(jobID, "success_retained", map[string]any{"error_code": "", "error_detail": "目标身份已变化，保留原片备份待核"})
+		return
+	}
+	backupNow, berr := m.fs.StatWorkFile(work, "original.bak")
+	if berr != nil || backupNow.Dev != backupMeta.Dev || backupNow.Ino != backupMeta.Ino ||
+		backupNow.Size != backupMeta.Size || backupNow.MTimeNS != backupMeta.MTimeNS || backupNow.CTimeNS != backupMeta.CTimeNS {
+		m.finishJob(jobID, "success_retained", map[string]any{"error_code": "", "error_detail": "备份身份与验收记录不一致，保留待核"})
+		return
+	}
+	if (backupNow.Dev != 0 || backupNow.Ino != 0 || targetNow.Dev != 0 || targetNow.Ino != 0) &&
+		backupNow.Dev == targetNow.Dev && backupNow.Ino == targetNow.Ino {
+		m.finishJob(jobID, "success_retained", map[string]any{"error_code": "", "error_detail": "备份与目标 inode 相同，保留待核"})
+		return
+	}
+	// Short CAS intent write: if it fails we never unlink.
+	now := m.clock().UTC().Format(time.RFC3339)
+	if err := m.store.UpdateCommit(jobID, map[string]any{
+		"phase": "cleanup_intent", "backup_state": "cleanup_intent", "cleanup_intent_at": now,
+	}); err != nil {
+		m.finishJob(jobID, "success_retained", map[string]any{"error_code": "", "error_detail": "删除意图落库失败，原片备份保留"})
+		return
+	}
+	m.event(jobID, "", "cleanup", "intent", backupMeta.Size, backupMeta.Size)
+	if err := m.fs.DeleteBackup(work, backupNow, targetNow); err != nil {
+		code := CodeOf(err)
+		if code == CodeCleanupUnknown {
+			_ = m.store.UpdateCommit(jobID, map[string]any{
+				"phase": "cleanup_unknown", "backup_state": "cleanup_unknown", "cleanup_code": "cleanup_unknown",
+			})
+			m.finishJob(jobID, "cleanup_unknown", map[string]any{
+				"error_code": string(CodeCleanupUnknown), "error_detail": "删除结果待核，暂不可恢复",
+			})
+			m.pauseBatch(job.BatchID, "清理结果不明，已暂停批次")
+			m.event(jobID, "", "cleanup", "unknown", 0, 0)
+			return
+		}
+		_ = m.store.UpdateCommit(jobID, map[string]any{
+			"phase": "verified_installed", "backup_state": "cleanup_failed", "cleanup_code": string(CodeCleanupFailed),
+		})
+		m.finishJob(jobID, "cleanup_failed", map[string]any{
+			"error_code": string(CodeCleanupFailed), "error_detail": "修复通过，删除失败，原片备份仍在",
+		})
+		m.pauseBatch(job.BatchID, "删除失败，已暂停批次")
+		m.event(jobID, "", "cleanup", "failed", 0, 0)
+		return
+	}
+	// Unlink+fsync succeeded; record final audit. If the DB write fails we can
+	// no longer guarantee the original remains -> cleanup_unknown.
+	if err := m.store.UpdateCommit(jobID, map[string]any{
+		"phase": "cleaned", "backup_state": "deleted", "deleted_at": now, "cleanup_code": "deleted",
+	}); err != nil {
+		_, _ = m.store.UpdateJob(jobID, map[string]any{
+			"status": "cleanup_unknown", "error_code": string(CodeCleanupUnknown), "error_detail": "删除后记账失败，结果待核",
+		})
+		return
+	}
+	m.finishJob(jobID, "success", map[string]any{"error_code": "", "error_detail": ""})
+	m.event(jobID, "", "cleanup", "deleted", backupMeta.Size, backupMeta.Size)
+	if keepBackup != nil {
+		*keepBackup = false
+	}
+	if avail, _, err := m.fs.FreeSpace(); err == nil {
+		m.event(jobID, "", "cleanup", "free_bytes", avail, 0)
+	}
+}
+
+// rollbackAfterFailure implements §5.4: only when the target is our installed
+// output and the backup is intact; otherwise freeze for manual review.
+func (m *Manager) rollbackAfterFailure(ctx context.Context, job *JobRecord, work *WorkDir, targetSrc *LockedSource, outputSHA string, originalMeta, backupMeta FileMeta, sourceSHA string, outputMeta FileMeta, detail string) {
+	jobID := job.ID
+	commit, _ := m.store.GetCommit(jobID)
+	if commit == nil {
+		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": detail})
+		return
+	}
+	now := m.clock().UTC().Format(time.RFC3339)
+	if err := m.store.UpdateCommit(jobID, map[string]any{"phase": "restore_intent", "cleanup_intent_at": now}); err != nil {
+		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": detail + "；回滚意图落库失败，备份保留"})
+		return
+	}
+	if err := m.fs.CopyBackupToRestore(work, sourceSHA, NewRateBucket(m.currentPolicy().IOMiBS, m.clock)); err != nil {
+		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": detail + "；回滚副本失败，备份保留"})
+		return
+	}
+	origStat := SourceStat{UID: originalMeta.UID, GID: originalMeta.GID, Mode: originalMeta.Mode, MTimeNS: originalMeta.MTimeNS}
+	tmpSrc := *targetSrc
+	tmpSrc.Stat = origStat
+	if err := m.fs.ApplySourceAttrs(work, &tmpSrc, "restore.part"); err != nil {
+		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": detail + "；回滚属性恢复失败，备份保留"})
+		return
+	}
+	if err := m.fs.AtomicReplace(work, targetSrc, "restore.part"); err != nil {
+		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": detail + "；回滚替换失败，备份保留"})
+		return
+	}
+	// Re-open and verify the restored original digest.
+	m.fs.Release(targetSrc)
+	restored, rerr := m.resolveOfficialTarget(ctx, job)
+	if rerr == nil {
+		sha, _, herr := m.hashLockedSource(ctx, restored, NewRateBucket(m.currentPolicy().IOMiBS, m.clock), nil)
+		if herr != nil || sha != sourceSHA {
+			rerr = failf(CodeRecoveryRequired, "回滚后摘要不符")
+		}
+		_ = m.fs.RemoveWorkFile(work, "restore.part")
+	}
+	if rerr != nil {
+		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": detail + "；回滚后核对失败，备份保留"})
+		return
+	}
+	if m.deps.RefreshTarget != nil {
+		_, _ = m.deps.RefreshTarget(ctx, job.FilmID, restored.Path)
+	}
+	_ = m.store.UpdateCommit(jobID, map[string]any{"phase": "rolled_back", "backup_state": "ready"})
+	m.finishJob(jobID, "rolled_back", map[string]any{"error_code": string(CodeAVDrift), "error_detail": detail})
+	m.event(jobID, "", "rollback", "rolled_back", 0, 0)
+	m.fs.Release(restored)
+}
+
+func (m *Manager) currentPolicy() Policy {
+	if m.store == nil {
+		return DefaultPolicy()
+	}
+	p, err := m.store.Policy()
+	if err != nil {
+		return DefaultPolicy()
+	}
+	return p
+}
+
+// ---------------------------------------------------------------------------
+// Manual restore / cleanup (same serial slot)
+// ---------------------------------------------------------------------------
+
+func (m *Manager) restoreJob(ctx context.Context, job *JobRecord, actorID string) (map[string]any, error) {
+	jobID := job.ID
+	commit, _ := m.store.GetCommit(jobID)
+	if commit == nil || commit.BackupState != "ready" {
+		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": "没有可验证的原片备份，无法恢复"})
+		return nil, failf(CodeConflict, "没有可验证的原片备份")
+	}
+	targetSrc, err := m.resolveOfficialTarget(ctx, job)
+	if err != nil {
+		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeSourceChanged), "error_detail": "无法打开目标文件，恢复中止"})
+		return nil, err
+	}
+	defer m.fs.Release(targetSrc)
+	var outputMeta, originalMeta, backupMeta FileMeta
+	_ = json.Unmarshal([]byte(commit.OutputMeta), &outputMeta)
+	_ = json.Unmarshal([]byte(commit.OriginalMeta), &originalMeta)
+	_ = json.Unmarshal([]byte(commit.BackupMeta), &backupMeta)
+	// Verify current target is still the installed output before restoring.
+	targetNow, terr := m.fs.StatTarget(targetSrc)
+	if terr != nil || (outputMeta.Size != 0 && !sameReplacedIdentity(targetNow, outputMeta)) {
+		// Target might already be the original (e.g. awaiting/rolled back);
+		// only allow if its digest already matches original.
+		sha, _, herr := m.hashLockedSource(ctx, targetSrc, nil, nil)
+		if herr != nil || sha != commit.OriginalSHA256 {
+			m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeSourceChanged), "error_detail": "目标文件已被外部更改，恢复需人工复核"})
+			return nil, failf(CodeConflict, "目标文件已被外部更改")
+		}
+	}
+	work, werr := m.openWorkForJob(job)
+	if werr != nil {
+		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": "无法打开备份目录"})
+		return nil, werr
+	}
+	defer m.releaseWork(work, true)
+	backupNow, berr := m.fs.StatWorkFile(work, "original.bak")
+	if berr != nil || backupNow.Size != backupMeta.Size || backupNow.Ino != backupMeta.Ino {
+		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeBackupFailed), "error_detail": "备份文件不可用或身份不符"})
+		return nil, failf(CodeBackupFailed, "备份文件不可用或身份不符")
+	}
+	now := m.clock().UTC().Format(time.RFC3339)
+	if err := m.store.UpdateCommit(jobID, map[string]any{"phase": "restore_intent", "cleanup_intent_at": now}); err != nil {
+		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeStoreUnavailable), "error_detail": "恢复意图落库失败"})
+		return nil, err
+	}
+	bucket := NewRateBucket(m.currentPolicy().IOMiBS, m.clock)
+	if err := m.fs.CopyBackupToRestore(work, commit.OriginalSHA256, bucket); err != nil {
+		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeBackupFailed), "error_detail": "恢复副本创建失败，备份保留"})
+		return nil, err
+	}
+	origStat := SourceStat{UID: originalMeta.UID, GID: originalMeta.GID, Mode: originalMeta.Mode, MTimeNS: originalMeta.MTimeNS}
+	tmpSrc := *targetSrc
+	tmpSrc.Stat = origStat
+	if err := m.fs.ApplySourceAttrs(work, &tmpSrc, "restore.part"); err != nil {
+		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeBackupFailed), "error_detail": "恢复属性失败，备份保留"})
+		return nil, err
+	}
+	if err := m.fs.AtomicReplace(work, targetSrc, "restore.part"); err != nil {
+		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": "恢复替换失败，备份保留"})
+		return nil, err
+	}
+	m.fs.Release(targetSrc)
+	restored, rerr := m.resolveOfficialTarget(ctx, job)
+	if rerr != nil {
+		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": "恢复后无法重开目标"})
+		return nil, rerr
+	}
+	sha, _, herr := m.hashLockedSource(ctx, restored, bucket, nil)
+	if herr != nil || sha != commit.OriginalSHA256 {
+		m.fs.Release(restored)
+		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": "恢复后摘要核对失败，备份保留"})
+		return nil, failf(CodeRecoveryRequired, "恢复后摘要核对失败")
+	}
+	if m.deps.RefreshTarget != nil {
+		_, _ = m.deps.RefreshTarget(ctx, job.FilmID, restored.Path)
+	}
+	m.fs.Release(restored)
+	_ = m.store.UpdateCommit(jobID, map[string]any{"phase": "rolled_back", "backup_state": "ready", "cleanup_code": "restored"})
+	m.finishJob(jobID, "rolled_back", map[string]any{"error_code": "RESTORED", "error_detail": "管理员恢复原片完成，备份保留"})
+	m.event(jobID, actorID, "restore", "restored", backupNow.Size, backupNow.Size)
+	keepBackup := true
+	_ = keepBackup
+	return map[string]any{"ok": true, "job_id": jobID, "status": "rolled_back"}, nil
+}
+
+// cleanupJob handles explicit admin cleanup: it re-walks §5.1 evidence before
+// allowing the same intent+unlink path.
+func (m *Manager) cleanupJob(ctx context.Context, job *JobRecord) error {
+	jobID := job.ID
+	commit, _ := m.store.GetCommit(jobID)
+	if commit == nil || commit.BackupState != "ready" {
+		m.finishJob(jobID, "success_retained", map[string]any{"error_code": "", "error_detail": "备份已删除或无可用备份"})
+		return failf(CodeConflict, "没有可清理的备份")
+	}
+	var plan Plan
+	if commit.PlanJSON == "" || json.Unmarshal([]byte(commit.PlanJSON), &plan) != nil {
+		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": "缺少源侧基准，无法复核清理"})
+		return failf(CodeRecoveryRequired, "缺少源侧基准")
+	}
+	var outputMeta, backupMeta FileMeta
+	_ = json.Unmarshal([]byte(commit.OutputMeta), &outputMeta)
+	_ = json.Unmarshal([]byte(commit.BackupMeta), &backupMeta)
+	work, werr := m.openWorkForJob(job)
+	if werr != nil {
+		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": "无法打开备份目录"})
+		return werr
+	}
+	keepBackup := true
+	defer func() { m.releaseWork(work, keepBackup) }()
+	targetSrc, err := m.resolveOfficialTarget(ctx, job)
+	if err != nil {
+		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeSourceChanged), "error_detail": "无法打开目标文件，清理中止"})
+		return err
+	}
+	defer m.fs.Release(targetSrc)
+	targetMeta, terr := m.fs.StatTarget(targetSrc)
+	if terr != nil || !sameReplacedIdentity(targetMeta, outputMeta) {
+		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeSourceChanged), "error_detail": "目标身份已变化，清理中止"})
+		return failf(CodeConflict, "目标身份已变化")
+	}
+	bucket := NewRateBucket(m.currentPolicy().IOMiBS, m.clock)
+	sha, _, herr := m.hashLockedSource(ctx, targetSrc, bucket, nil)
+	if herr != nil || sha != commit.OutputSHA256 {
+		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodePayloadChanged), "error_detail": "目标摘要不符，清理中止"})
+		return failf(CodePayloadChanged, "目标摘要不符")
+	}
+	// Re-run §4.3 audit from the official path before manual cleanup.
+	checks, verr := m.verifyOfficialTarget(ctx, &plan, work, targetSrc.Path, targetMeta.Size)
+	if verr != nil || checks == nil || !checks.Passed {
+		m.finishJob(jobID, "cleanup_failed", map[string]any{"error_code": string(CodeCleanupFailed), "error_detail": "复核未通过，保留原片备份"})
+		return failf(CodeCleanupFailed, "复核未通过")
+	}
+	now := m.clock().UTC().Format(time.RFC3339)
+	_ = m.store.UpdateCommit(jobID, map[string]any{"postchecked_at": now, "checks_json": mustJSON(checks), "phase": "verified_installed"})
+	m.setStatusStage(jobID, "cleaning", "cleaning", 0, 0, 0)
+	backupNow, berr := m.fs.StatWorkFile(work, "original.bak")
+	if berr != nil || backupNow.Dev != backupMeta.Dev || backupNow.Ino != backupMeta.Ino || backupNow.Size != backupMeta.Size {
+		m.finishJob(jobID, "cleanup_failed", map[string]any{"error_code": string(CodeCleanupFailed), "error_detail": "备份身份不符，保留待核"})
+		return failf(CodeCleanupFailed, "备份身份不符")
+	}
+	if err := m.store.UpdateCommit(jobID, map[string]any{"phase": "cleanup_intent", "backup_state": "cleanup_intent", "cleanup_intent_at": now}); err != nil {
+		m.finishJob(jobID, "success_retained", map[string]any{"error_code": "", "error_detail": "清理意图落库失败，备份保留"})
+		return err
+	}
+	if err := m.fs.DeleteBackup(work, backupNow, targetMeta); err != nil {
+		if CodeOf(err) == CodeCleanupUnknown {
+			_ = m.store.UpdateCommit(jobID, map[string]any{"phase": "cleanup_unknown", "backup_state": "cleanup_unknown", "cleanup_code": "cleanup_unknown"})
+			m.finishJob(jobID, "cleanup_unknown", map[string]any{"error_code": string(CodeCleanupUnknown), "error_detail": "删除结果待核，暂不可恢复"})
+			return err
+		}
+		_ = m.store.UpdateCommit(jobID, map[string]any{"phase": "verified_installed", "backup_state": "cleanup_failed", "cleanup_code": string(CodeCleanupFailed)})
+		m.finishJob(jobID, "cleanup_failed", map[string]any{"error_code": string(CodeCleanupFailed), "error_detail": "修复通过，删除失败，原片备份仍在"})
+		return err
+	}
+	if err := m.store.UpdateCommit(jobID, map[string]any{"phase": "cleaned", "backup_state": "deleted", "deleted_at": now, "cleanup_code": "deleted"}); err != nil {
+		_, _ = m.store.UpdateJob(jobID, map[string]any{"status": "cleanup_unknown", "error_code": string(CodeCleanupUnknown), "error_detail": "删除后记账失败，结果待核"})
+		return err
+	}
+	m.finishJob(jobID, "success", map[string]any{"error_code": "", "error_detail": ""})
+	m.event(jobID, "", "cleanup", "deleted", backupNow.Size, backupNow.Size)
+	keepBackup = false
+	return nil
+}
+
+func mustJSON(value any) string {
+	raw, _ := json.Marshal(value)
+	return string(raw)
+}
+
+// ---------------------------------------------------------------------------
+// Startup recovery (idempotent; runs before claiming)
+// ---------------------------------------------------------------------------
+
+// recoverCommitted reconciles persisted intents with the filesystem. It never
+// deletes a backup without a proven cleanup intent+evidence and never rewrites
+// a target.
+func (m *Manager) recoverCommitted(ctx context.Context) {
+	if m.store == nil {
+		return
+	}
+	now := m.clock().UTC().Format(time.RFC3339)
+	notices := []string{}
+	notice := func(format string, args ...any) {
+		notices = append(notices, fmt.Sprintf(format, args...))
+	}
+	// 1) Commits with pending phases, cleanup_intent first (325 priority).
+	phases := []string{"cleanup_intent", "restore_intent", "prepared", "backup_ready", "replace_intent", "installed", "post_verified", "verified_installed"}
+	seen := map[string]bool{}
+	for _, phase := range phases {
+		commits, err := m.store.ListCommitsByPhases(phase)
+		if err != nil {
+			notice("读取待恢复提交失败")
+			continue
+		}
+		for _, commit := range commits {
+			if seen[commit.JobID] {
+				continue
+			}
+			seen[commit.JobID] = true
+			m.recoverCommit(ctx, commit, notice, now)
+		}
+	}
+	// 2) Active jobs without any commit row were interrupted before backup.
+	activeJobs, _ := m.store.ListJobsByStatuses("running", "verifying", "backing_up", "replacing", "post_verifying", "refreshing", "cleaning")
+	for _, job := range activeJobs {
+		if _, err := m.store.GetCommit(job.ID); err == nil {
+			if commit, _ := m.store.GetCommit(job.ID); commit != nil {
+				continue
+			}
+		}
+		_, _ = m.store.UpdateJob(job.ID, map[string]any{
+			"status": "interrupted", "error_code": "INTERRUPTED", "error_detail": "进程重启中断，未进入提交，可重试", "finished_at": now,
+		})
+		notice("任务 %s 重启中断（未提交，原片未改动）", job.ID)
+	}
+	m.mu.Lock()
+	m.recovery = append(m.recovery, notices...)
+	m.mu.Unlock()
+}
+
+func (m *Manager) recoverCommit(ctx context.Context, commit *CommitRecord, notice func(string, ...any), now string) {
+	job, jerr := m.store.GetJob(commit.JobID)
+	if jerr != nil || job == nil {
+		notice("提交 %s 缺少任务记录，需人工复核", commit.JobID)
+		return
+	}
+	// Terminal states with no pending cleanup intent need no media action.
+	switch job.Status {
+	case "success", "success_retained", "rolled_back", "cleanup_failed", "cleanup_unknown", "needs_attention":
+		if commit.Phase != "cleanup_intent" && commit.Phase != "restore_intent" {
+			return
+		}
+	case "skipped", "cancelled", "failed", "interrupted":
+		if commit.Phase != "cleanup_intent" && commit.Phase != "restore_intent" {
+			if commit.Phase == "prepared" || commit.Phase == "backup_ready" {
+				return
+			}
+		}
+	}
+	rel := commit.OriginRelative
+	if rel == "" {
+		rel = job.RelativeName
+	}
+	if commit.OriginRootID != "" && commit.OriginRootID != m.fs.RootID() {
+		notice("提交 %s 的根目录身份已变化，需人工复核", commit.JobID)
+		_ = m.store.UpdateCommit(commit.JobID, map[string]any{"phase": "needs_attention"})
+		_, _ = m.store.UpdateJob(commit.JobID, map[string]any{
+			"status": "needs_attention", "error_code": string(CodeRecoveryRequired), "error_detail": "重启恢复：根目录身份变化，需人工处理",
+		})
+		return
+	}
+	workID := commit.WorkJobID
+	if workID == "" {
+		workID = job.ID
+	}
+	// Work directory path is derived from the parent directory; resolve target
+	// (original or output) to reach it safely.
+	targetSrc, err := m.fs.Resolve(rel, nil)
+	if err != nil {
+		// Target missing: only a proven cleanup intent with a missing backup and
+		// matching output digest may reconcile as deleted; never infer success.
+		if commit.Phase == "cleanup_intent" {
+			if backupExistsAt(m.fs.RootPath(), rel, workID) {
+				notice("清理意图中断：备份仍存在，已冻结自动删除（%s）", commit.JobID)
+				_ = m.store.UpdateCommit(commit.JobID, map[string]any{"phase": "verified_installed", "backup_state": "ready", "cleanup_code": "cleanup_interrupted"})
+				_, _ = m.store.UpdateJob(commit.JobID, map[string]any{
+					"status": "success_retained", "error_code": "", "error_detail": "删除意图中断，备份保留，请人工复核",
+				})
+				return
+			}
+			_ = m.store.UpdateCommit(commit.JobID, map[string]any{"phase": "cleanup_unknown", "backup_state": "cleanup_unknown", "cleanup_code": "cleanup_unknown"})
+			_, _ = m.store.UpdateJob(commit.JobID, map[string]any{
+				"status": "cleanup_unknown", "error_code": string(CodeCleanupUnknown), "error_detail": "删除结果待核，暂不可恢复",
+			})
+			return
+		}
+		_ = m.store.UpdateCommit(commit.JobID, map[string]any{"phase": "needs_attention"})
+		_, _ = m.store.UpdateJob(commit.JobID, map[string]any{
+			"status": "needs_attention", "error_code": string(CodeSourceChanged), "error_detail": "重启恢复：目标文件缺失，需人工处理",
+		})
+		notice("提交 %s 目标缺失，需人工复核", commit.JobID)
+		return
+	}
+	defer m.fs.Release(targetSrc)
+	work, werr := m.fs.OpenWorkDir(targetSrc, workID)
+	backupExists := false
+	backupValid := false
+	if werr == nil {
+		if meta, berr := m.fs.StatWorkFile(work, "original.bak"); berr == nil {
+			backupExists = true
+			var savedMeta FileMeta
+			_ = json.Unmarshal([]byte(commit.BackupMeta), &savedMeta)
+			sha, size, herr := m.fs.HashWorkFile(work, "original.bak", nil, nil)
+			if herr == nil && sha == commit.OriginalSHA256 && (savedMeta.Size == 0 || savedMeta.Size == size) &&
+				(savedMeta.Ino == 0 || savedMeta.Ino == meta.Ino) {
+				backupValid = true
+			}
+		}
+		defer m.fs.CloseWorkDir(work)
+	}
+	bucket := NewRateBucket(m.currentPolicy().IOMiBS, m.clock)
+	targetSHA, _, herr := m.hashLockedSource(ctx, targetSrc, bucket, nil)
+	if herr != nil {
+		notice("提交 %s 目标无法计算摘要，需人工复核", commit.JobID)
+		_ = m.store.UpdateCommit(commit.JobID, map[string]any{"phase": "needs_attention"})
+		_, _ = m.store.UpdateJob(commit.JobID, map[string]any{"status": "needs_attention", "error_code": string(CodeRecoveryRequired), "error_detail": "重启恢复：无法读取目标摘要"})
+		return
+	}
+
+	switch commit.Phase {
+	case "cleanup_intent":
+		if backupExists {
+			notice("清理意图中断：备份仍存在，未继续删除（%s）", commit.JobID)
+			_ = m.store.UpdateCommit(commit.JobID, map[string]any{"phase": "verified_installed", "backup_state": "ready", "cleanup_code": "cleanup_interrupted"})
+			_, _ = m.store.UpdateJob(commit.JobID, map[string]any{
+				"status": "success_retained", "error_code": "", "error_detail": "删除意图中断，备份保留，请人工复核",
+			})
+			return
+		}
+		if targetSHA == commit.OutputSHA256 && commit.PostCheckedAt != "" && commit.CheckVersion == CurrentCheckVersion {
+			_ = m.store.UpdateCommit(commit.JobID, map[string]any{
+				"phase": "cleaned", "backup_state": "deleted", "deleted_at": now, "cleanup_code": "deleted_reconciled",
+			})
+			_, _ = m.store.UpdateJob(commit.JobID, map[string]any{"status": "success", "error_code": "", "error_detail": "", "finished_at": now})
+			notice("清理意图已对账为已删除（%s）", commit.JobID)
+			return
+		}
+		_ = m.store.UpdateCommit(commit.JobID, map[string]any{"phase": "cleanup_unknown", "backup_state": "cleanup_unknown", "cleanup_code": "cleanup_unknown"})
+		_, _ = m.store.UpdateJob(commit.JobID, map[string]any{
+			"status": "cleanup_unknown", "error_code": string(CodeCleanupUnknown), "error_detail": "删除结果待核，暂不可恢复",
+		})
+		return
+
+	case "restore_intent":
+		if targetSHA == commit.OriginalSHA256 && backupValid {
+			_ = m.store.UpdateCommit(commit.JobID, map[string]any{"phase": "rolled_back", "backup_state": "ready"})
+			_, _ = m.store.UpdateJob(commit.JobID, map[string]any{
+				"status": "rolled_back", "error_code": "RESTORED", "error_detail": "重启恢复：回滚记录已补齐", "finished_at": now,
+			})
+			if m.deps.RefreshTarget != nil {
+				_, _ = m.deps.RefreshTarget(ctx, job.FilmID, targetSrc.Path)
+			}
+			notice("回滚意图已对账（%s）", commit.JobID)
+			return
+		}
+		_ = m.store.UpdateCommit(commit.JobID, map[string]any{"phase": "needs_attention"})
+		_, _ = m.store.UpdateJob(commit.JobID, map[string]any{
+			"status": "needs_attention", "error_code": string(CodeRecoveryRequired), "error_detail": "重启恢复：回滚未完成，需重新授权恢复",
+		})
+		return
+
+	case "prepared", "backup_ready":
+		if work != nil {
+			m.cleanupWorkTemps(work)
+		}
+		unchanged := targetSHA == commit.OriginalSHA256
+		if unchanged {
+			// Original untouched: mark interrupted, keep any valid backup.
+			_ = m.store.UpdateCommit(commit.JobID, map[string]any{"phase": "backup_ready"})
+			_, _ = m.store.UpdateJob(commit.JobID, map[string]any{
+				"status": "interrupted", "error_code": "INTERRUPTED", "error_detail": "重启中断，原片未改动，可重试", "finished_at": now,
+			})
+			notice("任务 %s 重启中断：原片未改动", job.ID)
+		} else {
+			_ = m.store.UpdateCommit(commit.JobID, map[string]any{"phase": "needs_attention"})
+			_, _ = m.store.UpdateJob(commit.JobID, map[string]any{
+				"status": "needs_attention", "error_code": string(CodeRecoveryRequired), "error_detail": "重启恢复：目标已非原片，需人工复核",
+			})
+			notice("提交 %s 目标与预期不符，需人工复核", commit.JobID)
+		}
+		return
+
+	case "replace_intent", "installed", "post_verified", "verified_installed":
+		if work != nil {
+			m.cleanupWorkTemps(work)
+		}
+		if targetSHA == commit.OutputSHA256 && backupValid {
+			// Re-verify and refresh (no re-conversion, no automatic deletion).
+			var plan Plan
+			planOK := commit.PlanJSON != "" && json.Unmarshal([]byte(commit.PlanJSON), &plan) == nil
+			postOK := false
+			var checks *Checks
+			if planOK {
+				checks, herr = m.verifyOfficialTarget(ctx, &plan, work, targetSrc.Path, targetSrc.Stat.Size)
+				if herr == nil && checks != nil && checks.Passed {
+					postOK = true
+				}
+			}
+			if postOK {
+				_ = m.store.UpdateCommit(commit.JobID, map[string]any{
+					"phase": "verified_installed", "checks_json": mustJSON(checks), "postchecked_at": now, "check_version": CurrentCheckVersion,
+				})
+				_, _ = m.store.UpdateJob(commit.JobID, map[string]any{"checks_json": mustJSON(checks)})
+				refreshed := false
+				if m.deps.RefreshTarget != nil {
+					if res, rerr := m.deps.RefreshTarget(ctx, job.FilmID, targetSrc.Path); rerr == nil && res != nil &&
+						res.State == "ok" && !res.MissingCtts && !res.Risk {
+						refreshed = true
+						_ = m.store.UpdateCommit(commit.JobID, map[string]any{"refreshed_at": now})
+					}
+				}
+				status := "success_retained"
+				detail := "重启恢复：复验通过，备份保留待管理员处理"
+				if !refreshed {
+					status = "refresh_pending"
+					detail = "重启恢复：复验通过，兼容性缓存待刷新"
+				}
+				_, _ = m.store.UpdateJob(commit.JobID, map[string]any{
+					"status": status, "error_code": "", "error_detail": detail, "finished_at": now,
+				})
+				notice("任务 %s 重启恢复：正式文件复验通过（未自动删除备份）", job.ID)
+				return
+			}
+			_ = m.store.UpdateCommit(commit.JobID, map[string]any{"phase": "needs_attention"})
+			_, _ = m.store.UpdateJob(commit.JobID, map[string]any{
+				"status": "needs_attention", "error_code": string(CodeRecoveryRequired), "error_detail": "重启恢复：复验未完成，原片备份仍在",
+			})
+			return
+		}
+		if targetSHA == commit.OriginalSHA256 && backupValid {
+			_ = m.store.UpdateCommit(commit.JobID, map[string]any{"phase": "backup_ready"})
+			_, _ = m.store.UpdateJob(commit.JobID, map[string]any{
+				"status": "interrupted", "error_code": "INTERRUPTED", "error_detail": "重启时尚未切换，原片未改动，可重试", "finished_at": now,
+			})
+			notice("任务 %s 重启时未切换，原片未改动", job.ID)
+			return
+		}
+		_ = m.store.UpdateCommit(commit.JobID, map[string]any{"phase": "needs_attention"})
+		_, _ = m.store.UpdateJob(commit.JobID, map[string]any{
+			"status": "needs_attention", "error_code": string(CodeRecoveryRequired), "error_detail": "重启恢复：目标或备份不一致，需人工处理",
+		})
+		notice("提交 %s 目标或备份不一致，需人工复核", commit.JobID)
+	}
+}
+
+// backupExistsAt checks the deterministic private work path for a leftover
+// backup when the target file itself is missing (cleanup intent recovery).
+func backupExistsAt(root, rel, workID string) bool {
+	dir := filepath.Dir(filepath.FromSlash(rel))
+	backup := filepath.Join(root, dir, repairDirName, workID, "original.bak")
+	info, err := os.Lstat(backup)
+	return err == nil && info.Mode().IsRegular()
+}
+
+var _ = errors.Is
+var _ = strings.TrimSpace
