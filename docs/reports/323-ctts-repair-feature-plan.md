@@ -1,0 +1,203 @@
+# 323 · 直放兼容性：无损修复与转换中心实施方案
+
+> 交付 DeepSeek，按 §9 逐项执行、先写失败测试再实施。本文只做设计，不是已上线说明。`git fetch origin main` 后核对独立工作树 HEAD = origin/main = `eb083370ff14c402d89bfce004c9a5343c1e68d6`。本轮不改代码、镜像、配置或媒体，不接触生产，不部署、不推送。
+
+**目标**：管理员从问题清单或详情选定已索引的高风险视频，确认后后台逐个重建显示时间；验证通过才保留原件并原子切换，随后撤销风险标记。管理员可在独立的「转换与修复」页管理队列、资源和备份。无损指视频编码内容和音频载荷不变，不是容器逐字节一致，也不保证所有播放器都能直放。
+
+**首版边界**：Go + SQLite + Linux 本地文件系统 + 镜像内 ffmpeg/ffprobe/mkvmerge + React Query。先交付单片，再开放显式多选，同一条执行路径。不是通用转码器；不提供任意路径、参数、下载或自动重编码，不自动修全库。工具、权限、时间基或验证证据不足时拒绝替换。批量功能必须在两类帧率的单片副本、回滚和中断恢复通过后才开放。
+
+## 1. 依据与选择
+
+- [319](319-ctts-marking.md) §1–4 与 `go/internal/videocompat/detect.go:34–173`、`sps.go`：纯 Go 判容器、视频轨、ctts、SPS 重排能力和有界切片。`risk` 是入口，不等于已经证明全片有真实 B 图片、恒帧率且可修。`go/internal/wire/videocompat.go:58–165` 合并本地及媒体连接目标；`go/internal/videocompat/service.go:381–486` 同路径多 ID、管理员才有路径。**检测可见不等于授权写入**。
+- [322](322-ctts-sqlite.md) §1–4、`videocompat/store.go:20–25,429`、`service.go:188–333,544–570`：revision 触发单飞扫描、size+mtime_ns 复用、整快照事务和损坏重建。不能把不可丢的提交日志放进可重建缓存；也不能靠 GET 必然发现同名替换。
+- 320/321 的独立报告未出现在该基线 `docs/reports`，下列是任务交接的副本实验，非本次复测：普通 MP4→MKV→MP4 未恢复时间；Annex B 裸流重新解析后抽查倒退 691→0，NAL/AAC 哈希一致。File A–H 中 5 个 High 为 2997/100，3 个 Main 为 30000/1001（含 File F），均 1080p H.264 8-bit + AAC、无内封字幕。不能据 profile 推帧率，也未证明所有文件满足下述编辑表、起点和完整验证条件。
+- File F 约 5.4 GB，i5-6400 NAS 本地副本：复制 48.6 s、抽流 47.8 s、重建 67.8 s、回封 116.7 s；后三步 232.3 s，含复制 280.9 s。生成 ctts、与 PC 输出等大，末段 900 帧无倒退，前两段在 NAS 未重测。直接读原件可省首次复制；磁盘是转换瓶颈。**这些时间未含全片解码、备份、限速及索引刷新**，不能承诺四分钟完工。
+- 选现有 Go 容器内单 worker：同一媒体命名空间、锁和 UID，可用同盘 rename；宿主脚本、Docker socket、特权容器、常驻 sidecar 都不需要。复用现有数据卷和已授权可写媒体卷，根目录只由部署端指定；不增挂宿主根、设备或 cgroup 写权限。独立 sidecar 仅在将来确需独立硬资源配额时另评估。`wire/app.go:434–456` 现有任务有自己的分类、worker 数与完成回调，不将修复伪装为刮削任务。
+
+## 2. 镜像与能力门禁（先做可行性样机）
+
+1. `Dockerfile.go:12–50,62–85,124–153` 保留 Node、Go、Python、浏览器分支、FFmpeg 7 系验证与健康检查；在 runtime 之前加同 Debian suite 的 `mkv-build` 多阶段，目标 `linux/amd64`。首选固定 **MKVToolNix 104.0** 官方源发布包（从 [官方发布目录](https://mkvtoolnix.download/sources/) 核对实际文件名、签名和 [文档](https://mkvtoolnix.download/doc/mkvmerge.html)）。不假定系统 apt 候选 ≥90，禁止 latest。若该版本不可得或不兼容，停在样机阶段，提报另一固定 ≥90 版本，重跑全部媒体用例，不能静默降级。
+2. 实现者新增 `scripts/mkvtoolnix.lock`（确切版本、HTTPS URL、SHA256、签名 URL、签名者完整指纹）及 `scripts/build-mkvmerge.sh`。先独立核对官方发布密钥和签名，再提交锁及公钥；构建用 `gpgv` 专用 keyring 和 `sha256sum -c` 双验，任何不符失败，不动态信任下载站给出的 hash。**本轮未核实上游制品/指纹**，不能填猜测值。检查 `.dockerignore` 是否允许早期 COPY。固定同套 trixie 基础镜像及 digest 前核对 CI 的 FROM 解析；不随意切换现有 runtime 发行版。
+3. builder 依该版 INSTALL 装编译依赖，确认 `./configure --help` 禁用 GUI，按该版 rake 目标仅构建 CLI；用 `ldd`/`dpkg-query -S` 生成动态库包清单，runtime 仅安装审查后的 `--no-install-recommends` 运行库、复制 mkvmerge 及必要数据/版权文件，不复制工具链、GUI、私有 glibc 或整套 builder。核对该版 COPYING、依赖版权、GPL 对应源码提供/构建脚本和分发义务，随发布记录来源及 SBOM。对比同基线两种浏览器开关镜像体积、层和漏洞；增量 >100 MiB 需复审，不靠删除原有依赖过关。
+4. `.github/workflows/docker-fnos.yml:198–254,583–631` 生产/预览同测，联查 `docker-image-audit.yml`、`tests/test_docker_image_contract.py`。构建时断言版本、无缺库、两种帧率探针；启动只用固定绝对路径 + 短超时检查版本、数据库、平台和根授权，无联网补装。运行环境不合格返回 `available=false, reason_code`，禁新任务但保留历史/恢复告警；不拖垮 319、主站健康检查或 Python 旧预览。无需改入口脚本，除非新增只读部署开关传递；建议 `JAVSP_REPAIR_ENABLED=0` 默认关闭、`JAVSP_REPAIR_ROOT` 无值即拒绝写，Web 不能改根。关闭也要检查未完成提交，不能继续自动写媒体。
+
+## 3. 授权、文件边界与调度
+
+### 3.1 从 ID 到稳定文件
+
+- `wire/videorepair.go` 复用 319 本地目标提取，单独保留来源；只接收 `film_id`，必须唯一映射到一个本地已索引视频且在显式可写根内，拒绝仅远程连接、URL、目录、多个分片或歧义 ID。多个 ID 映射同一路径按设备+inode 去重并返回别名关系；不同硬链接（nlink≠1）拒绝。请求、出队、提交前都重查索引和身份。入队须 319 命中 `state=ok && risk && missing_ctts && has_b_frames`；正式执行重新 Analyze，不能以旧缓存或前端值授权。
+- `go/go.mod:3,11` 已有 x/sys。Linux 以部署根目录 fd 为锚，拒绝绝对相对项、空/点/上跳、保留工作目录；`unix.Openat2` + `RESOLVE_BENEATH|NO_SYMLINKS|NO_MAGICLINKS|NO_XDEV`，逐级目录 fd、`O_NOFOLLOW`、`fstat` 普通文件；拒绝设备、FIFO、符号链接、跨挂载、非受控可写目录。非 Linux、缺 syscall 或未经认证的网络/叠加文件系统禁替换；提供平台 stub 使其他环境能编译。不要只用字符串前缀、EvalSymlinks 或先检查再按原路径打开。新增 `videocompat.AnalyzeFile(*os.File, ext)` 复用原解析，原 Analyze API 不变。
+- 记录 root 身份、相对位置（仅受限 DB）、dev/ino/size/mtime_ns/ctime_ns，打开后持有源 fd 和非阻塞独占 advisory flock；子进程经 `ExtraFiles` 使用只读 `/proc/self/fd/3`，固定私有 cwd，禁外部数据引用、网络协议和非 MOV demuxer。工作目录在媒体父目录下 `.javsp-repair/<随机任务ID>/`，0700，独占创建、umask 077、文件 0600，备份/中间件用非媒体后缀；拒绝预置目录劫持。确认 JavSP、整理器、飞牛扫描排除此目录，不能确认则改为同文件系统受保护且不在扫描范围的专用目录或禁用。外部程序只读源、只写固定工作名；禁止 shell 拼接、继承凭据/任意环境或接受客户端命令。工作目录不能通过静态文件、文件浏览或下载 API 读取。
+- `flock` 不阻止外部不合作的写者；校验和 rename 间也无通用 inode CAS。仅在单实例、可信父目录、无并发整理/下载覆盖的维护窗口开放。现有整理/删除/移动等写路径接入同一 target lease；不能接入的外部写者必须停用。检测到占用、身份/父目录变化即停止。容器看不到全部飞牛播放句柄，不宣称自动识别空闲；管理员必须确认已停播，播放中旧 fd 可能仍读原件。不要强制关闭其他进程。
+
+### 3.2 独立持久化与互斥
+
+新增 `go/internal/videorepair/`，`wire/app.go:145–147,221–222,801+` 持有 `Manager`，在索引/缓存可用后启动，关闭顺序为停接单→取消可中断步骤/等待提交安全点→回收进程和 worker→关闭 repair DB→关闭 VideoCompat/索引。复用 `modernc.org/sqlite`，`<dataDir>/video-repair.sqlite3`，私有目录、0600、单连接、WAL、busy_timeout=5000、synchronous=FULL、user_version=1、外键开启；进程级实例锁。**不可**照搬 322 损坏时自动重建或退化内存；失败则停写并提示人工恢复。
+
+| 表 | 必需字段（时间 UTC，字节/纳秒 int64，ID 随机） |
+| --- | --- |
+| batches | id PK, actor_id, request_id, payload_hash, created_at, order_mode, schedule, paused, cancel_requested；UNIQUE(actor_id,request_id) |
+| jobs | id PK, batch_id FK, ordinal, film_id, source_key, root_id, relative_name, src_stat, fps_num/den, status, stage, stage_done/total, attempt, retry_of, cancel_requested, error_code, version, created/started/updated/finished_at |
+| commits | job_id PK, phase, original_sha256, output_sha256, output_stat, backup_stat, backup_state, backup_bytes, created_at, eligible_cleanup_at, refreshed_at；文件名按 job_id 推导 |
+| settings / events | 单行版本化策略；事件只存 job_id、操作者内部 ID、阶段、枚举码、时间、计数，不存 stderr、标题或路径 |
+
+`source_key` 为稳定设备+inode 标识，另以规范相对位置做活动唯一索引（含 paused、恢复中）；SQLite 部分唯一索引 + `BEGIN IMMEDIATE` 中创建批次/子项、CAS 领取和状态版本，事务不跨外部 I/O。终态历史默认 90 天，仍有备份或未决事务永不随历史清除。日志只用随机 ID、阶段、耗时、退出类别；屏蔽请求体、argv、ffprobe tags、PathError、进程输出和真实媒体标签。
+
+`videocompat.Service` 加共享协调器：`EnsureScan` 启动前原子 TryAcquireScan，持有到 runScan 最后一次 persist/失败退出；修复单片开始前公平等待扫描结束，持有 repair lease 至刷新完；GET 仍立即返回快照，忙时合并待扫 revision/force，手动重扫忙返回原结构 `started:false` 并安排释放后执行。两片间让待扫先行。不可持 service.mu 等外部锁，也不可持 repair lease 调会反向等待的 EnsureScan。新增 `RefreshTarget` 在独占下重取目标、强制 Analyze、更新全部别名及 size/mtime、经 322 事务 persist 后发布新快照；失败标 `refresh_pending`，失效旧条目并排队重试，不能因此再转换。启动先恢复提交再允许扫描。
+
+### 3.3 资源策略（管理员可改受限枚举，不给 shell）
+
+| 设置与默认 | 实现及真实边界 |
+| --- | --- |
+| `max_active=1`，允许 0/1 | 0 暂停领取，1 全局串行；片内 FFmpeg、mkvmerge、解码和哈希也串行，批量共用同一槽。不随主任务 worker 数扩张。 |
+| `priority=low`，`decode_threads=1`（1–2） | Linux 子进程组，低优先 nice +15（可选 +10/+19），能用则 `ionice -c3`，不要求提权；解码输入前 `-threads 1`。copy 及 mkvmerge 不受 FFmpeg 线程参数约束，nice/ionice 只是调度偏好，报告是否生效。 |
+| `io_mib_s=24`（8/16/24/40/64） | Go 复制、逐样本读取和文件哈希共用令牌桶，突发 ≤2 MiB；外部工具每 250 ms 采集进程组 `/proc/.../io` 的 rchar+wchar 差分，以读写合计逻辑字节扣预算，超额时短时 STOP/CONT 整组，单次 ≤500 ms，滑窗反馈。缓存、seek、回写、子进程计数会有偏差，标为**软目标**，不是物理盘硬限；计数失效时默认停止接新任务并报警，不显示虚假速度。 |
+| `cpu_percent=60`（25/50/60/80/100，100=一核） | 同一控制循环按进程组 CPU ticks/单调时间算预算，和 I/O 取较长等待、不叠加。仅外部进程；Go 哈希单 goroutine 分块让步。STOP 时仍占内存/锁；只用于短脉冲，程序退出、取消/超时先 CONT 再 TERM，5 s 后 KILL + Wait；设置父死信号/监督子进程，实测僵尸及孤儿为零。不暂停数据库或原子提交。 |
+| `rss_mib=512`（384–1024） | 合计外部 RSS 连续 3 次每秒越线就终止，cgroup v2 可用余量不足 256 MiB 不启动；Go 仅流式解析，probe 元数据 ≤4 MiB、单行 ≤64 KiB、stderr 环形 32 KiB 仅在内存分类。RSS 采样不是防 OOM 硬限。 |
+| `reserve_gib=5`（5–100），`window=01:00–06:00` | 默认批量低峰，单片可确认立即执行；显示服务端时区，跨午夜按当地时间判断，支持全天/自定起止。窗口结束停领并在下个安全阶段暂停；已有主任务忙、已知播放或系统压力高时延后，连续 60 s 正常再领；未知播放必须靠人工停播确认。 |
+
+`limits_linux.go` 用专用非 shell 子进程启动器在 exec 前降优先级，不给 Go 服务整体调 nice；运行前探测 procfs/信号/工具能力，UI 明示降级，无法实施所选软预算不默认满速运行。严限需要部署端 cgroup v2 `cpu.max/memory.max/io.max` 和真实块设备支持；整容器配额也会限制 JavSP/Chromium，不由 Web 写 cgroup。先在隔离容器比较不限速与限速 60 s 均值、峰值 RSS、API 延迟、播放干扰，超预算则降速或暂停，不能以并发 1 冒充带宽限制。
+
+**暂停不是断点续转**：队列/批次暂停立刻阻止领取；当前片软暂停等当前阶段完成，持久化阶段后释放 lease，恢复重新绑定身份、校验中间件摘要；首版可直接清理中间件、恢复从预检重跑，UI 明示。紧急停止在提交前终止并清临时，批取消只影响未完成项。提交临界区不可暂停/取消，等待结果；已成功项不随批取消回滚。重启后 queued/paused 等管理员恢复，运行中未提交项 `interrupted` 可重试，不自动续写。
+
+## 4. 单片算法与验收合同
+
+### 4.1 预检与帧率
+
+命令块是工程师在**中性私有工作目录**的等价示意，生产用固定 argv；`SRC` 为继承 fd，`RATE` 仅由后端有理数白名单生成。先用 Go 检查顶层、样本表和自包含 dref；再探测默认展示视图和忽略编辑表的物理视图，二者不可混算。
+
+```sh
+ffprobe -v error -protocol_whitelist file -f mov -show_streams -show_format -show_chapters -of json "$SRC"
+ffprobe -v error -protocol_whitelist file -f mov -ignore_editlist 1 -show_streams -show_format -of json "$SRC"
+```
+
+1. 首版仅非分片、自包含、无加密 MP4、单 `avc1` Main/High 逐行 8-bit yuv420p，≤1920×1080，1 条 AAC-LC 单/双声道，固定配置；实际切片或解码须见 B。多音轨、无音轨、HEVC、MOV、10-bit、隔行、封面轨、字幕/附件/数据轨、章节、旋转矩阵、色彩或参数集切换、不支持的 tag/私有元数据、损坏/越界/大小或时长异常均 `skipped` 并给具体码，不能只 map 第一条悄悄丢轨。建议源 ≤64 GiB、时长 ≤6 h、样本数及盒长度设上限并检查整数溢出。外挂字幕、海报、NFO 不读取重写或改名；保持视频原路径。
+2. 解析 `mdhd.timescale` 和完整 `stts`，校验 `Σcount=stsz.count=N`、每个 delta>0、总时长及每个前缀累计 tick 与 `k*timescale*den/num` 误差 ≤1 tick（整数交叉乘、防溢出），只允许恒定或同一时基舍入的相邻整数。用精确 `avg_frame_rate`、`r_frame_rate`、N/物理时长及可用的 SPS timing 交叉检查；后两种近似提示不能覆盖样本表。若两候选都落容差，要求存在精确唯一的时基证据，否则拒绝。`30000/1001≈29.97002997` 与 `2997/100=29.97` 两小时约差 7.2 ms；禁止浮点四舍五入、按 High/Main 或整批继承。VFR、缺表、时间跳变、异常首尾、证据冲突不硬套。
+3. 校验 `elst` 及物理包范围。视频无 edit 或单段 rate=1、无空段、media_time=0、全长（电影时基舍入 ≤1 tick）才可忽略；有剪辑、非零起点、空白或复杂偏移先拒绝。AAC 允许明确可解释的单段 priming/尾填充（以 skip_samples、包时长和编辑表核对），回封音频输入保留默认 editlist；无法证明实际播放区间不变即拒绝。两种视图记录首尾、包数和有效采样范围。若副本显示目标组有其他合法 edit，必须另补夹具和数学证明后扩范围，不能一律忽略。
+
+### 4.2 三步无损重建
+
+```sh
+ffmpeg -nostdin -n -v error -xerror -progress pipe:1 -nostats -protocol_whitelist file -f mov -ignore_editlist 1 -i "$SRC" -map 0:v:0 -an -sn -dn -c:v copy -bsf:v h264_mp4toannexb -f h264 raw.h264
+mkvmerge --ui-language en --output rebuilt.mkv --default-duration "0:${RATE}p" raw.h264
+ffmpeg -nostdin -n -v error -xerror -progress pipe:1 -nostats -protocol_whitelist file -f matroska -i rebuilt.mkv -protocol_whitelist file -f mov -i "$SRC" -map 0:v:0 -map 1:a -map_metadata 1 -map_metadata:s:v:0 1:s:v:0 -map_metadata:s:a:0 1:s:a:0 -map_chapters -1 -c copy -movflags +faststart -f mp4 candidate.part
+```
+
+- `RATE=30000/1001` 或 `2997/100`；先在锁定版本验证参数可解析且实际输出正确。裸流去掉错误的容器时间戳，mkvmerge 按 AVC 图片顺序重建；直接把原 MP4 喂给 mkvmerge 不能替代。不要 `-r`、CFR 滤镜、`-shortest`、强行平移音频或补删帧。若自动探测裸流失败不用强制猜测。每步要求退出 0（mkvmerge 1 为警告也拒绝），产物普通非空、在预算内，成功后才进入下一步。
+- 仅接受可保留的基本全局 tag、轨语言、标题及 disposition，预检列白名单，回封按源复制并复核，允许 muxer/brand/时间表变化，不泄漏 tag 到日志。工作目录权限隔离且被扫描排除；中间件验证不再依赖它时尽早删，候选保持 `.part`，Go AnalyzeFile 显式给 `.mp4`，不能因临时扩展名误判。
+
+### 4.3 完整验证（替换的必要条件）
+
+对源和候选分别执行下列**流式**审计，逐行处理、不把全片 JSON 收进内存。命令供对照；正式版以整数 tick、time_base 和有理数运算为准。`-show_frames` 读解码器输出顺序，不按时间再排序，不以包 DTS、包 PTS 顺序或自动修正的 best_effort 代替显示时间。
+
+```sh
+ffprobe -v error -threads 1 -select_streams v:0 -show_frames -show_entries frame=pts,best_effort_timestamp,duration,pict_type,decode_error_flags -of compact=p=0:nk=0 "$FILE"
+ffprobe -v error -ignore_editlist 1 -select_streams a:0 -show_packets -show_data_hash sha256 -show_entries packet=pts,dts,duration,size,data_hash -of compact=p=0:nk=0 "$FILE"
+ffprobe -v error -select_streams a:0 -show_packets -show_entries packet=pts,duration:packet_side_data=side_data_type,skip_samples,discard_padding -of compact=p=0:nk=0 "$FILE"
+```
+
+| 检查 | 放行条件（全部 AND） |
+| --- | --- |
+| 结构与计数 | 源、候选重新跑 319；候选 `state=ok && !missing_ctts && !risk`，ctts 条目合法、计数和=N、有非零 offset；stsz、全片 VCL 图片数、源与输出解码帧数均 N。源实际有 B；两边解码退出 0、无 error 级 stderr/损坏帧，缺时间戳或不完整结果拒绝。 |
+| 显示顺序 | 源只记录倒退/重复作对照，不要求坏时间本来正常。候选逐帧实际 `pts[i]>pts[i-1]`，倒退=重复=0；每帧相对首帧与 i/fps 偏差 ≤2 ms + 1 输出 tick（容纳 MKV 毫秒量化），不允许跳帧或尾帧缺失；另核算逐样本 DTS+ctts 及 edit 映射，避免探针合成时间掩盖错误。 |
+| 视频载荷 | 源与候选 `codec/profile/level/width/height/pix_fmt/SAR/field_order/color_*` 一致；按 MP4 样本解码顺序拆长度前缀，逐 AU 对 `长度+原始 NAL bytes` 做 SHA-256 流摘要并比数量与顺序，含 SEI/VCL；avcC 中 SPS/PPS 按 ID 与内容核对，仅允许 Annex B 转换带来的同字节参数集重复和起始码/长度表示变化，未知差异拒绝。不要比较整个容器或直接比较带自动插入 SPS 的裸流文件。 |
+| 音频 | codec/profile/采样率/声道布局/ASC、语言、默认轨一致；忽略 edit 后逐包 size+数据 SHA-256 有序相等、包数和总采样数一致；正常播放视图有效样本、priming/padding 一致，时间轴无新间隙，包时间相对原偏差 ≤1 音频 tick（另计电影时基舍入）。 |
+| 同步及尺寸 | 用源**计划**视频起点+N/fps 和源有效音频首尾作参考，不用坏源末个解码 PTS。候选视频起、尾、总时长各差 ≤1 帧，音频有效首尾差 ≤1 ms+1 音频 tick；首尾 A−V 相对源变化各 ≤1 帧且绝对值 ≤80 ms，容器时长差 ≤max(1 帧,1 AAC 包)+2 ms；候选非零且大小差 ≤max(源 3%,1 MiB)。超界人工审查，不自动放宽。 |
+
+默认两次全片软件解码，2 h 片可能比回封慢得多；按实测解码 fps 估算 `2N/fps_decode` 加复制和转换，先测 60 s 再给 ETA。首中尾各 900 帧仅作早退/诊断，**没有仅抽样即可替换的入口**。单工具无字节/帧/CPU 进展 180 s 报停滞（排除节流等待、faststart 搬移需监控读写），单片活动时长上限 `max(60 min, 6×片长)`、封顶 24 h，超时不提交。全片验证证明时间和载荷约束，不等于飞牛真实直放验收。
+
+## 5. 空间、提交协议和恢复
+
+**先算最坏峰值**：S=源逻辑大小，`f_bavail * f_frsize` 取实际可用，考虑配额/inode；按 raw、mkv、candidate、独立备份最多各 S 约 4S 估算，另留增长与安全线。实现预算 `ceil(4.2*S) + max(5 GiB,配置保留量)`，5 GB 文件约 15–20 GB 中间件及备份，实际准入约 21 GB+保留线；源本身已占用不重复计。逐阶段按剩余产物预算重检，每秒检查保留线和产物上限；另查数据卷可用 ≥256 MiB 供 DB。释放 raw/mkv 后再备份，不能假设删除立即回收。低空间、配额未知且无法安全写、ENOSPC、短写或 fsync 失败都停；不借跨盘 copy 覆盖原文件，不自动删历史备份腾空间。
+
+**提交采用同文件系统独立副本 + 原子 rename**，不以硬链接作唯一备份，不先移走原件。提交状态落库与文件系统不是一个事务，以可重放的意图、文件摘要和目录 fsync 衔接：
+
+1. 完整验证后算候选整文件 SHA-256；确认源仍为原 inode、元数据未变。复制源 fd 到受保护的 `original.partial`（O_EXCL，限速），计算整文件 SHA-256，与预先记录的源摘要比对；落盘后重读备份、核对长度和 SHA，fsync，再 `RENAME_NOREPLACE` 到 `original.bak`，fsync 工作目录及新建目录的父目录，写 `backup_ready`。备份目录 0700、文件 0600，另存原 mode/uid/gid/时间等恢复所需元信息。备份不可读、工具失败、取消时原路径仍是旧文件。
+2. 候选承接原 uid/gid 和普通权限（先 chown 后 chmod），不扩权，ACL/xattr 无法无损处理或存在特殊位即拒绝；不为此增加 capability。mtime 使用新的提交时间以触发媒体扫描，保存原 mtime 供恢复。fsync 候选和目录，再次检查索引、根/父 fd、源身份、摘要、候选身份、停播确认、剩余空间和取消位；持锁 CAS 到 `replace_intent` 后禁止取消。用同盘 `renameat(workfd,candidate,parentfd,basename)` 一次替换，fsync 两目录；EXDEV/只读/占用即停，不 unlink 原件、不原地写。
+3. 写 `installed`，重开目标验证 inode、大小、整文件摘要、Analyze；无误记 `verified_installed`，更新 §3.2 缓存并标 success。相同路径不重复建影片，不动其他媒体、字幕和库主键；必要时按项目既有索引刷新元数据。提示飞牛可能需刷新该片/重开播放，不能保证立即清索引。缓存失败只重刷，不回写媒体。
+4. 后验失败：仅当现目标确为本任务刚装入的文件且备份完好才允许回滚。将备份复制到同盘 `restore.part`，验证、恢复属性及原 mtime、fsync，持久化 `restore_intent` 后原子替回并 fsync，复核原 SHA、强制重扫，状态 `rolled_back`；仍保留备份。若磁盘不足、目标被外部更改、目录 fsync 或 DB 提交结果不明，标 `needs_attention`，冻结该目标/批次、保留两份证据，不猜测或连续覆盖。不能承诺掉电后永远无需人工处理。
+5. 重启在领取前核对 DB 和已知私有工作目录：意图前且源摘要匹配→`interrupted`，只清本任务可证的临时件；`replace_intent/installed` 下目标=输出且备份=原→补后验和刷新，目标=原→未切换，不自动再装；`restore_intent` 下目标=原→补回滚记录，否则需重新授权恢复。目标丢失、第三种摘要、备份不符、孤儿或 DB 损坏→人工处理，禁自动删/重建。断电点逐一注入，恢复反复运行幂等。
+6. 成功备份默认至少保留 7 天（可设 7–90），到期仅提示，不自动删。管理员可在备份页单项明确确认恢复或到期清理；恢复也排同一串行队列、复核当前输出身份和备份摘要，清理仅允许已验证完成、无未决意图、目标仍匹配的指定 `original.bak`，记录 cleanup_intent→unlinkat→fsync→cleaned。失败/争议备份不自动清理。临时清理仅按 job 白名单与 fd，不对用户路径 RemoveAll。备份与影片同盘不能抵御盘坏，重要媒体仍需独立备份。
+
+## 6. 批次、状态和进度
+
+- 管理员显式勾选 1–20 个 ID，预检逐项展示可修、受阻、重复、帧率与字节；默认按选择顺序，可选小文件优先或按精确帧率分组再按大小、原序稳定排序。未知帧率不猜。批次为单片作业集合，不合并命令或共享 fps；首批推荐两组各 1 片先验收，余下再手动提交。按执行顺序估计同卷需求 `max_i(Σ前序保留备份大小 + 4.2*S_i)+保留线`；开跑前及每片重算，空间不足暂停剩余项，不替用户删除备份或无声缩减选择。
+- 状态 `queued → running(preflight/extract/rebuild/remux) → verifying → backing_up → replacing → refreshing → success`；并列 `paused/cancel_requested/cancelled/skipped/failed/interrupted/refresh_pending/rolled_back/needs_attention`，恢复操作 `restoring`。预检不适用 skipped；单片验证失败不影响已成功片，可继续下一片；依赖/空间/DB/锁环境失效、连续两片验证失败或不明提交状态暂停全批。取消 queued 直接终态，运行中等清理完再终态。重试生成新 job、链接 retry_of、重走授权预检，未决提交禁止重试。批次显示 completed/partial/failed/cancelled 或运行/暂停和各状态计数，不把 skipped 计成成功。
+- 每秒最多更新一次内存快照，5 s 或变化 ≥2 个百分点做 DB 检查点，阶段/意图即时持久化。ffmpeg 读 `-progress pipe:1` 的 frame/out_time_us/total_size，损坏源优先用 frame/N；faststart 时显示“整理索引”，等待进程成功。mkvmerge 固定语言解析 `Progress: n%`（兼容 CR、分片读取），失败用不定条；验证按两轮帧数与哈希字节，备份按复制及复读量。工具未退出不能提前报阶段完成。
+- 初始权重预检 5、抽流 10、重建 15、回封 20、验证 35、备份 12、替换和刷新 3；显示阶段真实进度和加权**估计**总进度，同一 attempt 单调、成功前 ≤99%。批总进度按预检预计工作秒数加权，缺样本退回按 S；终态算已处理并单列成功数，取消标停止而非全绿。近 30 s EWMA 分别给 MiB/s 或 fps；样本不足、暂停、窗口外、阶段不可计量显示“估算中/等待”，不编 ETA。累计剩余工作量与下次开跑时间分开显示。仅活跃页一个列表轮询（2 s，后台标签页停，空闲 30 s 或手刷，断网指数退避上限 30 s），不逐行开连接、不新增 SSE。
+
+## 7. API 合同（全部 AuthAdmin）
+
+`go/internal/httpsrv/routes_table.go:136–137` 与 `wire/routes.go:83–84` 双注册，`wire/app.go:1330–1349` 的 `a.guard`/RequireAdmin 先行。保留 319 两条路由和 322 schema。`httpsrv/auth.go:932` 有 OriginAllowed，但不能据此假定所有 POST 已校验 CSRF；`frontend/src/api.ts:15–35` 是同源 cookie + JSON。新写接口强制 `application/json`、非空非 null Origin，按可信外部 scheme/Host/端口严格同源（核对 OriginAllowed 默认端口行为，代理只信部署配置），拒绝跨站 Fetch Metadata，不启跨域凭据；缺 Origin 失败关闭。若项目接入统一 CSRF token 同步复用。限制 16 KiB、拒未知字段/多 JSON、所有响应 no-store。禁止 GET 启动写任务。
+
+前缀 `/api/library/video-repairs`，用固定路径避免动态路由冻结表歧义，共 6 条：
+
+| 方法/后缀 | 合同 |
+| --- | --- |
+| GET 根 | `?batch_id=&status=&cursor=&limit=30`，上限 100；返回 `{available,reason_code,policy,queue,batches,jobs,next_cursor}`，只读 DB/内存，列表不重探媒体。 |
+| GET `/job` | `?id=<job_id>` → `{job,events,checks,backup,allowed_actions}`，事件分页/限最近 50；无真实路径、原始探针输出或标签。 |
+| POST `/preview` | `{film_ids:[...],order:"selected"}` → 200 `{preview_id,expires_at,items:[{film_id,eligible,code,rate,size_bytes}],required_bytes,available_bytes,retained_bytes}`。仅本地有界读表，不跑全片；缓存绑定管理员、选择、排序、策略和文件身份 5 分钟，重启失效；大表/超时标未确认。 |
+| POST `/batches` | `{request_id,preview_id,film_ids,order,schedule:"now"或"window",confirm_backup:true,confirm_stopped:true}` → 202 `{batch_id,jobs:[{id,film_id,status,code}]}`。只接收预检明确确认的可执行集合；不合格原因在 preview 明示，选择变化须重预检。 |
+| POST `/actions` | `{request_id,scope:"job"或"batch"或"queue",id,action,version,confirm?}`，限定 pause/resume/cancel/retry/restore/cleanup；全队列仅暂停/恢复，恢复和清理仅 job 且二次确认；202 或同步 200。 |
+| POST `/settings` | `{request_id,version,max_active,priority,decode_threads,io_mib_s,cpu_percent,rss_mib,reserve_gib,window_start,window_end,retention_days}`，按 §3/5 校验，200 返回有效策略及软限制能力；降速下一采样生效，其他下片生效，不缩短现有备份最低保留期。 |
+
+```json
+{"id":"j_01","batch_id":"b_01","film_id":"f_A","version":7,"status":"verifying","stage":"decode_output","rate":"2997/100","stage_pct":42,"overall_pct":73,"speed":{"value":46,"unit":"fps"},"eta_seconds":null,"attempt":1,"code":null,"backup_state":"none","allowed_actions":["pause","cancel"]}
+```
+
+`request_id` 为客户端随机 UUID；所有变更以 `(actor_id,request_id)` 记幂等结果（actions/settings 增 `requests` 表，与业务写同事务），**先查重再验 preview 过期**；同内容重放返回原结果，不同内容 409。另设来源唯一约束挡多标签并发。`version` 为动作状态版本，不因进度轮询变化。错误 `{code,detail,retryable}`，401/403 鉴权或 CSRF，400/413/415 结构或大小，404 未知 ID，409 `STALE_PREVIEW/SOURCE_CHANGED/ACTIVE_JOB/BUSY/COMMIT_LOCKED`，422 `NOT_RISK/AMBIGUOUS/UNSUPPORTED_TRACKS/EDIT_UNSAFE/RATE_UNCERTAIN`，507 `LOW_SPACE`，503 `TOOLS_UNAVAILABLE/STORE_UNAVAILABLE`；执行中 `DECODE_ERROR/PTS_INVALID/PAYLOAD_CHANGED/AV_DRIFT/BACKUP_FAILED/RECOVERY_REQUIRED` 存 job 返回可读中文。只有允许的可重试状态显示重试，不回显底层异常。
+
+## 8. 界面与操作流程
+
+- `frontend/src/main.tsx:36,72,176,285` 加懒路由 `/next#/repairs`，影片库导航下管理员专属「转换与修复」，独立任务中心，兼容性清单及详情都有返回链接。`features/compatibility/VideoCompatibility.tsx:75–98,157+` 高风险候选显示“无损修复”和多选栏，`features/film/FilmDetail.tsx:161` 同一确认组件。普通用户无入口、直访拒绝且不请求任务数据；旧后端 404 隐藏，不影响 319。工具缺失显示管理员诊断，非候选给原因而非可点空按钮。
+- 确认框列可执行/跳过数、帧率分组、磁盘峰值/已保留/可用、低峰或立即、备份位置“原片同卷受保护目录”、保留期及清理规则。文案例：“将重建视频时间戳，不重新编码。全片检查通过后才替换，原件至少保留 7 天。检查可能比转换更久，期间会占用磁盘。请先停止播放、下载和整理；完成后可能需要刷新飞牛影视。”停播与备份确认不预勾，明确“确认修复 N 个”，提交禁双击，成功跳转批次；不自动全选。
+- 任务页顶部队列开关、有效节流/窗口、剩余空间、备份占用；运行卡片显示阶段、双进度、速度、ETA、等待原因及暂停/取消；下方队列、历史、备份页签，批次可展开逐片查看校验摘要、失败原因、重试、恢复和到期清理。危险动作分别二次确认。刷新/重新登录能恢复同批视图。`refresh_pending` 明示“文件已替换，标记更新中”，成功/恢复后 React Query invalidate 兼容性列表、`?film_id=` 全部别名、影片详情和库卡片，避免重新触发转换。
+- 沿用 `features/compatibility/compatibility.css` 与 Lumen `--surface/--ink/--muted/--warn*/--danger*/--accent`，浅深、320/390 单栏、1440 表格，长文本换行，无横向溢出。进度条有文字及 aria 属性，阶段变化才播报，弹窗键盘焦点可回退，风险/失败不用颜色单独表达。管理员操作区设置仅给枚举/数字，注明软目标、实际能力与本次是否受限。
+
+## 9. DeepSeek 实施顺序与放行清单
+
+每项先在独立开发树写失败用例并复现，最小实现后跑对应命令、记录输出、单独提交。只用隔离临时根与合成数据，镜像测试禁生产挂载。以下命令为**后续验收**，本方案未运行。
+
+- [ ] **A 工具链和真实夹具**：`Dockerfile.go`、§2 脚本/锁、`.github/workflows/docker-fnos.yml`、`tests/test_docker_image_contract.py`。新增 `scripts/next_go_repair_fixture.py` 生成两种 profile/rate 正常片；仅在合成副本中解析 box 层级，将目标视频 `stbl/ctts` type 等长改 `free`，不全局替换字节；处理合成器自带视频 edit，构造无剪辑组和单独拒绝组。先证 319 risk、解码倒退、两种准确 stts，再跑 §4 CLI。**任一组无法通过全片合同先停，不能靠放宽校验上线**。
+
+```sh
+# 两次用不同输出名；另一组替换为 main、30000/1001 和对应 timescale 30000
+ffmpeg -nostdin -n -f lavfi -i testsrc2=size=640x360:rate=2997/100 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 40 -c:v libx264 -profile:v high -pix_fmt yuv420p -bf 3 -g 60 -video_track_timescale 2997 -c:a aac -movflags +faststart good.mp4
+python -m pytest -q tests/test_docker_image_contract.py
+python -m compileall -q scripts/next_go_repair_fixture.py
+for b in 0 1; do
+  docker buildx build --load --platform linux/amd64 -f Dockerfile.go --build-arg JAVSP_WEB_BROWSER=$b -t javsp-repair:test-$b . || exit 1
+  docker run --rm --network none --entrypoint sh javsp-repair:test-$b -ec 'mkvmerge --version | grep -F "v104.0"; ffmpeg -version; ffprobe -version; python --version; ldd "$(command -v mkvmerge)"' || exit 1
+  docker image inspect javsp-repair:test-$b --format '{{.Size}}'
+done
+```
+
+- [ ] **B 只读引擎**：新增 `go/internal/videorepair/{probe,timing,runner,verify}.go` 及同名 `_test.go`，`videocompat/detect.go` 提供 fd 入口。接口 `Probe(ctx,source)→Plan`、`Build(ctx,plan,work,progress)→Candidate`、`Verify(ctx,plan,candidate)→Checks`，不给 runner 目标目录写操作。Go 表驱动覆盖两种有理数、两小时累计舍入、VFR、损坏 box、无 B/仅 SPS、已有 ctts、HEVC、MOV、剪辑、偏移、AAC priming、多音轨、内封字幕、章节、外挂不动。故意改 1 个 NAL/音频包、删帧、重复 PTS、尾部漂移、产物过大，均不得通过。工具集成测试显式启用时缺工具必须失败，不能 skip。
+- [ ] **C 文件事务与恢复**：新增 `videorepair/{files_linux,files_stub,commit,recover,store}.go` 和故障注入测试。`Commit` 只接受通过验证的内部对象。测目录逃逸、别名、链接竞态、路径换 inode、权限/ACL、占用、只读、EXDEV、空间预检/中途满、fsync、SQLite busy/损坏、每个意图前后 kill 与二次恢复。断言目标字节为原或已验输出、无缺口、备份可读且恢复哈希相同、不碰旁文件。Linux 真文件系统测 rename 和目录 fsync，Windows 只测禁用分支。
+- [ ] **D 管理器**：新增 `videorepair/{manager,limits_linux,progress,policy}.go`、`videocompat/service.go` 协调和 RefreshTarget、`wire/app.go` 生命周期。假时钟/进程测试窗口跨日、队列公平、重复提交、批消、暂停、越限、超时、重启、工具警告、扫描竞争、同 size/mtime 强刷、缓存提交失败。真实 Linux 测节流、退出无残留及 8 个中性样本按两组执行，故障不串片。单片先验收再开多选。
+- [ ] **E API**：新增 `wire/videorepair.go`、`wire/videorepair_test.go`，改 §7 两路由表；`go/internal/httpsrv/web_test.go:324–325`、`wire/app_test.go:1735,1764–1765` 基线 239，按本设计 +6=245，保留全部真实 handler 断言。测匿名、operator、admin、跨站/缺 Origin、代理端口、过期预检、请求重放、版本冲突、非法路径/参数、日志脱敏、备份动作和 319/322 兼容。
+
+```sh
+(cd go && go test ./internal/videocompat ./internal/videorepair ./internal/wire ./internal/httpsrv -count=1)
+(cd go && JAVSP_REPAIR_INTEGRATION=1 go test ./internal/videorepair -run Integration -count=1 -v)
+(cd go && go test -race ./internal/videorepair ./internal/videocompat ./internal/wire -count=1 && go vet ./...)
+(cd go && go test ./... && go build -o ../javsp-go .)
+```
+
+- [ ] **F UI 与回归**：新增 `frontend/src/video-repair.ts`、`pages/Repairs.tsx`、`features/repair/{RepairDialog,RepairCenter,RepairPolicy}.tsx`、`features/repair/repair.css`、`frontend/tests/video-repair.test.ts`、`tests/next_repair_browser.cjs`，修改 §8 入口。复用 `tests/next_compat_browser.cjs` 启动真实 Go 的方式，测试根为临时目录，启用独立修复 worker；真实浏览器覆盖确认/取消、重复点击、暂停恢复、刷新续看、失败重试、备份恢复与清理、成功后风险数更新、普通用户无请求、旧 API 降级。截图保存至新报告目录，浅深 1440/390/320，检查对比度 ≥4.5、无溢出；只截中性夹具。
+
+```sh
+(cd frontend && npm ci && npm test && npm run typecheck && npm run build)
+JAVSP_GO_BIN="$PWD/javsp-go" PYTHON=python node tests/next_compat_browser.cjs
+JAVSP_GO_BIN="$PWD/javsp-go" PYTHON=python NEXT_REPAIR_SCREENSHOTS=docs/reports/repair-ui node tests/next_repair_browser.cjs
+(cd frontend && node tests/ui312.browser.mjs)
+git diff --check
+```
+
+- [ ] **G 发布前评审，不部署**：更新 `README.md`、镜像依赖/许可、启停策略、空间算法、恢复手册、真实测试报告。CI 将短合成片与镜像 smoke 设为必过；长片、资源测量、断电/权限矩阵单列 Linux 验收，不能用浏览器 mock 代替。记录构建耗时、体积差、资源曲线、样例两组的帧/包计数、起尾误差、哈希相等布尔值、恢复耗时，不放真实媒体或日志。更新镜像前停止领取、等待临界区结束并备份任务 DB；降级前先处理未决意图，旧版本不识别新日志。生产切换、实际 NAS 验证另行授权。
+
+## 10. 未验证项与业主决策
+
+1. 本轮仅核对基线与架构。未下载构建 MKVToolNix、未复测 320/321、未检查真实 editlist/音频 priming、NAS 文件系统及 UID/ACL、扫描排除、cgroup/procfs 或飞牛刷新行为。上游锁、准确依赖、工具默认时基与全片阈值须在 A/B 证明，限速有效性和 I/O 干扰在 D 证明。若 File A–H 中有不满足安全门槛者，应报告具体拒绝原因，不能宣称 8 个都能修。
+2. 建议业主在启用前仅确认两项：① 同卷保护备份至少 7 天、到期手动清理是否符合容量与恢复要求；② 是否接受默认批量 01:00–06:00、单并发、24 MiB/s 软目标以及两组各一份**独立副本**通过全片校验、恢复和飞牛实际直放后，才允许人工确认替换原件。未确认前功能默认关闭。
+3. 无损失败只给原因和重试/人工处理，不自动转码、不建议重下同版。若以后另立有损功能，必须分离按钮、质量/耗时告知、单独授权和验收，不能作为本流程失败分支。本文没有对生产做任何变更。
