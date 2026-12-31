@@ -17,6 +17,8 @@ import { FilmCopy } from './FilmCopy';
 import { FilmPreview } from './FilmPreview';
 import { nfoLabel } from './nfo';
 import { compatibilityFilmPath, compatItemReason, compatMethodLabel, compatStateLabel, compatTimeLabel, type VideoCompatSnapshot } from '../../video-compat';
+import { repairsPath, type RepairsSession } from '../../video-repair';
+import { RepairDialog } from '../repair/RepairDialog';
 import './film-detail.css';
 
 const playbackLabel = (link: { name: string; item?: string }) => link.item ? `${link.name} · ${link.item}` : link.name;
@@ -121,10 +123,11 @@ export function FilmDetailSkeleton() {
   </article>;
 }
 
-export function FilmDetail({ task, refresh, versions = [], complete = true, detailError }: {
-  task: Task; refresh: () => unknown; versions?: ImageSearchVersion[]; complete?: boolean; detailError?: unknown;
+export function FilmDetail({ task, refresh, versions = [], complete = true, detailError, admin = false }: {
+  task: Task; refresh: () => unknown; versions?: ImageSearchVersion[]; complete?: boolean; detailError?: unknown; admin?: boolean;
 }) {
   const location = useLocation();
+  const navigate = useNavigate();
   const meta = metadata(task);
   const [copy, setCopy] = useState('');
   const [collectionMessage, setCollectionMessage] = useState('');
@@ -161,6 +164,10 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
   const compatibility = useApi<VideoCompatSnapshot>(compatibilityFilmPath(compatFilmId));
   const compatItems = compatibility.data?.items ?? [];
   const riskyCompat = compatItems.find(item => item.risk);
+  const [repairDialog, setRepairDialog] = useState(false);
+  const repairsStatus = useApi<RepairsSession>(admin ? repairsPath : null);
+  const repairAvailable = admin && repairsStatus.data?.available === true;
+  const repairEnabled = repairAvailable && repairsStatus.data?.policy?.enabled === true;
   async function judgeCollection(action: 'collection' | 'not_collection' | null | 'recompute') {
     setCollectionBusy(true);
     setCollectionMessage('');
@@ -210,6 +217,8 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
           <strong>直放兼容性：缺 ctts + B 帧，可能抽搐</strong>
           <span>建议转码或修复 ctts 后再直连播放。</span>
         </div>
+        {repairEnabled && <Button className="primary" onClick={() => setRepairDialog(true)}>无损修复</Button>}
+        {repairAvailable && !repairEnabled && <Link className="button" to="/repairs">修复队列未开启 · 去开启</Link>}
         <Link className="button" to="/compatibility">查看问题视频清单</Link>
       </div>}
       {detailError ? <div className="film-detail-alert" role="alert">
@@ -339,7 +348,13 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
                 <p className="film-note">{compatItemReason(item)} · {compatMethodLabel(item.detect_method)} · {compatTimeLabel(item.checked_at)}</p>
                 {item.path && <p className="film-note">文件：{item.path}</p>}
               </div>)}
-              <div className="film-management-actions"><Link className="button" to="/compatibility">查看问题视频清单</Link></div>
+              <div className="film-management-actions">
+                {repairEnabled && riskyCompat && <Button className="primary" onClick={() => setRepairDialog(true)}>无损修复</Button>}
+                {repairAvailable && !repairEnabled && riskyCompat && <Link className="button" to="/repairs">修复队列未开启 · 去开启</Link>}
+                {admin && repairsStatus.isSuccess && repairsStatus.data && !repairsStatus.data.available &&
+                  <span className="film-note">修复功能不可用：{repairsStatus.data.reason || repairsStatus.data.reason_code}</span>}
+                <Link className="button" to="/compatibility">查看问题视频清单</Link>
+              </div>
             </section>
             {playback.isError && <p className="error-text">播放诊断：{errorMessage(playback.error)}</p>}
             {managementOpen && <SyncPanel />}
@@ -348,5 +363,8 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
         </details>
       </div>
     </div>
+    {repairDialog && compatFilmId && <RepairDialog filmIds={[compatFilmId]}
+      onClose={() => setRepairDialog(false)}
+      onCreated={batchId => { setRepairDialog(false); navigate(`/repairs?batch=${encodeURIComponent(batchId)}`); }} />}
   </article>;
 }

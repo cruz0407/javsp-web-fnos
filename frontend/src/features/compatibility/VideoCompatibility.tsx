@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { RefreshCw, ShieldAlert } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { errorMessage, post } from '../../api';
 import { useApi } from '../../query';
 import { Button, Failure, State, filmRoute } from '../../ui';
@@ -21,6 +21,8 @@ import {
   type VideoCompatScan,
   type VideoCompatSnapshot,
 } from '../../video-compat';
+import { repairsPath, type RepairsSession } from '../../video-repair';
+import { RepairDialog } from '../repair/RepairDialog';
 import './compatibility.css';
 
 type RescanResponse = { started: boolean; scan: VideoCompatScan };
@@ -35,13 +37,19 @@ function SummaryCard({ tone, label, value, detail }: {
   </article>;
 }
 
-function CompatItemRow({ item }: { item: VideoCompatItem }) {
+function CompatItemRow({ item, repairEnabled, selected, onToggle, onRepair }: {
+  item: VideoCompatItem; repairEnabled: boolean; selected: boolean;
+  onToggle: (id: string) => void; onRepair: (id: string) => void;
+}) {
   const title = item.title || item.dvdid || '未命名影片';
   const state = compatStateLabel(item);
+  const filmId = item.film_id || item.film_ids?.[0] || '';
   return <li className={`compat-item${item.risk ? ' compat-item-risk' : ''}`}
     data-film-id={item.film_id || undefined} data-compat-state={item.state}>
     <div className="compat-item-head">
       <div className="compat-item-title">
+        {repairEnabled && item.risk && filmId && <input type="checkbox" aria-label={`选择修复 ${title}`}
+          checked={selected} onChange={() => onToggle(filmId)} />}
         {item.film_id
           ? <Link to={filmRoute(item.film_id)}>{title}</Link>
           : <strong>{title}</strong>}
@@ -68,14 +76,26 @@ function CompatItemRow({ item }: { item: VideoCompatItem }) {
       {item.file_name && <div><dt>文件</dt><dd>{item.file_name}</dd></div>}
       {item.path && <div className="compat-path"><dt>路径</dt><dd><code>{item.path}</code></dd></div>}
     </dl>
+    {item.risk && repairEnabled && filmId && <div className="repair-actions">
+      <button type="button" className="button primary" onClick={() => onRepair(filmId)}>无损修复</button>
+      <span className="repair-note">将重建显示时间戳，不重新编码；先预检并二次确认。</span>
+    </div>}
+    {item.risk && !item.film_id && repairEnabled && <p className="repair-note">该条目缺少影片 ID，无法发起修复。</p>}
   </li>;
 }
 
 export function VideoCompatibilityPanel({ admin }: { admin: boolean }) {
+  const navigate = useNavigate();
   const snapshot = useApi<VideoCompatSnapshot>(compatibilityPath,
     value => value?.scan?.running ? 1000 : false);
   const [filter, setFilter] = useState<CompatFilter>('risky');
   const [message, setMessage] = useState('');
+  const [selected, setSelected] = useState<string[]>([]);
+  const [dialogFilmIds, setDialogFilmIds] = useState<string[] | null>(null);
+  const repairs = useApi<RepairsSession>(admin ? repairsPath : null);
+  const repairAvailable = admin && repairs.isSuccess && repairs.data?.available === true;
+  const repairEnabled = repairAvailable && repairs.data?.policy?.enabled === true;
+  const toggleSelected = (id: string) => setSelected(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id]);
   const rescan = useMutation({
     mutationFn: () => post<RescanResponse>(`${compatibilityPath}/rescan`, { force: true }),
     onSuccess: data => {
@@ -94,13 +114,19 @@ export function VideoCompatibilityPanel({ admin }: { admin: boolean }) {
 
   const { summary, scan } = data;
   const filtered = data.items.filter(item => matchesCompatFilter(item, filter));
+  const riskySelectable = data.items.filter(item => item.risk && (item.film_id || item.film_ids?.[0]));
+  const selectedValid = selected.filter(id => riskySelectable.some(item => (item.film_id || item.film_ids?.[0]) === id));
   const percent = scan.total > 0 ? Math.min(100, Math.round(scan.checked / scan.total * 100)) : 0;
   const otherCount = compatibilityOtherCount(summary);
 
   let listBody;
   if (filtered.length > 0) {
-    listBody = <ul className="compat-list">{filtered.map((item, index) =>
-      <CompatItemRow key={`${item.film_id || item.dvdid || 'row'}-${item.checked_at}-${index}`} item={item} />)}</ul>;
+    listBody = <ul className="compat-list">{filtered.map((item, index) => {
+      const filmId = item.film_id || item.film_ids?.[0] || '';
+      return <CompatItemRow key={`${item.film_id || item.dvdid || 'row'}-${item.checked_at}-${index}`} item={item}
+        repairEnabled={repairEnabled} selected={Boolean(filmId && selectedValid.includes(filmId))}
+        onToggle={toggleSelected} onRepair={id => setDialogFilmIds([id])} />;
+    })}</ul>;
   } else if (scan.running && data.items.length === 0) {
     listBody = <State mode="loading" title="正在后台扫描已索引的视频"
       detail={`已检查 ${scan.checked}/${scan.total} 个视频文件，页面会自动更新。`} />;
@@ -133,13 +159,34 @@ export function VideoCompatibilityPanel({ admin }: { admin: boolean }) {
       </div>
       <div className="compat-actions">
         {admin
-          ? <Button className="primary compat-rescan" onClick={() => rescan.mutate()} disabled={rescan.isPending || scan.running}>
-            <RefreshCw size={15} aria-hidden />{scan.running ? '扫描中…' : rescan.isPending ? '正在启动…' : '重新扫描'}
-          </Button>
+          ? <>
+            <Button className="primary compat-rescan" onClick={() => rescan.mutate()} disabled={rescan.isPending || scan.running}>
+              <RefreshCw size={15} aria-hidden />{scan.running ? '扫描中…' : rescan.isPending ? '正在启动…' : '重新扫描'}
+            </Button>
+            {repairAvailable && <Link className="button" to="/repairs">打开转换与修复中心</Link>}
+          </>
           : <p className="compat-note">列表来自最近一次后台检测；重新扫描仅管理员可操作。</p>}
       </div>
     </div>
 
+    {admin && repairs.isSuccess && repairs.data && !repairs.data.available && <p className="repair-banner repair-banner-info" role="status">
+      修复功能当前不可用：{repairs.data.reason || repairs.data.reason_code}（播放兼容性检测不受影响）
+    </p>}
+    {admin && repairAvailable && !repairEnabled && <p className="repair-banner repair-banner-info" role="status">
+      修复队列默认关闭：请先到 <Link to="/repairs">转换与修复中心</Link> 开启总开关，再选择高风险视频发起无损修复。
+    </p>}
+    {repairEnabled && riskySelectable.length > 0 && <div className="repair-selection-bar repair-card" aria-label="批量无损修复选择">
+      <div className="repair-actions">
+        <label className="repair-toggle"><input type="checkbox"
+          checked={selectedValid.length === riskySelectable.length}
+          onChange={event => setSelected(event.target.checked ? riskySelectable.map(item => (item.film_id || item.film_ids?.[0]) as string) : [])} />
+          全选高风险 ({riskySelectable.length})</label>
+        <Button className="primary" disabled={selectedValid.length === 0} onClick={() => setDialogFilmIds(selectedValid)}>
+          无损修复所选 ({selectedValid.length})
+        </Button>
+        <span className="repair-note">默认按选择顺序执行；预检后可在确认框按精确帧率分组核对。非高风险项不会显示修复入口。</span>
+      </div>
+    </div>}
     {scan.running && <div className="notice compat-progress" role="status">
       <div className="compat-progress-head">
         <span>正在后台扫描… {scan.checked}/{scan.total}</span>
@@ -168,5 +215,8 @@ export function VideoCompatibilityPanel({ admin }: { admin: boolean }) {
       <p>B 帧判断优先解析 H.264 SPS VUI 的 max_num_reorder_frames / HEVC SPS 的 sps_max_num_reorder_pics，必要时扫描样本切片的 slice_type 复核；非 MP4/MOV、分片 MP4、不支持的编码、损坏或不可读文件只记为跳过/异常，不会误标。</p>
       <p>结果按“路径 + 文件大小 + mtime”缓存，重扫时未变化的文件复用缓存；普通用户看不到真实文件路径，只有管理员可见。</p>
     </details>
+    {dialogFilmIds && <RepairDialog filmIds={dialogFilmIds}
+      onClose={() => setDialogFilmIds(null)}
+      onCreated={batchId => { setDialogFilmIds(null); setSelected([]); navigate(`/repairs?batch=${encodeURIComponent(batchId)}`); }} />}
   </div>;
 }

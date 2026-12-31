@@ -32,6 +32,9 @@ type Deps struct {
 	RefreshTarget func(ctx context.Context, filmID, targetPath string) (*RefreshResult, error)
 	// WaitForScan coordinates with the 322 single-flight scan (fair ordering).
 	WaitForScan func(ctx context.Context) error
+	// AcquireRepair obtains the shared scan/repair lease before a job claims
+	// and returns its release func; held through refresh+cleanup decision.
+	AcquireRepair func(ctx context.Context) (func(), error)
 }
 
 // FilmTarget is the indexed film -> local path binding.
@@ -117,6 +120,15 @@ func (m *Manager) Start(ctx context.Context) {
 		m.tools = ToolsStatus{Available: false, ReasonCode: CodeStoreUnavailable, Reason: "修复数据库不可用"}
 		return
 	}
+	if !m.envEnabled {
+		// Deployment gate closed: never spawn tools or touch media. Still
+		// inspect unfinished commits so the admin sees a warning.
+		m.tools = ToolsStatus{Available: false, ReasonCode: CodeDisabled, Reason: "修复功能未启用（部署端 JAVSP_REPAIR_ENABLED=0）"}
+		m.inspectPendingWithoutWrites()
+		m.wg.Add(1)
+		go m.workerLoop()
+		return
+	}
 	if m.deps.ToolsStatus != nil {
 		m.tools = *m.deps.ToolsStatus
 	} else {
@@ -124,11 +136,7 @@ func (m *Manager) Start(ctx context.Context) {
 		m.tools = m.runner.CheckTools(checkCtx)
 		cancel()
 	}
-	if m.envEnabled {
-		m.recoverCommitted(ctx)
-	} else {
-		m.inspectPendingWithoutWrites()
-	}
+	m.recoverCommitted(ctx)
 	m.wg.Add(1)
 	go m.workerLoop()
 }
@@ -972,6 +980,9 @@ func allowedActions(job *JobRecord, commit *CommitRecord, policy Policy) []strin
 		}
 	case "failed", "interrupted", "rolled_back", "cancelled":
 		actions = append(actions, "retry")
+		if job.Status == "rolled_back" && commit != nil && commit.BackupState == "ready" {
+			actions = append(actions, "cleanup")
+		}
 	case "awaiting_playback":
 		actions = append(actions, "confirm_playback", "restore")
 	case "success_retained":
@@ -1112,10 +1123,13 @@ func (m *Manager) Snapshot(ctx context.Context, actorID, batchID, status, cursor
 	} else if queueCounts["queued"] == 0 {
 		waitReason = "队列空闲"
 	}
+	freeBytes, _, _ := m.fs.FreeSpace()
+	retainedBytes := m.retainedBackupBytes()
 	queue := map[string]any{
 		"active": active, "busy_job_id": busy, "counts": queueCounts,
 		"wait_reason": waitReason, "window": policy.WindowDescription(),
 		"enabled": policy.Enabled, "recovery_notices": recovery,
+		"free_bytes": freeBytes, "retained_bytes": retainedBytes,
 	}
 	return map[string]any{
 		"available": available, "reason_code": string(code), "reason": reason,

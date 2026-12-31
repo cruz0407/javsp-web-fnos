@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  actionLabel, activeJobs, backupJobs, batchSummaryLabel, capacityLabel, checksSummary,
+  eligibleItems, formatBytes, formatDuration, groupPreviewByRate, hardwareDecodeLabel,
+  hardwareEncodeLabel, historyJobs, isActiveJob, newRequestId, queueJobs, repairDefaultNotice,
+  repairRetainNotice, requiresConfirm, resourceLines, skippedItems, stageLabel, statusLabel,
+  statusTone, waitReasonText,
+  type RepairJob, type RepairPreview, type RepairsSession,
+} from '../src/video-repair.ts';
+
+const preview: RepairPreview = {
+  preview_id: 'p_1', expires_at: '2026-01-01T00:05:00Z',
+  items: [
+    { film_id: 'a', eligible: true, rate: '2997/100', size_bytes: 1000 },
+    { film_id: 'b', eligible: true, rate: '2997/100', size_bytes: 2000 },
+    { film_id: 'c', eligible: true, rate: '30000/1001', size_bytes: 3000 },
+    { film_id: 'd', eligible: false, code: 'EDIT_UNSAFE', detail: '视频编辑起点非零', size_bytes: 500 },
+  ],
+  required_bytes: 20_000, available_bytes: 10_000, retained_bytes: 5_000,
+  auto_delete_verified_backup: true, require_playback: false, policy_version: 3,
+};
+
+test('preview helpers separate eligible/skipped and group by exact rate', () => {
+  assert.equal(eligibleItems(preview).length, 3);
+  assert.equal(skippedItems(preview).length, 1);
+  assert.equal(skippedItems(preview)[0].code, 'EDIT_UNSAFE');
+  const groups = groupPreviewByRate(preview.items);
+  assert.deepEqual(groups.map(g => [g.rate, g.count, g.bytes]), [['2997/100', 2, 3000], ['30000/1001', 1, 3000]]);
+});
+
+test('dialog notices and consent wording reflect 325 auto-delete vs retain', () => {
+  assert.match(repairDefaultNotice, /自动删除临时原片备份/);
+  assert.match(repairDefaultNotice, /无法在 JavSP 恢复/);
+  assert.match(repairDefaultNotice, /停止播放/);
+  assert.match(repairRetainNotice, /保留原片备份/);
+  assert.doesNotMatch(repairRetainNotice, /自动删除/);
+});
+
+test('formatting and labels are stable', () => {
+  assert.equal(formatBytes(0), '0 B');
+  assert.equal(formatBytes(1536), '1.5 KiB');
+  assert.equal(formatBytes(5 * 1024 ** 3), '5.0 GiB');
+  assert.equal(formatDuration(null), '估算中');
+  assert.equal(formatDuration(65), '1 分 5 秒');
+  assert.equal(stageLabel('post_verify'), '正式复验');
+  assert.equal(statusLabel('success_retained'), '已完成（备份保留）');
+  assert.equal(statusLabel('cleanup_failed'), '已修复，删除备份失败');
+  assert.equal(statusTone('failed'), 'danger');
+  assert.equal(statusTone('success'), 'ok');
+  assert.equal(actionLabel('restore'), '恢复原片');
+  assert.equal(requiresConfirm('cleanup'), true);
+  assert.equal(requiresConfirm('pause'), false);
+  assert.equal(batchSummaryLabel('partial'), '部分完成');
+  assert.ok(newRequestId().length >= 8);
+});
+
+test('job grouping and active/backup selection', () => {
+  const jobs: RepairJob[] = [
+    { id: 'j1', batch_id: 'b1', film_id: 'f1', version: 1, status: 'running', stage: 'verify', stage_done: 1, stage_total: 2, stage_pct: 50, overall_pct: 40, attempt: 1, code: '', backup_state: 'none', allowed_actions: [] },
+    { id: 'j2', batch_id: 'b1', film_id: 'f2', version: 2, status: 'success', stage: 'cleaning', stage_done: 1, stage_total: 1, stage_pct: 100, overall_pct: 100, attempt: 1, code: '', backup_state: 'deleted', allowed_actions: [] },
+    { id: 'j3', batch_id: 'b1', film_id: 'f3', version: 3, status: 'success_retained', stage: 'cleaning', stage_done: 1, stage_total: 1, stage_pct: 100, overall_pct: 100, attempt: 1, code: '', backup_state: 'ready', backup_bytes: 100, allowed_actions: ['restore', 'cleanup'] },
+  ];
+  assert.deepEqual(activeJobs(jobs).map(j => j.id), ['j1']);
+  assert.equal(queueJobs(jobs).length, 1);
+  assert.equal(historyJobs(jobs).length, 2);
+  assert.equal(backupJobs(jobs, {}).length, 1);
+  assert.equal(isActiveJob(jobs[0]), true);
+  assert.equal(isActiveJob(jobs[1]), false);
+});
+
+test('resource and hardware capability presentation never pretends limits', () => {
+  const session = {
+    available: true,
+    resources: {
+      priority: { requested: 'low', observed: 'nice=19', state: 'applied' },
+      nice: { requested: '19', observed: '19', state: 'applied' },
+      io_priority: { requested: 'idle', observed: 'idle', state: 'applied' },
+      cgroup: { requested: 'off', observed: 'none', state: 'off', reason: '未提供委派叶组' },
+      adaptive_yield: { requested: 'on', observed: 'system', state: 'applied' },
+      cpu_cap: { requested: 'off', observed: 'off', state: 'off' },
+      io_cap: { requested: 'off', observed: 'off', state: 'off' },
+      rss_watch: { requested: '512 MiB', observed: 'monitor-only', state: 'unverified' },
+      summary: '低优先级 · 全天可运行', yielding: true,
+    },
+    hardware: {
+      decode: { requested: 'auto', available: false, backend: 'cpu', state: 'unsupported', reason: '未发现 /dev/dri/renderD*', h264: false, hevc_main8: false, hevc_main10: false, av1: false },
+      encode: { requested: 'off', available: false, enabled: false, state: 'unsupported', reason: '未发现 VAAPI 渲染设备' },
+    },
+    policy: { enabled: true },
+    queue: { wait_reason: '' },
+  } as unknown as RepairsSession;
+  assert.equal(capacityLabel(session.resources), '低优先级 · 全天可运行');
+  assert.equal(resourceLines(session.resources).length, 7);
+  const lines = resourceLines(session.resources);
+  assert.equal(lines[1].item.state, 'applied');
+  assert.equal(lines[4].item.requested, 'off');
+  assert.match(hardwareDecodeLabel(session.hardware), /回退 CPU/);
+  assert.match(hardwareEncodeLabel(session.hardware), /未开放/);
+  const hwAvailable = {
+    decode: { ...session.hardware.decode, available: true, device: '/dev/dri/renderD128', backend: 'vaapi', h264: true, hevc_main8: true, state: 'applied' },
+    encode: { requested: 'off', available: true, enabled: false, backends: ['h264_vaapi'], state: 'available' },
+  };
+  assert.match(hardwareDecodeLabel(hwAvailable), /VAAPI 硬解可用/);
+  assert.match(hardwareDecodeLabel(hwAvailable), /HEVC Main10 不支持/);
+  assert.match(hardwareEncodeLabel(hwAvailable), /有损转换模式本版本未开放/);
+  assert.equal(waitReasonText(session), '');
+  assert.deepEqual(checksSummary({ passed: true, decode_backend: 'cpu', source_frames: 10, candidate_frames: 10 }).length, 3);
+});

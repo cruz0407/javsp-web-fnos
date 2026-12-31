@@ -89,6 +89,11 @@ func failf(code Code, format string, args ...any) *Error {
 	return &Error{Code: code, Detail: fmt.Sprintf(format, args...)}
 }
 
+// Errorf builds a classified error for callers outside this package (wire).
+func Errorf(code Code, detail string) error {
+	return &Error{Code: code, Detail: detail}
+}
+
 // CodeOf extracts the classified code from an error.
 func CodeOf(err error) Code {
 	if err == nil {

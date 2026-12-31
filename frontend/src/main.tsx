@@ -3,7 +3,7 @@ import type { FormEvent, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter, Link, Navigate, Outlet, Route, Routes, useLocation, useMatch } from 'react-router-dom';
 import { QueryClientProvider, useMutation, useQuery } from '@tanstack/react-query';
-import { Clapperboard, Compass, Download, FolderInput, Image, LogOut, Menu, RefreshCw, Settings as SettingsIcon, Sparkles, X } from 'lucide-react';
+import { Clapperboard, Compass, Download, FolderInput, Image, LogOut, Menu, RefreshCw, Settings as SettingsIcon, Sparkles, Wrench, X } from 'lucide-react';
 import { ApiError, errorMessage, request, sessionExpired } from './api';
 import { client, useApi } from './query';
 import { imageSearchNavigationVisible, imageSearchSettingsPath, navigationLinks, type ImageSearchSettings } from './image-search';
@@ -34,6 +34,7 @@ const routeModules = {
   settings: () => import('./pages/Settings'),
   'fnos-bridge': () => import('./pages/FnosBridge'),
   compatibility: () => import('./pages/Compatibility'),
+  repairs: () => import('./pages/Repairs'),
 };
 type RouteName = keyof typeof routeModules;
 
@@ -70,6 +71,7 @@ const Assistant = lazy(() => loadRoute('ai-scrape', routeModules['ai-scrape']));
 const Settings = lazy(() => loadRoute('settings', routeModules.settings));
 const FnosBridge = lazy(() => loadRoute('fnos-bridge', routeModules['fnos-bridge']));
 const Compatibility = lazy(() => loadRoute('compatibility', routeModules.compatibility));
+const Repairs = lazy(() => loadRoute('repairs', routeModules.repairs));
 const sessionKey = ['session'];
 
 /**
@@ -107,9 +109,10 @@ function LibraryStack() {
     <Suspense fallback={<State title="正在加载页面" mode="loading" />}><Outlet /></Suspense>
   </>;
 }
-const navigationSections: Record<string, string> = { '/library': '浏览', '/scrape': '媒体管理', '/ai-scrape': '工具与设置' };
+const navigationSections: Record<string, string> = { '/library': '浏览', '/repairs': '浏览', '/scrape': '媒体管理', '/ai-scrape': '工具与设置' };
 const links = [
   { to: '/library', name: '影片库', Icon: Clapperboard, primary: true },
+  { to: '/repairs', name: '转换与修复', Icon: Wrench, admin: true },
   { to: '/discover', name: '发现', Icon: Compass, primary: true },
   { to: '/image-search', name: '图搜', Icon: Image },
   { to: '/scrape', name: '整理与刮削', Icon: FolderInput, primary: true },
@@ -174,6 +177,7 @@ function Layout({ user, signOut }: { user: User; signOut: () => void }) {
   const isFilm = Boolean(useMatch('/film/:id'));
   const isTask = Boolean(useMatch('/task/:id'));
   const active = isFilm || location.pathname === '/compatibility' ? '/library'
+    : location.pathname === '/repairs' ? '/repairs'
     : isTask || location.pathname.startsWith('/organize') || location.pathname === '/presets'
       || location.pathname === '/crawlers' || location.pathname === '/health' ? '/scrape'
       : location.pathname === '/rankings' || location.pathname === '/subscriptions' ? '/discover'
@@ -264,7 +268,7 @@ function App() {
       <Route index element={<Navigate to="/library" replace />} />
       <Route element={<LibraryStack />}>
         <Route path="library" element={null} />
-        <Route path="film/:id" element={<Film />} />
+        <Route path="film/:id" element={<Film admin={session.data.role === 'admin'} />} />
       </Route>
       <Route element={<ScrapeChrome canManage={session.data.role === 'admin'} />}>
         <Route path="organize/:id?" element={<Workbench canManage={session.data.role === 'admin'} />} />
@@ -283,6 +287,7 @@ function App() {
       <Route path="settings" element={<Settings user={session.data} />} />
       <Route path="fnos-bridge" element={<FnosBridge canManage={session.data.role === 'admin'} />} />
       <Route path="compatibility" element={<Compatibility admin={session.data.role === 'admin'} />} />
+      <Route path="repairs" element={<Repairs admin={session.data.role === 'admin'} />} />
       <Route path="automation" element={<Navigate to="/scrape?tab=automation" replace />} />
       <Route path="crawler-config" element={<Navigate to="/crawlers" replace />} />
       <Route path="maintenance" element={<Navigate to="/settings?tab=maintenance" replace />} />

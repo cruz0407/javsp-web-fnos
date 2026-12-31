@@ -7,7 +7,7 @@ import { FilmDetail, FilmDetailSkeleton } from '../features/film/FilmDetail';
 import type { FilmLocationState, ImageSearchVersion } from '../types';
 import { Failure } from '../ui';
 
-export default function Film() {
+export default function Film({ admin = false }: { admin?: boolean }) {
   const { id } = useParams();
   const location = useLocation();
   const state = location.state as FilmLocationState | null; // HashRouter state from our own links
@@ -33,5 +33,5 @@ export default function Film() {
   const otherVersions = versions?.some(version => version.film_id === id)
     ? versions.filter(version => version.film_id !== id) : [];
   return <FilmDetail key={task.id} task={task} refresh={query.refetch} versions={otherVersions}
-    complete={Boolean(query.data)} detailError={query.isError ? query.error : undefined} />;
+    complete={Boolean(query.data)} detailError={query.isError ? query.error : undefined} admin={admin} />;
 }

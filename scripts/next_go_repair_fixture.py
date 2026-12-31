@@ -461,6 +461,7 @@ def seed_data_dir(ffmpeg: str, ffprobe: str, data_dir: Path, media_root: Path, s
         ('repair-risky-main', '远山待修片', 'DEMO-702', 'broken-main-30000', (0x0b, 0x3a, 0x40)),
         ('repair-safe', '星河正常片', 'DEMO-703', 'good-high-2997', (0x24, 0x31, 0x59)),
         ('repair-nob', '晨雾仅缺时间戳', 'DEMO-704', 'nob-high-2997', (0x42, 0x2e, 0x4f)),
+        ('repair-failure', '林间待修片', 'DEMO-707', 'broken-main-30000', (0x1d, 0x3a, 0x2b)),
     ]
     base = datetime.fromisoformat('2026-12-20T09:00:00+08:00')
     records = []

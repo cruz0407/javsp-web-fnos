@@ -58,11 +58,11 @@ func (m *Manager) tick(ctx context.Context) {
 	}
 	// Restoring/cleaning actions (explicit admin) run through the same slot.
 	if jobs, err := m.store.ListJobsByStatuses("restoring"); err == nil && len(jobs) > 0 {
-		m.startJob(ctx, jobs[0], "restore")
+		m.dispatchJob(ctx, jobs[0], "restore")
 		return
 	}
 	if jobs, err := m.store.ListJobsByStatuses("cleaning"); err == nil && len(jobs) > 0 {
-		m.startJob(ctx, jobs[0], "cleanup")
+		m.dispatchJob(ctx, jobs[0], "cleanup")
 		return
 	}
 	policy, err := m.store.Policy()
@@ -90,17 +90,34 @@ func (m *Manager) tick(ctx context.Context) {
 	if err != nil || job == nil {
 		return
 	}
-	m.startJob(ctx, job, "run")
+	m.dispatchJob(ctx, job, "run")
 }
 
-func (m *Manager) startJob(parent context.Context, job *JobRecord, mode string) {
+// dispatchJob acquires the shared media lease (waiting for any active scan)
+// and starts the job; the lease is released when the job completes.
+func (m *Manager) dispatchJob(parent context.Context, job *JobRecord, mode string) bool {
+	var release func()
+	if m.deps.AcquireRepair != nil {
+		rel, err := m.deps.AcquireRepair(parent)
+		if err != nil {
+			return false
+		}
+		release = rel
+	}
+	return m.startJob(parent, job, mode, release)
+}
+
+func (m *Manager) startJob(parent context.Context, job *JobRecord, mode string, release func()) bool {
 	jobID := job.ID
 	runCtx, cancel := context.WithCancel(parent)
 	m.mu.Lock()
 	if m.closed || m.busyJobID != "" {
 		m.mu.Unlock()
 		cancel()
-		return
+		if release != nil {
+			release()
+		}
+		return false
 	}
 	m.busyJobID = jobID
 	m.runCancel = cancel
@@ -110,6 +127,9 @@ func (m *Manager) startJob(parent context.Context, job *JobRecord, mode string) 
 		defer m.wg.Done()
 		defer func() {
 			cancel()
+			if release != nil {
+				release()
+			}
 			m.mu.Lock()
 			if m.busyJobID == jobID {
 				m.busyJobID = ""
@@ -128,6 +148,7 @@ func (m *Manager) startJob(parent context.Context, job *JobRecord, mode string) 
 			m.runJob(runCtx, job)
 		}
 	}()
+	return true
 }
 
 func (m *Manager) event(jobID, actorID, stage, code string, done, total int64) {
@@ -871,7 +892,7 @@ func (m *Manager) retryRefreshJobs(ctx context.Context) {
 		if !at.IsZero() && m.clock().Before(at) {
 			continue
 		}
-		m.startJob(ctx, job, "run")
+		m.dispatchJob(ctx, job, "run")
 		return
 	}
 }
@@ -1228,29 +1249,43 @@ func (m *Manager) cleanupJob(ctx context.Context, job *JobRecord) error {
 	}
 	defer m.fs.Release(targetSrc)
 	targetMeta, terr := m.fs.StatTarget(targetSrc)
-	if terr != nil || !sameReplacedIdentity(targetMeta, outputMeta) {
-		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeSourceChanged), "error_detail": "目标身份已变化，清理中止"})
-		return failf(CodeConflict, "目标身份已变化")
+	if terr != nil {
+		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeSourceChanged), "error_detail": "目标不存在，清理中止"})
+		return failf(CodeConflict, "目标不存在")
 	}
 	bucket := NewRateBucket(m.currentPolicy().IOMiBS, m.clock)
 	sha, _, herr := m.hashLockedSource(ctx, targetSrc, bucket, nil)
-	if herr != nil || sha != commit.OutputSHA256 {
-		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodePayloadChanged), "error_detail": "目标摘要不符，清理中止"})
-		return failf(CodePayloadChanged, "目标摘要不符")
+	if herr != nil {
+		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": "无法读取目标摘要，清理中止"})
+		return failf(CodeRecoveryRequired, "无法读取目标摘要")
 	}
-	// Re-run §4.3 audit from the official path before manual cleanup.
-	checks, verr := m.verifyOfficialTarget(ctx, &plan, work, targetSrc.Path, targetMeta.Size)
-	if verr != nil || checks == nil || !checks.Passed {
-		m.finishJob(jobID, "cleanup_failed", map[string]any{"error_code": string(CodeCleanupFailed), "error_detail": "复核未通过，保留原片备份"})
-		return failf(CodeCleanupFailed, "复核未通过")
+	originalTarget := sha == commit.OriginalSHA256
+	if !originalTarget {
+		if !sameReplacedIdentity(targetMeta, outputMeta) || sha != commit.OutputSHA256 {
+			m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodePayloadChanged), "error_detail": "目标摘要或身份不符，清理中止"})
+			return failf(CodePayloadChanged, "目标摘要或身份不符")
+		}
+		// Re-run §4.3 audit from the official path before manual cleanup.
+		checks, verr := m.verifyOfficialTarget(ctx, &plan, work, targetSrc.Path, targetMeta.Size)
+		if verr != nil || checks == nil || !checks.Passed {
+			m.finishJob(jobID, "cleanup_failed", map[string]any{"error_code": string(CodeCleanupFailed), "error_detail": "复核未通过，保留原片备份"})
+			return failf(CodeCleanupFailed, "复核未通过")
+		}
+		nowCheck := m.clock().UTC().Format(time.RFC3339)
+		_ = m.store.UpdateCommit(jobID, map[string]any{"postchecked_at": nowCheck, "checks_json": mustJSON(checks), "phase": "verified_installed"})
 	}
 	now := m.clock().UTC().Format(time.RFC3339)
-	_ = m.store.UpdateCommit(jobID, map[string]any{"postchecked_at": now, "checks_json": mustJSON(checks), "phase": "verified_installed"})
 	m.setStatusStage(jobID, "cleaning", "cleaning", 0, 0, 0)
 	backupNow, berr := m.fs.StatWorkFile(work, "original.bak")
 	if berr != nil || backupNow.Dev != backupMeta.Dev || backupNow.Ino != backupMeta.Ino || backupNow.Size != backupMeta.Size {
 		m.finishJob(jobID, "cleanup_failed", map[string]any{"error_code": string(CodeCleanupFailed), "error_detail": "备份身份不符，保留待核"})
 		return failf(CodeCleanupFailed, "备份身份不符")
+	}
+	if originalTarget {
+		if bsha, bsize, bherr := m.fs.HashWorkFile(work, "original.bak", bucket, nil); bherr != nil || bsha != commit.OriginalSHA256 || bsize != backupNow.Size {
+			m.finishJob(jobID, "cleanup_failed", map[string]any{"error_code": string(CodeCleanupFailed), "error_detail": "备份摘要核对失败，保留待核"})
+			return failf(CodeCleanupFailed, "备份摘要核对失败")
+		}
 	}
 	if err := m.store.UpdateCommit(jobID, map[string]any{"phase": "cleanup_intent", "backup_state": "cleanup_intent", "cleanup_intent_at": now}); err != nil {
 		m.finishJob(jobID, "success_retained", map[string]any{"error_code": "", "error_detail": "清理意图落库失败，备份保留"})
@@ -1270,7 +1305,11 @@ func (m *Manager) cleanupJob(ctx context.Context, job *JobRecord) error {
 		_, _ = m.store.UpdateJob(jobID, map[string]any{"status": "cleanup_unknown", "error_code": string(CodeCleanupUnknown), "error_detail": "删除后记账失败，结果待核"})
 		return err
 	}
-	m.finishJob(jobID, "success", map[string]any{"error_code": "", "error_detail": ""})
+	if originalTarget {
+		m.finishJob(jobID, "rolled_back", map[string]any{"error_code": "RESTORED", "error_detail": "原片已恢复，临时原片备份已清理", "finished_at": now})
+	} else {
+		m.finishJob(jobID, "success", map[string]any{"error_code": "", "error_detail": ""})
+	}
 	m.event(jobID, "", "cleanup", "deleted", backupNow.Size, backupNow.Size)
 	keepBackup = false
 	return nil

@@ -1,0 +1,83 @@
+/* Conversion & repair center (item 324). Uses the Lumen Glass tokens from
+   style.css so light/dark, mobile and high-contrast stay legible. */
+.repair-page { display: grid; gap: 14px; min-width: 0; }
+.repair-banner { display: grid; gap: 4px; padding: 10px 12px; border-radius: var(--radius-control); border: 1px solid var(--warn-line); background: var(--warn-bg); color: var(--ink); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.repair-banner-danger { border-color: var(--danger-line); background: var(--danger-bg); color: var(--danger); }
+.repair-banner-info { border-color: var(--hairline); background: var(--surface); color: var(--muted); }
+.repair-banner strong { font-weight: 650; }
+.repair-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.repair-toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.repair-toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-size: 13px; }
+.repair-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.repair-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--hairline); background: var(--surface); color: var(--muted); font-size: 12px; line-height: 1.5; }
+.repair-chip-ok { color: var(--accent); border-color: var(--accent); }
+.repair-chip-warn { color: var(--warn); border-color: var(--warn-line); background: var(--warn-bg); }
+.repair-chip-danger { color: var(--danger); border-color: var(--danger-line); background: var(--danger-bg); }
+.repair-chip-info { color: var(--ink); border-color: var(--line-control); }
+.repair-chip-muted { color: var(--label3); }
+.repair-summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.repair-stat { display: grid; gap: 2px; min-width: 0; padding: 12px; background: var(--surface); border: 1px solid var(--panel-border); border-radius: var(--radius-control); box-shadow: var(--shadow-card); }
+.repair-stat > span { color: var(--muted); font-size: 12px; }
+.repair-stat > strong { color: var(--ink); font-size: 20px; line-height: 1.25; overflow-wrap: anywhere; }
+.repair-stat > small { color: var(--label3); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+.repair-card { display: grid; gap: 10px; min-width: 0; padding: 14px; background: var(--surface); border: 1px solid var(--panel-border); border-radius: var(--radius-control); box-shadow: var(--shadow-card); }
+.repair-card-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; }
+.repair-card-title { display: grid; gap: 2px; min-width: 0; }
+.repair-card-title strong { color: var(--ink); font-size: 15px; overflow-wrap: anywhere; }
+.repair-card-title small { color: var(--label3); font-size: 12px; overflow-wrap: anywhere; }
+.repair-job-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.repair-job { display: grid; gap: 8px; min-width: 0; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: var(--radius-control); background: var(--surface); }
+.repair-job-running { border-color: var(--accent); }
+.repair-job-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; min-width: 0; }
+.repair-job-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; min-width: 0; }
+.repair-job-title a { color: var(--ink); text-decoration: none; font-weight: 600; overflow-wrap: anywhere; }
+.repair-job-title a:hover { color: var(--accent); }
+.repair-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.repair-error-text { margin: 0; color: var(--danger); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.repair-progress { display: grid; gap: 6px; }
+.repair-progress-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); }
+.repair-progress progress { width: 100%; height: 8px; accent-color: var(--accent); }
+.repair-progress-labels { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); }
+.repair-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.repair-actions .button { min-height: 32px; padding: 4px 10px; font-size: 12px; }
+.repair-danger-button { color: var(--danger); border-color: var(--danger-line); background: var(--danger-bg); }
+.repair-details { border-top: 1px dashed var(--hairline); padding-top: 8px; display: grid; gap: 6px; }
+.repair-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.repair-empty { color: var(--muted); font-size: 13px; padding: 8px 0; }
+.repair-kv { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 12px; margin: 0; }
+.repair-kv > div { display: grid; gap: 2px; min-width: 0; }
+.repair-kv dt { color: var(--label3); font-size: 11px; }
+.repair-kv dd { margin: 0; color: var(--ink); font-size: 12px; overflow-wrap: anywhere; }
+.repair-policy-form { display: grid; gap: 10px; }
+.repair-policy-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 12px; }
+.repair-policy-grid label, .repair-dialog label.repair-field { display: grid; gap: 4px; color: var(--muted); font-size: 12px; min-width: 0; }
+.repair-policy-grid select, .repair-policy-grid input { width: 100%; min-width: 0; padding: 6px 8px; border-radius: var(--radius-control); border: 1px solid var(--line-control); background: var(--surface); color: var(--ink); font-size: 13px; }
+.repair-policy-check { display: flex; align-items: center; gap: 6px; color: var(--ink); font-size: 13px; }
+.repair-resource-list { display: grid; gap: 6px; margin: 0; }
+.repair-resource-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; font-size: 12px; color: var(--muted); min-width: 0; }
+.repair-resource-row strong { color: var(--ink); font-weight: 600; }
+.repair-dialog-backdrop { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 16px; background: rgba(8, 12, 24, 0.55); }
+.repair-dialog { width: min(680px, 100%); max-height: min(88vh, 820px); overflow: auto; display: grid; gap: 12px; padding: 18px; background: var(--surface); color: var(--ink); border: 1px solid var(--panel-border); border-radius: var(--radius-card, 16px); box-shadow: var(--shadow-card); }
+.repair-dialog h2 { margin: 0; font-size: 18px; }
+.repair-dialog section { display: grid; gap: 6px; }
+.repair-dialog h3 { margin: 0; font-size: 13px; color: var(--muted); font-weight: 650; }
+.repair-dialog .repair-check { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
+.repair-dialog .repair-check input { margin-top: 3px; flex: none; }
+.repair-confirm-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--danger-line); background: var(--danger-bg); border-radius: var(--radius-control); font-size: 12px; color: var(--ink); }
+.repair-code { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+@media (max-width: 960px) {
+  .repair-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .repair-policy-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .repair-kv { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+  .repair-summary-grid { grid-template-columns: minmax(0, 1fr); }
+  .repair-policy-grid { grid-template-columns: minmax(0, 1fr); }
+  .repair-kv { grid-template-columns: minmax(0, 1fr); }
+  .repair-card, .repair-job { padding: 12px; }
+  .repair-dialog { padding: 14px; }
+  .repair-actions .button { flex: 1 1 auto; }
+}
+@media (prefers-contrast: more) {
+  .repair-card, .repair-stat, .repair-job { border-color: var(--line-control); }
+}
