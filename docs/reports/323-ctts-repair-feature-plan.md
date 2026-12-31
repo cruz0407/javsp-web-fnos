@@ -2,7 +2,9 @@
 
 > 交付 DeepSeek，按 §9 逐项执行、先写失败测试再实施。本文只做设计，不是已上线说明。`git fetch origin main` 后核对独立工作树 HEAD = origin/main = `eb083370ff14c402d89bfce004c9a5343c1e68d6`。本轮不改代码、镜像、配置或媒体，不接触生产，不部署、不推送。
 
-**目标**：管理员从问题清单或详情选定已索引的高风险视频，确认后后台逐个重建显示时间；验证通过才保留原件并原子切换，随后撤销风险标记。管理员可在独立的「转换与修复」页管理队列、资源和备份。无损指视频编码内容和音频载荷不变，不是容器逐字节一致，也不保证所有播放器都能直放。
+**325 修订（取代原保留策略）**：原片备份仅用于安全替换和回滚。默认逐片在正式路径复验通过、缓存持久化成功后立即自动删除本次临时原片备份，不等待批次结束，不设按天到期任务。任何门槛未通过都不发起删除。本文仍仅为后续实现方案。
+
+**目标**：管理员从问题清单或详情选定已索引的高风险视频，确认后后台逐个重建显示时间；候选验证通过才备份原件并原子切换，正式文件复验和更新风险标记后才按策略删除备份。管理员可在独立的「转换与修复」页管理队列、资源和备份。无损指视频编码内容和音频载荷不变，不是容器逐字节一致，也不保证所有播放器都能直放。
 
 **首版边界**：Go + SQLite + Linux 本地文件系统 + 镜像内 ffmpeg/ffprobe/mkvmerge + React Query。先交付单片，再开放显式多选，同一条执行路径。不是通用转码器；不提供任意路径、参数、下载或自动重编码，不自动修全库。工具、权限、时间基或验证证据不足时拒绝替换。批量功能必须在两类帧率的单片副本、回滚和中断恢复通过后才开放。
 
@@ -38,12 +40,12 @@
 | --- | --- |
 | batches | id PK, actor_id, request_id, payload_hash, created_at, order_mode, schedule, paused, cancel_requested；UNIQUE(actor_id,request_id) |
 | jobs | id PK, batch_id FK, ordinal, film_id, source_key, root_id, relative_name, src_stat, fps_num/den, status, stage, stage_done/total, attempt, retry_of, cancel_requested, error_code, version, created/started/updated/finished_at |
-| commits | job_id PK, phase, original_sha256, output_sha256, output_stat, backup_stat, backup_state, backup_bytes, created_at, eligible_cleanup_at, refreshed_at；文件名按 job_id 推导 |
+| commits | job_id PK, phase, original_sha256, output_sha256, output_stat, backup_stat, backup_state, backup_bytes, created_at, refreshed_at, policy_snapshot, check_version, checks_json, postchecked_at, cleanup_intent_at, deleted_at, cleanup_code；文件名按 job_id 推导 |
 | settings / events | 单行版本化策略；事件只存 job_id、操作者内部 ID、阶段、枚举码、时间、计数，不存 stderr、标题或路径 |
 
 `source_key` 为稳定设备+inode 标识，另以规范相对位置做活动唯一索引（含 paused、恢复中）；SQLite 部分唯一索引 + `BEGIN IMMEDIATE` 中创建批次/子项、CAS 领取和状态版本，事务不跨外部 I/O。终态历史默认 90 天，仍有备份或未决事务永不随历史清除。日志只用随机 ID、阶段、耗时、退出类别；屏蔽请求体、argv、ffprobe tags、PathError、进程输出和真实媒体标签。
 
-`videocompat.Service` 加共享协调器：`EnsureScan` 启动前原子 TryAcquireScan，持有到 runScan 最后一次 persist/失败退出；修复单片开始前公平等待扫描结束，持有 repair lease 至刷新完；GET 仍立即返回快照，忙时合并待扫 revision/force，手动重扫忙返回原结构 `started:false` 并安排释放后执行。两片间让待扫先行。不可持 service.mu 等外部锁，也不可持 repair lease 调会反向等待的 EnsureScan。新增 `RefreshTarget` 在独占下重取目标、强制 Analyze、更新全部别名及 size/mtime、经 322 事务 persist 后发布新快照；失败标 `refresh_pending`，失效旧条目并排队重试，不能因此再转换。启动先恢复提交再允许扫描。
+`videocompat.Service` 加共享协调器：`EnsureScan` 启动前原子 TryAcquireScan，持有到 runScan 最后一次 persist/失败退出；修复单片开始前公平等待扫描结束，持有 repair lease 至复验、刷新及本轮清理决策落库完成；GET 仍立即返回快照，忙时合并待扫 revision/force，手动重扫忙返回原结构 `started:false` 并安排释放后执行。两片间让待扫先行。不可持 service.mu 等外部锁，也不可持 repair lease 调会反向等待的 EnsureScan。新增 `RefreshTarget` 在独占下重取目标、强制 Analyze、更新全部别名及 size/mtime、经 322 事务 persist 后发布新快照；失败标 `refresh_pending`，失效旧条目并排队重试，不能因此再转换。启动先恢复提交再允许扫描。
 
 ### 3.3 资源策略（管理员可改受限枚举，不给 shell）
 
@@ -104,7 +106,7 @@ ffprobe -v error -select_streams a:0 -show_packets -show_entries packet=pts,dura
 | 音频 | codec/profile/采样率/声道布局/ASC、语言、默认轨一致；忽略 edit 后逐包 size+数据 SHA-256 有序相等、包数和总采样数一致；正常播放视图有效样本、priming/padding 一致，时间轴无新间隙，包时间相对原偏差 ≤1 音频 tick（另计电影时基舍入）。 |
 | 同步及尺寸 | 用源**计划**视频起点+N/fps 和源有效音频首尾作参考，不用坏源末个解码 PTS。候选视频起、尾、总时长各差 ≤1 帧，音频有效首尾差 ≤1 ms+1 音频 tick；首尾 A−V 相对源变化各 ≤1 帧且绝对值 ≤80 ms，容器时长差 ≤max(1 帧,1 AAC 包)+2 ms；候选非零且大小差 ≤max(源 3%,1 MiB)。超界人工审查，不自动放宽。 |
 
-默认两次全片软件解码，2 h 片可能比回封慢得多；按实测解码 fps 估算 `2N/fps_decode` 加复制和转换，先测 60 s 再给 ETA。首中尾各 900 帧仅作早退/诊断，**没有仅抽样即可替换的入口**。单工具无字节/帧/CPU 进展 180 s 报停滞（排除节流等待、faststart 搬移需监控读写），单片活动时长上限 `max(60 min, 6×片长)`、封顶 24 h，超时不提交。全片验证证明时间和载荷约束，不等于飞牛真实直放验收。
+替换前两次、替换后一次全片软件解码，2 h 片可能比回封慢得多；按实测解码 fps 估算 `3N/fps_decode` 加复制和转换，先测 60 s 再给 ETA。首中尾各 900 帧仅作早退/诊断，**没有仅抽样即可替换的入口**。单工具无字节/帧/CPU 进展 180 s 报停滞（排除节流等待、faststart 搬移需监控读写），单片活动时长上限 `max(60 min, 6×片长)`、封顶 24 h，超时不提交；若已替换则保留备份待核。全片验证证明时间和载荷约束，不等于飞牛真实直放验收。
 
 ## 5. 空间、提交协议和恢复
 
@@ -114,17 +116,30 @@ ffprobe -v error -select_streams a:0 -show_packets -show_entries packet=pts,dura
 
 1. 完整验证后算候选整文件 SHA-256；确认源仍为原 inode、元数据未变。复制源 fd 到受保护的 `original.partial`（O_EXCL，限速），计算整文件 SHA-256，与预先记录的源摘要比对；落盘后重读备份、核对长度和 SHA，fsync，再 `RENAME_NOREPLACE` 到 `original.bak`，fsync 工作目录及新建目录的父目录，写 `backup_ready`。备份目录 0700、文件 0600，另存原 mode/uid/gid/时间等恢复所需元信息。备份不可读、工具失败、取消时原路径仍是旧文件。
 2. 候选承接原 uid/gid 和普通权限（先 chown 后 chmod），不扩权，ACL/xattr 无法无损处理或存在特殊位即拒绝；不为此增加 capability。mtime 使用新的提交时间以触发媒体扫描，保存原 mtime 供恢复。fsync 候选和目录，再次检查索引、根/父 fd、源身份、摘要、候选身份、停播确认、剩余空间和取消位；持锁 CAS 到 `replace_intent` 后禁止取消。用同盘 `renameat(workfd,candidate,parentfd,basename)` 一次替换，fsync 两目录；EXDEV/只读/占用即停，不 unlink 原件、不原地写。
-3. 写 `installed`，重开目标验证 inode、大小、整文件摘要、Analyze；无误记 `verified_installed`，更新 §3.2 缓存并标 success。相同路径不重复建影片，不动其他媒体、字幕和库主键；必要时按项目既有索引刷新元数据。提示飞牛可能需刷新该片/重开播放，不能保证立即清索引。缓存失败只重刷，不回写媒体。
+3. 写 `installed`，执行 §5.1 正式路径复验，全部通过才记 `verified_installed`，更新 §3.2 缓存，再执行 §5.2；此处不能提前标 success。相同路径不重复建影片，不动其他媒体、字幕和库主键；必要时按项目既有索引刷新元数据。提示飞牛可能需刷新该片/重开播放，不能保证立即清索引。缓存失败只重刷，不回写媒体。
 4. 后验失败：仅当现目标确为本任务刚装入的文件且备份完好才允许回滚。将备份复制到同盘 `restore.part`，验证、恢复属性及原 mtime、fsync，持久化 `restore_intent` 后原子替回并 fsync，复核原 SHA、强制重扫，状态 `rolled_back`；仍保留备份。若磁盘不足、目标被外部更改、目录 fsync 或 DB 提交结果不明，标 `needs_attention`，冻结该目标/批次、保留两份证据，不猜测或连续覆盖。不能承诺掉电后永远无需人工处理。
 5. 重启在领取前核对 DB 和已知私有工作目录：意图前且源摘要匹配→`interrupted`，只清本任务可证的临时件；`replace_intent/installed` 下目标=输出且备份=原→补后验和刷新，目标=原→未切换，不自动再装；`restore_intent` 下目标=原→补回滚记录，否则需重新授权恢复。目标丢失、第三种摘要、备份不符、孤儿或 DB 损坏→人工处理，禁自动删/重建。断电点逐一注入，恢复反复运行幂等。
-6. 成功备份默认至少保留 7 天（可设 7–90），到期仅提示，不自动删。管理员可在备份页单项明确确认恢复或到期清理；恢复也排同一串行队列、复核当前输出身份和备份摘要，清理仅允许已验证完成、无未决意图、目标仍匹配的指定 `original.bak`，记录 cleanup_intent→unlinkat→fsync→cleaned。失败/争议备份不自动清理。临时清理仅按 job 白名单与 fd，不对用户路径 RemoveAll。备份与影片同盘不能抵御盘坏，重要媒体仍需独立备份。
+6. 恢复仅在仍有可验证备份时允许，走同一串行队列和第 4 步，不允许与清理竞态。常规临时件清理使用任务白名单与目录 fd，永远排除备份和未决证据，不对用户路径 RemoveAll。备份与影片同盘不能抵御盘坏；删除后 JavSP 无法撤销，重要媒体另做独立备份。
+
+### 5.1 325 · 删除前必须具备的证据
+
+- **正式路径再验，不只看候选**：替换后关闭旧源及构建进程句柄，从可信根重新解析库目标，确认仍是已安装候选的 dev/ino、大小、权限、mtime 和完整 SHA-256，索引别名未变；比对受保护备份与原 SHA、长度、身份。所有检查绑定 `job_id + attempt + 原/新摘要 + check_version`，不得复用其他片、旧尝试或仅缓存的绿标。
+- **再次完整跑 §4.3 的输出侧**：从正式文件逐帧软件解码到 EOF，无错误、真实 B、显示 PTS 倒退/重复/丢帧均为 0，N、时长、分辨率、编码/profile、像素格式、逐 AU NAL 摘要、AAC 逐包有序摘要及音轨参数、有效采样数、音画起尾偏差全部满足同表阈值。与先前已落库且由原片 SHA 绑定的源侧基准比，缺基准必须从已核验备份重建或停；不能以相同大小、抽样或 ffprobe 退出 0 代替。预算改为源、候选、正式文件**三轮**解码，约 `3N/fps_decode` 加 I/O；替换后复验可停止但只转为保留待核，不撤销已完成的 rename。
+- **检测及播放**：正式文件重新 Analyze 及 `RefreshTarget`，内存和 SQLite 回读同一新身份对应的 size/mtime、全部别名、`state=ok && !missing_ctts && !risk`，ctts 样本覆盖完整。缓存失败、超时、权限变化、检查结果缺项或不确定一律保留，明确提示“已替换，复验未完成，原片备份仍在”；明确成品错误按第 4 步回滚。启用前两组副本分别在飞牛确认实际直放（非转码），首中尾各约 30 秒、拖动、音画同步；换工具链/新增未认证组合须重新验收。已认证组合常规任务无需逐片人工点播；管理员选 `require_playback=true` 时留在 `awaiting_playback`，等待时释放全局扫描锁和执行槽、保留目标预约；确认实播通过并停播后重新获锁、核验身份、摘要及刷新结果才能继续；无法确认或播放异常则保留并提供恢复，不把本地解码说成飞牛实测。
+
+### 5.2 325 · 一次性自动清理与审计
+
+1. 修复功能本身仍默认关闭；启用后管理员策略 `auto_delete_verified_backup=true`、`require_playback=false`，预检与确认显示并绑定策略版本。只有**提交时已明确同意且当前仍允许**的任务可自动删；关闭立即阻止尚未进入删除临界区的操作，重新开启不追溯旧任务。关闭时 `success_retained`，主动保留至管理员逐项处理。历史、孤儿、失败、回滚、未决或重启中断的备份不做定时清扫；释放空间不是绕过校验的理由。
+2. `CanDelete` 必须同时满足上述授权、§5.1 全部通过且记录持久化、无恢复/取消/暂停/并发写/待处理错误、任务及文件身份未变。继续持目标锁，在短事务 CAS 写 `cleanup_intent` 和审计证据，提交失败绝不删；再用父目录 fd 和 `fstatat(...,AT_SYMLINK_NOFOLLOW)` 复查两文件普通、各自 inode/ctime/size/mtime 匹配最终验收值、nlink=1 且互不相同。**不再改名**：`original.bak` 已是私有目录中的独立回滚副本，二次改名不释放空间、反而增加崩溃分支。仅 `unlinkat(workfd,"original.bak",0)`，永不删除影片正式路径、任意传入路径或整个目录；关闭备份 fd，fsync 工作目录，复查备份名不存在、成品仍在，再事务写 `backup_state=deleted,deleted_at,success`。此后禁恢复，保留审计而非原片。
+3. 门禁未过不调用 unlink；unlink 返回错误且文件仍匹配时 `cleanup_failed`，界面明确“修复通过，删除失败，原片备份仍在”，提供复核后重试清理/恢复，不能重复转换。管理员手动 `cleanup` 以本次单片明确授权代替自动策略许可，也必须重走 §5.1、权限、锁及意图，不得强删。中断或 DB/目录同步不确定时冻结自动删除：若备份仍在则保留并要求人工复核；若已 unlink 但 fsync/记账失败，**不能保证原片仍在**，标 `cleanup_unknown`，提示“删除结果待核，暂不可恢复”。启动先检查 `cleanup_intent`，优先于第 5 步：备份存在不续删，缺失且意图及完整通过证据、正式文件摘要均匹配才补同步、记 `deleted_reconciled`，否则 `needs_attention`；绝不向新同名文件重放 unlink。无意图的缺失不能推断成功。
+4. 每项记录策略、检查版本与计数、摘要匹配结果、确认者、时间、删除结果/错误码及逻辑字节；审计沿用 90 天，未决记录不清，历史清理绝不触发媒体删除。删除后重新 statfs，显示“已删除备份 X 字节”和当前可用量，而非承诺立即腾出 X（旧播放 fd、快照、回收站可能延迟）。释放前仍按 4.2S 预检；空间告急、清理失败或不明时暂停后续片，通知管理员，不借下一片覆盖未决备份。
 
 ## 6. 批次、状态和进度
 
-- 管理员显式勾选 1–20 个 ID，预检逐项展示可修、受阻、重复、帧率与字节；默认按选择顺序，可选小文件优先或按精确帧率分组再按大小、原序稳定排序。未知帧率不猜。批次为单片作业集合，不合并命令或共享 fps；首批推荐两组各 1 片先验收，余下再手动提交。按执行顺序估计同卷需求 `max_i(Σ前序保留备份大小 + 4.2*S_i)+保留线`；开跑前及每片重算，空间不足暂停剩余项，不替用户删除备份或无声缩减选择。
-- 状态 `queued → running(preflight/extract/rebuild/remux) → verifying → backing_up → replacing → refreshing → success`；并列 `paused/cancel_requested/cancelled/skipped/failed/interrupted/refresh_pending/rolled_back/needs_attention`，恢复操作 `restoring`。预检不适用 skipped；单片验证失败不影响已成功片，可继续下一片；依赖/空间/DB/锁环境失效、连续两片验证失败或不明提交状态暂停全批。取消 queued 直接终态，运行中等清理完再终态。重试生成新 job、链接 retry_of、重走授权预检，未决提交禁止重试。批次显示 completed/partial/failed/cancelled 或运行/暂停和各状态计数，不把 skipped 计成成功。
-- 每秒最多更新一次内存快照，5 s 或变化 ≥2 个百分点做 DB 检查点，阶段/意图即时持久化。ffmpeg 读 `-progress pipe:1` 的 frame/out_time_us/total_size，损坏源优先用 frame/N；faststart 时显示“整理索引”，等待进程成功。mkvmerge 固定语言解析 `Progress: n%`（兼容 CR、分片读取），失败用不定条；验证按两轮帧数与哈希字节，备份按复制及复读量。工具未退出不能提前报阶段完成。
-- 初始权重预检 5、抽流 10、重建 15、回封 20、验证 35、备份 12、替换和刷新 3；显示阶段真实进度和加权**估计**总进度，同一 attempt 单调、成功前 ≤99%。批总进度按预检预计工作秒数加权，缺样本退回按 S；终态算已处理并单列成功数，取消标停止而非全绿。近 30 s EWMA 分别给 MiB/s 或 fps；样本不足、暂停、窗口外、阶段不可计量显示“估算中/等待”，不编 ETA。累计剩余工作量与下次开跑时间分开显示。仅活跃页一个列表轮询（2 s，后台标签页停，空闲 30 s 或手刷，断网指数退避上限 30 s），不逐行开连接、不新增 SSE。
+- 管理员显式勾选 1–20 个 ID，预检逐项展示可修、受阻、重复、帧率与字节；默认按选择顺序，可选小文件优先或按精确帧率分组再按大小、原序稳定排序。未知帧率不猜。批次为单片作业集合，不合并命令或共享 fps；首批推荐两组各 1 片先验收，余下再手动提交。默认逐片删除时按 `max_i(4.2*S_i)+保留线` 估计新增同卷峰值，选择保留时按 `max_i(Σ前序保留备份大小 + 4.2*S_i)+保留线`；开跑前及每片重算，空间不足暂停剩余项，不替用户删除备份或无声缩减选择。
+- 状态 `queued → running(preflight/extract/rebuild/remux) → verifying → backing_up → replacing → post_verifying → refreshing → cleaning → success`；另有 `awaiting_playback/success_retained/cleanup_failed/cleanup_unknown`（后两项批次记 partial，禁止转码重试）；并列 `paused/cancel_requested/cancelled/skipped/failed/interrupted/refresh_pending/rolled_back/needs_attention`，恢复操作 `restoring`。预检不适用 skipped；单片验证失败不影响已成功片，可继续下一片；依赖/空间/DB/锁环境失效、连续两片验证失败或不明提交状态暂停全批。取消 queued 直接终态，运行中等清理完再终态。重试生成新 job、链接 retry_of、重走授权预检，未决提交禁止重试。批次显示 completed/partial/failed/cancelled 或运行/暂停和各状态计数，不把 skipped 计成成功。
+- 每秒最多更新一次内存快照，5 s 或变化 ≥2 个百分点做 DB 检查点，阶段/意图即时持久化。ffmpeg 读 `-progress pipe:1` 的 frame/out_time_us/total_size，损坏源优先用 frame/N；faststart 时显示“整理索引”，等待进程成功。mkvmerge 固定语言解析 `Progress: n%`（兼容 CR、分片读取），失败用不定条；验证按替换前两轮、正式复验一轮分别统计帧数与哈希字节，备份按复制及复读量。工具未退出不能提前报阶段完成。
+- 初始权重预检 5、抽流 8、重建 12、回封 15、验证 26、备份 10、替换 1、正式复验 20、刷新和清理 3；显示阶段真实进度和加权**估计**总进度，同一 attempt 单调、成功前 ≤99%。批总进度按预检预计工作秒数加权，缺样本退回按 S；终态算已处理并单列成功数，取消标停止而非全绿。近 30 s EWMA 分别给 MiB/s 或 fps；样本不足、暂停、窗口外、阶段不可计量显示“估算中/等待”，不编 ETA。累计剩余工作量与下次开跑时间分开显示。仅活跃页一个列表轮询（2 s，后台标签页停，空闲 30 s 或手刷，断网指数退避上限 30 s），不逐行开连接、不新增 SSE。
 
 ## 7. API 合同（全部 AuthAdmin）
 
@@ -136,10 +151,10 @@ ffprobe -v error -select_streams a:0 -show_packets -show_entries packet=pts,dura
 | --- | --- |
 | GET 根 | `?batch_id=&status=&cursor=&limit=30`，上限 100；返回 `{available,reason_code,policy,queue,batches,jobs,next_cursor}`，只读 DB/内存，列表不重探媒体。 |
 | GET `/job` | `?id=<job_id>` → `{job,events,checks,backup,allowed_actions}`，事件分页/限最近 50；无真实路径、原始探针输出或标签。 |
-| POST `/preview` | `{film_ids:[...],order:"selected"}` → 200 `{preview_id,expires_at,items:[{film_id,eligible,code,rate,size_bytes}],required_bytes,available_bytes,retained_bytes}`。仅本地有界读表，不跑全片；缓存绑定管理员、选择、排序、策略和文件身份 5 分钟，重启失效；大表/超时标未确认。 |
-| POST `/batches` | `{request_id,preview_id,film_ids,order,schedule:"now"或"window",confirm_backup:true,confirm_stopped:true}` → 202 `{batch_id,jobs:[{id,film_id,status,code}]}`。只接收预检明确确认的可执行集合；不合格原因在 preview 明示，选择变化须重预检。 |
-| POST `/actions` | `{request_id,scope:"job"或"batch"或"queue",id,action,version,confirm?}`，限定 pause/resume/cancel/retry/restore/cleanup；全队列仅暂停/恢复，恢复和清理仅 job 且二次确认；202 或同步 200。 |
-| POST `/settings` | `{request_id,version,max_active,priority,decode_threads,io_mib_s,cpu_percent,rss_mib,reserve_gib,window_start,window_end,retention_days}`，按 §3/5 校验，200 返回有效策略及软限制能力；降速下一采样生效，其他下片生效，不缩短现有备份最低保留期。 |
+| POST `/preview` | `{film_ids:[...],order:"selected"}` → 200 `{preview_id,expires_at,items:[{film_id,eligible,code,rate,size_bytes}],required_bytes,available_bytes,retained_bytes,auto_delete_verified_backup,require_playback,policy_version}`。仅本地有界读表，不跑全片；缓存绑定管理员、选择、排序、策略和文件身份 5 分钟，重启失效；大表/超时标未确认。 |
+| POST `/batches` | `{request_id,preview_id,film_ids,order,schedule:"now"或"window",confirm_backup:true,confirm_stopped:true,confirm_auto_delete,policy_version}` → 202 `{batch_id,jobs:[{id,film_id,status,code}]}`。只接收预检明确确认的可执行集合；不合格原因在 preview 明示，选择变化须重预检。 |
+| POST `/actions` | `{request_id,scope:"job"或"batch"或"queue",id,action,version,confirm?}`，限定 pause/resume/cancel/retry/restore/cleanup/confirm_playback；全队列仅暂停/恢复，恢复、复核清理和实播确认仅 job 且二次确认，confirm_auto_delete 必须与预检策略一致；202 或同步 200。 |
+| POST `/settings` | `{request_id,version,max_active,priority,decode_threads,io_mib_s,cpu_percent,rss_mib,reserve_gib,window_start,window_end,auto_delete_verified_backup,require_playback}`，按 §3/5 校验，200 返回有效策略及软限制能力；降速下一采样生效，删除授权收紧按 §5.2 即时生效，其他下片生效。 |
 
 ```json
 {"id":"j_01","batch_id":"b_01","film_id":"f_A","version":7,"status":"verifying","stage":"decode_output","rate":"2997/100","stage_pct":42,"overall_pct":73,"speed":{"value":46,"unit":"fps"},"eta_seconds":null,"attempt":1,"code":null,"backup_state":"none","allowed_actions":["pause","cancel"]}
@@ -150,8 +165,8 @@ ffprobe -v error -select_streams a:0 -show_packets -show_entries packet=pts,dura
 ## 8. 界面与操作流程
 
 - `frontend/src/main.tsx:36,72,176,285` 加懒路由 `/next#/repairs`，影片库导航下管理员专属「转换与修复」，独立任务中心，兼容性清单及详情都有返回链接。`features/compatibility/VideoCompatibility.tsx:75–98,157+` 高风险候选显示“无损修复”和多选栏，`features/film/FilmDetail.tsx:161` 同一确认组件。普通用户无入口、直访拒绝且不请求任务数据；旧后端 404 隐藏，不影响 319。工具缺失显示管理员诊断，非候选给原因而非可点空按钮。
-- 确认框列可执行/跳过数、帧率分组、磁盘峰值/已保留/可用、低峰或立即、备份位置“原片同卷受保护目录”、保留期及清理规则。文案例：“将重建视频时间戳，不重新编码。全片检查通过后才替换，原件至少保留 7 天。检查可能比转换更久，期间会占用磁盘。请先停止播放、下载和整理；完成后可能需要刷新飞牛影视。”停播与备份确认不预勾，明确“确认修复 N 个”，提交禁双击，成功跳转批次；不自动全选。
-- 任务页顶部队列开关、有效节流/窗口、剩余空间、备份占用；运行卡片显示阶段、双进度、速度、ETA、等待原因及暂停/取消；下方队列、历史、备份页签，批次可展开逐片查看校验摘要、失败原因、重试、恢复和到期清理。危险动作分别二次确认。刷新/重新登录能恢复同批视图。`refresh_pending` 明示“文件已替换，标记更新中”，成功/恢复后 React Query invalidate 兼容性列表、`?film_id=` 全部别名、影片详情和库卡片，避免重新触发转换。
+- 确认框列可执行/跳过数、帧率分组、磁盘峰值/已保留/可用、低峰或立即、备份位置“原片同卷受保护目录”、自动删除策略及是否需实播。默认文案：“将重建视频时间戳，不重新编码。替换后会再次全片检查；全部通过即自动删除临时原片备份，之后无法在 JavSP 恢复。复验未通过则保留备份。检查可能比转换更久，期间会占用磁盘。请先停止播放、下载和整理；完成后可能需要刷新飞牛影视。”保留模式改为“检查通过后保留备份，占用同卷空间”。停播与备份策略确认不预勾，自动模式另须勾选“我了解复验通过后将永久移除本次原片备份”，明确“确认修复 N 个”，提交禁双击，成功跳转批次；不自动全选。
+- 任务页顶部队列开关、有效节流/窗口、剩余空间、备份占用；运行卡片显示阶段、双进度、速度、ETA、等待原因及暂停/取消；下方队列、历史、备份页签，批次可展开逐片查看校验摘要、失败原因、重试、恢复和复核清理。按 §5.2 显示已删除/已保留/待复核、逻辑字节与删除时间；已删除项隐藏恢复和清理，删除失败保留告警。危险动作分别二次确认。刷新/重新登录能恢复同批视图。`refresh_pending` 明示“文件已替换，标记更新中”，成功/恢复后 React Query invalidate 兼容性列表、`?film_id=` 全部别名、影片详情和库卡片，避免重新触发转换。
 - 沿用 `features/compatibility/compatibility.css` 与 Lumen `--surface/--ink/--muted/--warn*/--danger*/--accent`，浅深、320/390 单栏、1440 表格，长文本换行，无横向溢出。进度条有文字及 aria 属性，阶段变化才播报，弹窗键盘焦点可回退，风险/失败不用颜色单独表达。管理员操作区设置仅给枚举/数字，注明软目标、实际能力与本次是否受限。
 
 ## 9. DeepSeek 实施顺序与放行清单
@@ -174,6 +189,7 @@ done
 
 - [ ] **B 只读引擎**：新增 `go/internal/videorepair/{probe,timing,runner,verify}.go` 及同名 `_test.go`，`videocompat/detect.go` 提供 fd 入口。接口 `Probe(ctx,source)→Plan`、`Build(ctx,plan,work,progress)→Candidate`、`Verify(ctx,plan,candidate)→Checks`，不给 runner 目标目录写操作。Go 表驱动覆盖两种有理数、两小时累计舍入、VFR、损坏 box、无 B/仅 SPS、已有 ctts、HEVC、MOV、剪辑、偏移、AAC priming、多音轨、内封字幕、章节、外挂不动。故意改 1 个 NAL/音频包、删帧、重复 PTS、尾部漂移、产物过大，均不得通过。工具集成测试显式启用时缺工具必须失败，不能 skip。
 - [ ] **C 文件事务与恢复**：新增 `videorepair/{files_linux,files_stub,commit,recover,store}.go` 和故障注入测试。`Commit` 只接受通过验证的内部对象。测目录逃逸、别名、链接竞态、路径换 inode、权限/ACL、占用、只读、EXDEV、空间预检/中途满、fsync、SQLite busy/损坏、每个意图前后 kill 与二次恢复。断言目标字节为原或已验输出、无缺口、备份可读且恢复哈希相同、不碰旁文件。Linux 真文件系统测 rename 和目录 fsync，Windows 只测禁用分支。
+- [ ] **C2 325 删除门禁**：新增 `videorepair/{postcheck,cleanup}.go` 和对应测试，以 spy 断言每个检查失败、结果缺项、超时、缓存事务失败、策略撤销、未确认实播、身份变化、链接替换、恢复竞态时 unlink 调用为 0 且备份 SHA 不变。真实隔离目录成功路径只删指定备份一次，正式文件及旁文件完好、重启不再删；关闭策略保留可恢复。注入 EACCES、只读、意图落库失败、意图后/删除后/目录同步后/终态落库前 kill，分别验证保留、未知、补账及重复恢复幂等，后建同名文件绝不被删。模拟持 fd 和可用量不增时下一片重新预检。浏览器覆盖策略提示、未勾选无法提交、正式复验中、实播待确认、删除失败重试、删除后无恢复按钮和批次 partial。
 - [ ] **D 管理器**：新增 `videorepair/{manager,limits_linux,progress,policy}.go`、`videocompat/service.go` 协调和 RefreshTarget、`wire/app.go` 生命周期。假时钟/进程测试窗口跨日、队列公平、重复提交、批消、暂停、越限、超时、重启、工具警告、扫描竞争、同 size/mtime 强刷、缓存提交失败。真实 Linux 测节流、退出无残留及 8 个中性样本按两组执行，故障不串片。单片先验收再开多选。
 - [ ] **E API**：新增 `wire/videorepair.go`、`wire/videorepair_test.go`，改 §7 两路由表；`go/internal/httpsrv/web_test.go:324–325`、`wire/app_test.go:1735,1764–1765` 基线 239，按本设计 +6=245，保留全部真实 handler 断言。测匿名、operator、admin、跨站/缺 Origin、代理端口、过期预检、请求重放、版本冲突、非法路径/参数、日志脱敏、备份动作和 319/322 兼容。
 
@@ -199,5 +215,5 @@ git diff --check
 ## 10. 未验证项与业主决策
 
 1. 本轮仅核对基线与架构。未下载构建 MKVToolNix、未复测 320/321、未检查真实 editlist/音频 priming、NAS 文件系统及 UID/ACL、扫描排除、cgroup/procfs 或飞牛刷新行为。上游锁、准确依赖、工具默认时基与全片阈值须在 A/B 证明，限速有效性和 I/O 干扰在 D 证明。若 File A–H 中有不满足安全门槛者，应报告具体拒绝原因，不能宣称 8 个都能修。
-2. 建议业主在启用前仅确认两项：① 同卷保护备份至少 7 天、到期手动清理是否符合容量与恢复要求；② 是否接受默认批量 01:00–06:00、单并发、24 MiB/s 软目标以及两组各一份**独立副本**通过全片校验、恢复和飞牛实际直放后，才允许人工确认替换原件。未确认前功能默认关闭。
+2. 325 已明确默认复验通过自动删除，不再征询保留天数。启用前仍需核对是否接受默认批量 01:00–06:00、单并发、24 MiB/s 软目标以及两组各一份**独立副本**通过全片校验、恢复和飞牛实际直放后，才允许人工确认替换原件。未确认前功能默认关闭。
 3. 无损失败只给原因和重试/人工处理，不自动转码、不建议重下同版。若以后另立有损功能，必须分离按钮、质量/耗时告知、单独授权和验收，不能作为本流程失败分支。本文没有对生产做任何变更。
