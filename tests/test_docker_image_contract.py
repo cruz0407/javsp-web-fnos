@@ -15,7 +15,11 @@ from __future__ import annotations
 
 import fnmatch
 import importlib.util
+import os
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -444,10 +448,62 @@ class GoRepairImageContract(unittest.TestCase):
         for required in ('gpgv', '--keyring', 'sha256sum', 'VALIDSIG', 'GOODSIG',
                          'MKVTOOLNIX_SOURCE_SHA256', 'MKVTOOLNIX_SIGNING_SUBKEY_FINGERPRINT',
                          'rake apps:mkvmerge', '--enable-gui=no', '--disable-dbus',
-                         'dpkg-query', 'ldd'):
+                         'resolve_built_mkvmerge', 'src/mkvmerge', 'src/mkvtoolnix/mkvmerge',
+                         '--locate-only', 'dpkg-query', 'ldd'):
             with self.subTest(required=required):
                 self.assertIn(required, script)
         self.assertNotIn("--proto '=all'", script)
+
+    def test_build_script_locates_the_actual_rake_link_target(self) -> None:
+        # `rake apps:mkvmerge` links src/mkvmerge (Rakefile $applications), not
+        # src/mkvtoolnix/mkvmerge. The resolver accepts both layouts in order,
+        # requires an executable regular file, and fails closed with a clear
+        # message listing every checked path.
+        script = MKV_BUILD.read_text(encoding='utf-8')
+        self.assertIn('for relative in src/mkvmerge src/mkvtoolnix/mkvmerge; do', script)
+        self.assertIn('mkvmerge binary was not produced', script)
+        self.assertIn('checked: src/mkvmerge, src/mkvtoolnix/mkvmerge', script)
+        sh = shutil.which('sh') or shutil.which('bash')
+        if not sh or os.name == 'nt' and not shutil.which('sh'):
+            self.skipTest('POSIX sh not available for the locate-only contract check')
+        with tempfile.TemporaryDirectory() as tmp:
+            def fake_tree(relative: str) -> pathlib.Path:
+                root = Path(tmp) / relative.replace('/', '_')
+                binary = root / relative
+                binary.parent.mkdir(parents=True, exist_ok=True)
+                binary.write_text("#!/bin/sh\necho \"mkvmerge v104.0 ('Chimera') 64-bit\"\n", encoding='utf-8')
+                binary.chmod(0o755)
+                return root
+
+            actual = fake_tree('src/mkvmerge')
+            result = subprocess.run([sh, str(MKV_BUILD), '--locate-only', str(actual)],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(Path(result.stdout.strip()), actual / 'src/mkvmerge')
+
+            legacy = fake_tree('src/mkvtoolnix/mkvmerge')
+            result = subprocess.run([sh, str(MKV_BUILD), '--locate-only', str(legacy)],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(Path(result.stdout.strip()), legacy / 'src/mkvtoolnix/mkvmerge')
+
+            empty = Path(tmp) / 'empty'
+            empty.mkdir()
+            result = subprocess.run([sh, str(MKV_BUILD), '--locate-only', str(empty)],
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('mkvmerge binary was not produced', result.stderr)
+            self.assertIn('checked: src/mkvmerge, src/mkvtoolnix/mkvmerge', result.stderr)
+
+            # A non-matching version is rejected too (no guessing/wrong binary).
+            wrong = fake_tree('src/mkvmerge')
+            wrong_bin = wrong / 'src/mkvmerge'
+            wrong_bin.write_text("#!/bin/sh\necho \"mkvmerge v99.0 (wrong) 64-bit\"\n", encoding='utf-8')
+            wrong_bin.chmod(0o755)
+            result = subprocess.run([sh, str(MKV_BUILD), '--locate-only', str(wrong)],
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('does not report v104.0', result.stderr)
 
     def test_repair_runtime_probe_covers_both_rates(self) -> None:
         script = MKV_PROBE.read_text(encoding='utf-8')

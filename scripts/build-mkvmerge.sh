@@ -3,6 +3,7 @@
 # JavSP container image (item 324 phase A).
 #
 #   scripts/build-mkvmerge.sh --dest /out [--work /tmp/mkvbuild] [--skip-build]
+#   scripts/build-mkvmerge.sh --locate-only <source-root>   # diagnostics/contract
 #
 # Steps, each failing closed:
 #   1. download the pinned source tarball, upstream .sha256 and .sig over HTTPS;
@@ -24,6 +25,7 @@ key_file="$script_dir/mkvtoolnix-signing-key.gpg"
 dest=/out
 work=/tmp/mkvbuild
 skip_build=0
+locate_only=
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -32,6 +34,7 @@ while [ $# -gt 0 ]; do
     --lock) lock_file=$2; shift 2 ;;
     --key) key_file=$2; shift 2 ;;
     --skip-build) skip_build=1; shift ;;
+    --locate-only) locate_only=$2; shift 2 ;;
     -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
     *) echo "build-mkvmerge.sh: unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -39,6 +42,23 @@ done
 
 fail() { echo "build-mkvmerge.sh: $*" >&2; exit 1; }
 log() { echo "build-mkvmerge.sh: $*" >&2; }
+
+# Rakefile builds each CLI target to src/<program> (for mkvmerge: src/mkvmerge,
+# see Rakefile $application_subdirs / $applications; `rake apps:mkvmerge` links
+# src/mkvmerge). Also tolerate a future/legacy src/mkvtoolnix/mkvmerge layout,
+# but never guess a different program: the resolved path must be an executable
+# regular file and must later report the locked version.
+resolve_built_mkvmerge() {
+  root_dir=$1
+  for relative in src/mkvmerge src/mkvtoolnix/mkvmerge; do
+    candidate="$root_dir/$relative"
+    if [ -f "$candidate" ] && [ -x "$candidate" ]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
 
 [ -f "$lock_file" ] || fail "lock file missing: $lock_file"
 [ -f "$key_file" ] || fail "signing key missing: $key_file"
@@ -66,6 +86,17 @@ actual_key_sha=$(sha256sum "$key_file" | awk '{print $1}')
 
 gpgv_bin=$(command -v gpgv || true)
 [ -n "$gpgv_bin" ] || fail "gpgv is required"
+
+if [ -n "$locate_only" ]; then
+  [ -d "$locate_only" ] || fail "--locate-only directory not found: $locate_only"
+  located=$(resolve_built_mkvmerge "$locate_only") || \
+    fail "mkvmerge binary was not produced under $locate_only (checked: src/mkvmerge, src/mkvtoolnix/mkvmerge)"
+  located_version=$("$located" --version 2>/dev/null | head -n1 || true)
+  printf '%s\n' "$located_version" | grep -F "v${MKVTOOLNIX_VERSION}" >/dev/null || \
+    fail "located binary does not report v${MKVTOOLNIX_VERSION}: $located"
+  printf '%s\n' "$located"
+  exit 0
+fi
 
 mkdir -p "$work" "$dest"
 cd "$work"
@@ -126,8 +157,9 @@ if [ "$skip_build" = 0 ]; then
     --enable-update-check=no
   # Build only the mkvmerge CLI target (not mkvinfo/mkvextract/mkvpropedit/GUI).
   rake apps:mkvmerge DRAKETHREADS="${DRAKETHREADS:-$(nproc 2>/dev/null || echo 2)}"
-  mkvmerge_bin=src/mkvtoolnix/mkvmerge
-  [ -x "$mkvmerge_bin" ] || fail "mkvmerge binary was not produced"
+  mkvmerge_bin=$(resolve_built_mkvmerge "$(pwd)") || \
+    fail "mkvmerge binary was not produced (checked: src/mkvmerge, src/mkvtoolnix/mkvmerge)"
+  log "using built binary: $mkvmerge_bin"
   strip "$mkvmerge_bin" || true
   install -m 0755 "$mkvmerge_bin" "$dest/mkvmerge"
   install -m 0644 COPYING "$dest/COPYING.mkvtoolnix"
