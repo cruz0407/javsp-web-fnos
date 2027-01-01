@@ -149,6 +149,9 @@ func (s *Service) runHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Retry a failed startup Docker probe before deciding between direct-socket
+	// and legacy Watchtower handling; Status uses the same bounded cadence.
+	s.refreshDockerIfNeeded()
 	if s.isDockerMode() {
 		s.runDockerHandler(w)
 		return

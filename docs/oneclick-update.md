@@ -78,7 +78,7 @@
 ## 失败排查
 
 - **页面显示“启用一键升级（只需一次）”**：Compose 的 `javsp-web-fnos` 服务 `volumes:` 尚未挂载 `/var/run/docker.sock:/var/run/docker.sock`，或修改后没有重启容器。按页面片段加一行并重启一次。
-- **`configured=false` 且有 socket 提示但不可用**：确认飞牛 UI 里挂的是 `/var/run/docker.sock:/var/run/docker.sock`、容器有权限访问 socket；查看 `docker logs --tail=100 javsp-web-fnos`。
+- **`configured=false` 且有 socket 提示但不可用**：确认飞牛 UI 里挂的是 `/var/run/docker.sock:/var/run/docker.sock`、容器有权限访问 socket；查看 `docker logs --tail=100 javsp-web-fnos`。若是宿主机刚重启、Docker 守护进程暂时超时，后端会在运行中按退避自动重新探测（成功缓存 30 秒、失败退避 3 秒），恢复后刷新「系统设置 → 系统更新」即可看到可用，无需再次重启 JavSP；socket 本身未挂载时仍只显示挂载提示，不会误报可用。
 - **点击后提示“已是最新版本”**：当前 `latest` 镜像 ID 与运行容器相同，没有重建，属正常。
 - **升级失败，已恢复旧版本**：查看 `javsp-web-fnos` 容器日志；助手容器运行中可用 `docker logs javsp-self-updater-<随机>` 查看失败原因（异常退出后会被自动清理）。常见原因：GHCR 网络/拉取失败、端口被占用、健康检查失败、新镜像启动异常。
 - **一直超时**：确认容器是否已重启并查看 `docker ps` 中新容器状态；如果已是最新镜像不会重启，刷新本页确认版本即可。
@@ -99,5 +99,6 @@
 
 - 301 Watchtower 实现与兼容说明：[reports/301-oneclick-update.md](reports/301-oneclick-update.md)
 - 本轮直接 socket 实现与测试记录：[reports/302-direct-socket-update.md](reports/302-direct-socket-update.md)
+- 启动瞬间 Docker API 超时自动重探测修复：[reports/339-sysupdate-reprobe.md](reports/339-sysupdate-reprobe.md)
 - 旧独立宿主管理服务与企业/严格模式（非默认）：[inapp-update.md](inapp-update.md)
 - 人工升级与回滚流程：[upgrade-rollback.md](upgrade-rollback.md)
