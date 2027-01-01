@@ -288,6 +288,153 @@ func TestAvcParamsCompatibleAllowsDefaultExtensionAndInBandDuplicates(t *testing
 	}
 }
 
+// avc349SPS is a synthetic 28-byte Main-profile SPS whose length and header
+// match the 349 field capture (profile 77); interior zero bytes must be
+// preserved by normalization.
+func avc349SPS() []byte {
+	return []byte{
+		0x67, 0x4d, 0x00, 0x28, 0xab, 0xdc, 0xe1, 0x40,
+		0x16, 0xec, 0x04, 0x40, 0x00, 0x00, 0x03, 0x00,
+		0x40, 0x00, 0x00, 0x0f, 0x03, 0xc5, 0x0a, 0x2f,
+		0x90, 0x1e, 0x46, 0xa8,
+	}
+}
+
+// buildAvcCPayload serializes an avcC box body the way parseAvcC reads it.
+func buildAvcCPayload(profile, compat, level, lengthByte byte, sps, pps [][]byte) []byte {
+	out := []byte{1, profile, compat, level, lengthByte, byte(0xe0 | len(sps))}
+	for _, nal := range sps {
+		var n [2]byte
+		binary.BigEndian.PutUint16(n[:], uint16(len(nal)))
+		out = append(out, n[:]...)
+		out = append(out, nal...)
+	}
+	out = append(out, byte(len(pps)))
+	for _, nal := range pps {
+		var n [2]byte
+		binary.BigEndian.PutUint16(n[:], uint16(len(nal)))
+		out = append(out, n[:]...)
+		out = append(out, nal...)
+	}
+	return out
+}
+
+func TestAvcParamsCompatible349DuplicateSPSAndTrailingZeroPPS(t *testing.T) {
+	sps := avc349SPS()
+	pps := []byte{0x68, 0xeb, 0xec, 0xb2}
+	ppsPad := []byte{0x68, 0xeb, 0xec, 0xb2, 0x00}
+	// Field capture: source avcC len=80 (two identical SPS, PPS 68ebecb2 and
+	// 68ebecb200); candidate avcC len=43 (one SPS, one PPS 68ebecb2).
+	srcPayload := buildAvcCPayload(77, 64, 40, 0xff, [][]byte{sps, append([]byte(nil), sps...)}, [][]byte{pps, ppsPad})
+	candPayload := buildAvcCPayload(77, 64, 40, 0xff, [][]byte{sps}, [][]byte{pps})
+	if len(srcPayload) != 80 || len(candPayload) != 43 {
+		t.Fatalf("349 avcC sizes: src=%d cand=%d, want 80 and 43", len(srcPayload), len(candPayload))
+	}
+	src, err := parseAvcC(srcPayload)
+	if err != nil {
+		t.Fatalf("parse source avcC: %v", err)
+	}
+	cand, err := parseAvcC(candPayload)
+	if err != nil {
+		t.Fatalf("parse candidate avcC: %v", err)
+	}
+	if src.Profile != 77 || src.Compat != 64 || src.Level != 40 || src.LengthSize != 4 || src.HasExtension {
+		t.Fatalf("source 349 fields: %+v", *src)
+	}
+	if cand.Profile != 77 || cand.Compat != 64 || cand.Level != 40 || cand.LengthSize != 4 || cand.HasExtension {
+		t.Fatalf("candidate 349 fields: %+v", *cand)
+	}
+	if len(src.SPS) != 2 || len(cand.SPS) != 1 || len(src.PPS) != 2 || len(cand.PPS) != 1 {
+		t.Fatalf("parameter set counts: src %d/%d cand %d/%d", len(src.SPS), len(src.PPS), len(cand.SPS), len(cand.PPS))
+	}
+	if !bytes.Equal(src.PPS[0], pps) || !bytes.Equal(src.PPS[1], ppsPad) || !bytes.Equal(cand.PPS[0], pps) {
+		t.Fatalf("unexpected parsed PPS bytes")
+	}
+	if !avcParamsCompatible(src, cand) || !avcParamsCompatible(cand, src) {
+		t.Fatal("349 duplicated SPS and trailing-zero PPS must be compatible")
+	}
+}
+
+func TestAvcParamsCompatibleNormalizesParameterSets(t *testing.T) {
+	sps := avc349SPS()
+	spsAlt := append([]byte(nil), sps...)
+	spsAlt[len(spsAlt)-1] = 0xa9 // one byte differs
+	spsThird := append([]byte(nil), sps...)
+	spsThird[4] = 0xac
+	pps := []byte{0x68, 0xeb, 0xec, 0xb2}
+	ppsAlt := []byte{0x68, 0xeb, 0xec, 0xb3}
+	ppsThird := []byte{0x68, 0xee, 0x3c, 0x80}
+	cfg := func(spsList, ppsList [][]byte) *avcConfig {
+		return &avcConfig{Profile: 77, Compat: 64, Level: 40, LengthSize: 4, SPS: spsList, PPS: ppsList}
+	}
+	withExt := func(c *avcConfig, ext []byte) *avcConfig {
+		out := *c
+		out.Extension = ext
+		out.HasExtension = len(ext) > 0
+		return &out
+	}
+	cases := []struct {
+		name string
+		src  *avcConfig
+		cand *avcConfig
+		want bool
+	}{
+		{"duplicate identical SPS collapses 2 to 1", cfg([][]byte{sps, sps}, [][]byte{pps}), cfg([][]byte{sps}, [][]byte{pps}), true},
+		{"duplicate PPS collapses", cfg([][]byte{sps}, [][]byte{pps, pps}), cfg([][]byte{sps}, [][]byte{pps}), true},
+		{"both sides duplicate identically", cfg([][]byte{sps, sps}, [][]byte{pps, pps}), cfg([][]byte{sps, sps}, [][]byte{pps, pps}), true},
+		{"PPS trailing zero equivalent", cfg([][]byte{sps}, [][]byte{pps, {0x68, 0xeb, 0xec, 0xb2, 0x00}}), cfg([][]byte{sps}, [][]byte{pps}), true},
+		{"PPS multiple trailing zeros equivalent", cfg([][]byte{sps}, [][]byte{{0x68, 0xeb, 0xec, 0xb2, 0x00, 0x00, 0x00}}), cfg([][]byte{sps}, [][]byte{pps}), true},
+		{"distinct SPS set matches regardless of order", cfg([][]byte{sps, spsAlt}, [][]byte{pps}), cfg([][]byte{spsAlt, sps}, [][]byte{pps}), true},
+		{"missing distinct SPS rejected", cfg([][]byte{sps, spsAlt}, [][]byte{pps}), cfg([][]byte{sps}, [][]byte{pps}), false},
+		{"extra distinct SPS rejected", cfg([][]byte{sps}, [][]byte{pps}), cfg([][]byte{sps, spsAlt}, [][]byte{pps}), false},
+		{"one byte SPS change rejected", cfg([][]byte{sps}, [][]byte{pps}), cfg([][]byte{spsAlt}, [][]byte{pps}), false},
+		{"extra distinct SPS superset rejected", cfg([][]byte{sps, spsAlt}, [][]byte{pps}), cfg([][]byte{sps, spsAlt, spsThird}, [][]byte{pps}), false},
+		{"missing distinct PPS rejected", cfg([][]byte{sps}, [][]byte{pps, ppsAlt}), cfg([][]byte{sps}, [][]byte{pps}), false},
+		{"extra distinct PPS rejected", cfg([][]byte{sps}, [][]byte{pps}), cfg([][]byte{sps}, [][]byte{pps, ppsThird}), false},
+		{"one byte PPS change rejected", cfg([][]byte{sps}, [][]byte{pps}), cfg([][]byte{sps}, [][]byte{ppsAlt}), false},
+		{"interior zero is not trailing padding", cfg([][]byte{sps}, [][]byte{{0x68, 0xeb, 0x00, 0xb2}}), cfg([][]byte{sps}, [][]byte{{0x68, 0xeb, 0xb2}}), false},
+		{"profile mismatch rejected", func() *avcConfig { c := cfg([][]byte{sps}, [][]byte{pps}); c.Profile = 100; return c }(), cfg([][]byte{sps}, [][]byte{pps}), false},
+		{"compat mismatch rejected", func() *avcConfig { c := cfg([][]byte{sps}, [][]byte{pps}); c.Compat = 0; return c }(), cfg([][]byte{sps}, [][]byte{pps}), false},
+		{"level mismatch rejected", func() *avcConfig { c := cfg([][]byte{sps}, [][]byte{pps}); c.Level = 41; return c }(), cfg([][]byte{sps}, [][]byte{pps}), false},
+		{"lengthSize mismatch rejected", func() *avcConfig { c := cfg([][]byte{sps}, [][]byte{pps}); c.LengthSize = 2; return c }(), cfg([][]byte{sps}, [][]byte{pps}), false},
+		{"empty SPS list rejected", cfg(nil, [][]byte{pps}), cfg(nil, [][]byte{pps}), false},
+		{"empty PPS list rejected", cfg([][]byte{sps}, nil), cfg([][]byte{sps}, nil), false},
+		{"empty SPS versus populated rejected", cfg(nil, [][]byte{pps}), cfg([][]byte{sps}, [][]byte{pps}), false},
+		{"all-zero SPS rejected", cfg([][]byte{{0, 0, 0}}, [][]byte{pps}), cfg([][]byte{{0, 0, 0}}, [][]byte{pps}), false},
+		{"all-zero PPS rejected", cfg([][]byte{sps}, [][]byte{{0, 0}}), cfg([][]byte{sps}, [][]byte{{0, 0}}), false},
+		{"header-only SPS after padding strip rejected", cfg([][]byte{{0x67}}, [][]byte{pps}), cfg([][]byte{{0x67}}, [][]byte{pps}), false},
+		{"empty NAL entry rejected", cfg([][]byte{sps, {}}, [][]byte{pps}), cfg([][]byte{sps}, [][]byte{pps}), false},
+		{"PPS bytes in SPS slot rejected", cfg([][]byte{pps}, [][]byte{pps}), cfg([][]byte{pps}, [][]byte{pps}), false},
+		{"SPS bytes in PPS slot rejected", cfg([][]byte{sps}, [][]byte{sps}), cfg([][]byte{sps}, [][]byte{sps}), false},
+		{"forbidden zero bit set rejected", cfg([][]byte{append([]byte{0xe7}, sps[1:]...)}, [][]byte{pps}), cfg([][]byte{append([]byte{0xe7}, sps[1:]...)}, [][]byte{pps}), false},
+		{"default extension versus absent", withExt(cfg([][]byte{sps}, [][]byte{pps}), []byte{0xfd, 0xf8, 0xf8, 0x00}), cfg([][]byte{sps}, [][]byte{pps}), true},
+		{"equal non-default extension accepted", withExt(cfg([][]byte{sps}, [][]byte{pps}), []byte{0xf0, 0xf8, 0xf8, 0x00}), withExt(cfg([][]byte{sps}, [][]byte{pps}), []byte{0xf0, 0xf8, 0xf8, 0x00}), true},
+		{"different non-default extension rejected", withExt(cfg([][]byte{sps}, [][]byte{pps}), []byte{0xf0, 0xf8, 0xf8, 0x00}), withExt(cfg([][]byte{sps}, [][]byte{pps}), []byte{0xf0, 0xf8, 0xf8, 0x01}), false},
+		{"non-default extension versus absent rejected", withExt(cfg([][]byte{sps}, [][]byte{pps}), []byte{0xf0, 0xf8, 0xf8, 0x00}), cfg([][]byte{sps}, [][]byte{pps}), false},
+	}
+	for _, c := range cases {
+		if got := avcParamsCompatible(c.src, c.cand); got != c.want {
+			t.Errorf("%s: got %v want %v", c.name, got, c.want)
+		}
+		if got := avcParamsCompatible(c.cand, c.src); got != c.want {
+			t.Errorf("%s (reversed): got %v want %v", c.name, got, c.want)
+		}
+	}
+	// Normalization itself: only trailing zeros are stripped.
+	if got := avcNormalizeParamSet([]byte{0x68, 0xeb, 0x00, 0xb2, 0x00}, 8); !bytes.Equal(got, []byte{0x68, 0xeb, 0x00, 0xb2}) {
+		t.Fatalf("unexpected normalized PPS: %x", got)
+	}
+	if got := avcNormalizeParamSet([]byte{0x68, 0x00, 0x00}, 8); got != nil {
+		t.Fatalf("header-only NAL must normalize to nil, got %x", got)
+	}
+	if got := avcNormalizeParamSet(nil, 7); got != nil {
+		t.Fatalf("nil NAL must normalize to nil, got %x", got)
+	}
+	if !avcParamsCompatible(nil, nil) || avcParamsCompatible(nil, cfg([][]byte{sps}, [][]byte{pps})) {
+		t.Fatal("nil config handling changed")
+	}
+}
+
 func wrapTestBox(typ string, payload []byte) ([]byte, boxRef) {
 	data := make([]byte, 8+len(payload))
 	binary.BigEndian.PutUint32(data[:4], uint32(len(data)))

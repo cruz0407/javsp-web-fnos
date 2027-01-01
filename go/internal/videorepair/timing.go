@@ -1156,26 +1156,95 @@ func (d *auDigester) digestSample(buf []byte) ([32]byte, error) {
 	return out, nil
 }
 
-// avcParamsCompatible compares SPS/PPS by content and rejects unknown changes.
+// avcNormalizeParamSet validates one stored SPS/PPS NAL unit and strips the
+// H.264 trailing_zero_8bits padding that some muxers retain at the end of a
+// parameter set. Only trailing 0x00 bytes are removed: the NAL header, every
+// interior byte and the avcC length prefix stay untouched. It returns nil for
+// empty, all-zero or mislabelled parameter sets.
+func avcNormalizeParamSet(nal []byte, nalType byte) []byte {
+	if len(nal) < 2 || nal[0]&0x80 != 0 || nal[0]&0x1f != nalType {
+		return nil
+	}
+	end := len(nal)
+	for end > 0 && nal[end-1] == 0 {
+		end--
+	}
+	if end < 2 {
+		return nil
+	}
+	return nal[:end]
+}
+
+// avcUniqueParamSets normalizes and deduplicates one parameter set list while
+// keeping the order of first appearance. Empty lists and any invalid entry
+// reject the whole list.
+func avcUniqueParamSets(list [][]byte, nalType byte) ([][]byte, bool) {
+	if len(list) == 0 {
+		return nil, false
+	}
+	seen := make(map[string]bool, len(list))
+	out := make([][]byte, 0, len(list))
+	for _, nal := range list {
+		norm := avcNormalizeParamSet(nal, nalType)
+		if norm == nil {
+			return nil, false
+		}
+		key := string(norm)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, norm)
+	}
+	if len(out) == 0 {
+		return nil, false
+	}
+	return out, true
+}
+
+// avcParamSetsEqual compares two deduplicated parameter set collections as
+// sets, independent of list order or repetition.
+func avcParamSetsEqual(a, b [][]byte) bool {
+	if len(a) == 0 || len(a) != len(b) {
+		return false
+	}
+	seen := make(map[string]bool, len(a))
+	for _, nal := range a {
+		seen[string(nal)] = true
+	}
+	for _, nal := range b {
+		if !seen[string(nal)] {
+			return false
+		}
+	}
+	return true
+}
+
+// avcParamsCompatible compares SPS/PPS by normalized content and rejects
+// unknown changes. Each list is reduced to a unique set after stripping
+// trailing_zero padding, so duplicated or padding-variant parameter sets are
+// equivalent while any genuinely different or missing set still rejects.
 func avcParamsCompatible(src, cand *avcConfig) bool {
 	if src == nil || cand == nil {
 		return src == nil && cand == nil
 	}
-	if src.Profile != cand.Profile || src.Compat != cand.Compat || src.Level != cand.Level {
+	if src.Profile != cand.Profile || src.Compat != cand.Compat || src.Level != cand.Level || src.LengthSize != cand.LengthSize {
 		return false
 	}
-	sameList := func(a, b [][]byte) bool {
-		if len(a) != len(b) {
-			return false
-		}
-		for i := range a {
-			if string(a[i]) != string(b[i]) {
-				return false
-			}
-		}
-		return true
+	srcSPS, ok := avcUniqueParamSets(src.SPS, 7)
+	if !ok {
+		return false
 	}
-	if !sameList(src.SPS, cand.SPS) || !sameList(src.PPS, cand.PPS) {
+	candSPS, ok := avcUniqueParamSets(cand.SPS, 7)
+	if !ok || !avcParamSetsEqual(srcSPS, candSPS) {
+		return false
+	}
+	srcPPS, ok := avcUniqueParamSets(src.PPS, 8)
+	if !ok {
+		return false
+	}
+	candPPS, ok := avcUniqueParamSets(cand.PPS, 8)
+	if !ok || !avcParamSetsEqual(srcPPS, candPPS) {
 		return false
 	}
 	if src.HasExtension || cand.HasExtension {
