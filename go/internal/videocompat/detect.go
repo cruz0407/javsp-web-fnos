@@ -509,6 +509,11 @@ func parseStsc(data []byte, stsc box, info *trackInfo) {
 	if count > maxEntries {
 		count = maxEntries
 	}
+	// Long recordings may carry >100k stsc entries (one run per chunk). The
+	// detector only reads the first scanSampleLimit (180) samples; stsc runs are
+	// ordered by first_chunk, so the leading 10,000 entries already cover the
+	// first 4,096 chunk offsets parsed below. Parsing stays memory-bounded while
+	// keeping the sampled B-frame verdict exact.
 	if count > 10000 {
 		count = 10000
 	}

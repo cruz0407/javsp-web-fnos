@@ -2,6 +2,8 @@ package videorepair
 
 import (
 	"bytes"
+	"encoding/binary"
+	"strings"
 	"testing"
 )
 
@@ -15,12 +17,13 @@ func TestAnalyzeVideoSttsExactRatesAndTwoHourRounding(t *testing.T) {
 	}{
 		{2997, 100, 120, true},
 		{30000, 1001, 120, true},
-		{2997, 100, 215784, true}, // 2h at 29.97
+		{2997, 100, 215784, true},   // 2h at 29.97
+		{30000, 1001, 215784, true}, // 2h at 29.97 (30000/1001 timebase)
 	}
 	for _, c := range cases {
 		track := &trackBox{
 			mdhdTS: c.timescale, sttsCount: c.frames, sampleCnt: c.frames,
-			stts: []sttsEntry{{Count: uint32(c.frames), Delta: c.delta}},
+			stts:      []sttsEntry{{Count: uint32(c.frames), Delta: c.delta}},
 			sttsTicks: int64(c.frames) * int64(c.delta),
 		}
 		rate := Rate{Num: c.timescale, Den: int64(c.delta)}
@@ -43,6 +46,14 @@ func TestAnalyzeVideoSttsExactRatesAndTwoHourRounding(t *testing.T) {
 	}
 	if _, err := analyzeVideoStts(long, Rate{Num: 30000, Den: 1001}); err == nil || CodeOf(err) != CodeRateUncertain {
 		t.Fatalf("30000/1001 must not match a 2h 2997/100 sample table, got %v", err)
+	}
+	long30 := &trackBox{
+		mdhdTS: 30000, sttsCount: 215784, sampleCnt: 215784,
+		stts:      []sttsEntry{{Count: 215784, Delta: 1001}},
+		sttsTicks: 215784 * 1001,
+	}
+	if _, err := analyzeVideoStts(long30, Rate{Num: 2997, Den: 100}); err == nil || CodeOf(err) != CodeRateUncertain {
+		t.Fatalf("2997/100 must not match a 2h 30000/1001 sample table, got %v", err)
 	}
 	rate, err := rateUniqueness(long, "2997/100", "2997/100")
 	if err != nil || rate != (Rate{Num: 2997, Den: 100}) {
@@ -107,9 +118,9 @@ func TestVideoEditValidation(t *testing.T) {
 		t.Fatalf("identity full-length edit must pass: %v", err)
 	}
 	bad := []*elstInfo{
-		{Entries: []elstEntry{{SegmentDuration: 6006, MediaTime: 200, Rate: 0x10000}}},       // non-zero start
-		{Entries: []elstEntry{{SegmentDuration: 6006, MediaTime: 0, Rate: 0x8000}}},         // rate != 1
-		{Entries: []elstEntry{{SegmentDuration: 3000, MediaTime: 0, Rate: 0x10000}}},        // short
+		{Entries: []elstEntry{{SegmentDuration: 6006, MediaTime: 200, Rate: 0x10000}}}, // non-zero start
+		{Entries: []elstEntry{{SegmentDuration: 6006, MediaTime: 0, Rate: 0x8000}}},    // rate != 1
+		{Entries: []elstEntry{{SegmentDuration: 3000, MediaTime: 0, Rate: 0x10000}}},   // short
 		{Entries: []elstEntry{{SegmentDuration: 6006, MediaTime: 0, Rate: 0x10000}, {SegmentDuration: 1, MediaTime: -1, Rate: 0x10000}}},
 	}
 	for i, elst := range bad {
@@ -234,6 +245,203 @@ func TestAvcParamsCompatibleAllowsDefaultExtensionAndInBandDuplicates(t *testing
 	// Corrupt box structure cannot be parsed.
 	if _, _, _, err := parseContainerFileFromReader(bytes.NewReader([]byte("not an mp4 file at all")), 20); err == nil {
 		t.Fatal("garbage container must be rejected")
+	}
+}
+
+func wrapTestBox(typ string, payload []byte) ([]byte, boxRef) {
+	data := make([]byte, 8+len(payload))
+	binary.BigEndian.PutUint32(data[:4], uint32(len(data)))
+	copy(data[4:8], typ)
+	copy(data[8:], payload)
+	return data, boxRef{start: 0, header: 8, end: len(data)}
+}
+
+func makeStscTestBox(entries []stscEntry, declared uint32) ([]byte, boxRef) {
+	payload := make([]byte, 8+len(entries)*12)
+	binary.BigEndian.PutUint32(payload[4:8], declared)
+	for i, entry := range entries {
+		at := 8 + i*12
+		binary.BigEndian.PutUint32(payload[at:at+4], entry.FirstChunk)
+		binary.BigEndian.PutUint32(payload[at+4:at+8], entry.SamplesPerChunk)
+		binary.BigEndian.PutUint32(payload[at+8:at+12], entry.SampleDescIndex)
+	}
+	return wrapTestBox("stsc", payload)
+}
+
+func makeLargeStscTestBox(count int) ([]byte, boxRef) {
+	payload := make([]byte, 8+count*12)
+	binary.BigEndian.PutUint32(payload[4:8], uint32(count))
+	for i := 0; i < count; i++ {
+		at := 8 + i*12
+		binary.BigEndian.PutUint32(payload[at:at+4], uint32(i+1))
+		binary.BigEndian.PutUint32(payload[at+4:at+8], uint32(1+(i%2)))
+		binary.BigEndian.PutUint32(payload[at+8:at+12], 1)
+	}
+	return wrapTestBox("stsc", payload)
+}
+
+func TestParseStscAcceptsLargeLegalTable(t *testing.T) {
+	// Real long recordings in the library carry up to ~250k stsc entries; the
+	// old 100,000 cap rejected them as CORRUPT_CONTAINER before any other check.
+	for _, count := range []int{100001, 250204} {
+		data, ref := makeLargeStscTestBox(count)
+		entries, err := parseStsc(data, ref)
+		if err != nil {
+			t.Fatalf("legal stsc with %d entries must parse: %v", count, err)
+		}
+		if len(entries) != count {
+			t.Fatalf("entry count = %d want %d", len(entries), count)
+		}
+		if entries[0].FirstChunk != 1 || entries[0].SamplesPerChunk != 1 || entries[0].SampleDescIndex != 1 {
+			t.Fatalf("first entry = %+v", entries[0])
+		}
+		last := entries[count-1]
+		if last.FirstChunk != uint32(count) || last.SamplesPerChunk != uint32(1+((count-1)%2)) {
+			t.Fatalf("last entry = %+v", last)
+		}
+	}
+}
+
+func TestParseStscRejectsMalformedAndOversizedTables(t *testing.T) {
+	cases := []struct {
+		name       string
+		entries    []stscEntry
+		declared   uint32
+		wantDetail string
+	}{
+		{name: "empty", entries: nil, declared: 0, wantDetail: "stsc 条目为空"},
+		{name: "truncated", entries: []stscEntry{{FirstChunk: 1, SamplesPerChunk: 1, SampleDescIndex: 1}}, declared: 2, wantDetail: "stsc 表被截断"},
+		{name: "first chunk not one", entries: []stscEntry{{FirstChunk: 2, SamplesPerChunk: 1, SampleDescIndex: 1}}, declared: 1, wantDetail: "stsc 首条目 FirstChunk 非 1"},
+		{name: "not strictly increasing", entries: []stscEntry{{FirstChunk: 1, SamplesPerChunk: 1, SampleDescIndex: 1}, {FirstChunk: 1, SamplesPerChunk: 2, SampleDescIndex: 1}}, declared: 2, wantDetail: "stsc FirstChunk 未严格递增"},
+		{name: "decreasing", entries: []stscEntry{{FirstChunk: 1, SamplesPerChunk: 1, SampleDescIndex: 1}, {FirstChunk: 3, SamplesPerChunk: 2, SampleDescIndex: 1}, {FirstChunk: 2, SamplesPerChunk: 2, SampleDescIndex: 1}}, declared: 3, wantDetail: "stsc FirstChunk 未严格递增"},
+		{name: "zero samples per chunk", entries: []stscEntry{{FirstChunk: 1, SamplesPerChunk: 0, SampleDescIndex: 1}}, declared: 1, wantDetail: "stsc 每块样本数为 0"},
+		{name: "zero sample description", entries: []stscEntry{{FirstChunk: 1, SamplesPerChunk: 1, SampleDescIndex: 0}}, declared: 1, wantDetail: "stsc 样本描述索引为 0"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			data, ref := makeStscTestBox(tc.entries, tc.declared)
+			if _, err := parseStsc(data, ref); err == nil || CodeOf(err) != CodeCorrupt || !strings.Contains(DetailOf(err), tc.wantDetail) {
+				t.Fatalf("got %v, want CORRUPT_CONTAINER detail %q", err, tc.wantDetail)
+			}
+		})
+	}
+	t.Run("short header", func(t *testing.T) {
+		data, ref := wrapTestBox("stsc", []byte{0, 0, 0, 0})
+		if _, err := parseStsc(data, ref); err == nil || CodeOf(err) != CodeCorrupt || !strings.Contains(DetailOf(err), "stsc 过短") {
+			t.Fatalf("short stsc must be rejected, got %v", err)
+		}
+	})
+	t.Run("over limit", func(t *testing.T) {
+		count := int(mp4MaxStsc + 1)
+		data := make([]byte, 16+count*12)
+		binary.BigEndian.PutUint32(data[:4], uint32(len(data)))
+		copy(data[4:8], "stsc")
+		binary.BigEndian.PutUint32(data[12:16], uint32(count))
+		ref := boxRef{start: 0, header: 8, end: len(data)}
+		if _, err := parseStsc(data, ref); err == nil || CodeOf(err) != CodeCorrupt || !strings.Contains(DetailOf(err), "stsc 条目数超出上限") {
+			t.Fatalf("stsc above new cap must be rejected, got %v", err)
+		}
+	})
+}
+
+func TestParseStscCountsBeyondNewCapWithoutAllocation(t *testing.T) {
+	// A malicious declared count with a tiny payload must fail the payload-length
+	// check first (no allocation based on the attacker-controlled count).
+	payload := make([]byte, 8)
+	binary.BigEndian.PutUint32(payload[4:8], 0xffffffff)
+	data, ref := wrapTestBox("stsc", payload)
+	if _, err := parseStsc(data, ref); err == nil || CodeOf(err) != CodeCorrupt || !strings.Contains(DetailOf(err), "截断") {
+		t.Fatalf("oversized count with tiny payload must be truncated, got %v", err)
+	}
+}
+
+func TestValidateStscMapping(t *testing.T) {
+	good := []stscEntry{{FirstChunk: 1, SamplesPerChunk: 1, SampleDescIndex: 1}}
+	if err := validateStscMapping(good, 1, 1); err != nil {
+		t.Fatalf("valid mapping rejected: %v", err)
+	}
+	if err := validateStscMapping(good, 0, 1); err != nil {
+		t.Fatalf("unknown chunk table must not reject mapping: %v", err)
+	}
+	beyond := []stscEntry{{FirstChunk: 1, SamplesPerChunk: 1, SampleDescIndex: 1}, {FirstChunk: 5, SamplesPerChunk: 1, SampleDescIndex: 1}}
+	if err := validateStscMapping(beyond, 4, 1); err == nil || !strings.Contains(DetailOf(err), "超出 stco 块数") {
+		t.Fatalf("first chunk beyond chunk count must be rejected, got %v", err)
+	}
+	outOfRange := []stscEntry{{FirstChunk: 1, SamplesPerChunk: 1, SampleDescIndex: 2}}
+	if err := validateStscMapping(outOfRange, 1, 1); err == nil || !strings.Contains(DetailOf(err), "样本描述索引越界") {
+		t.Fatalf("sample description index out of range must be rejected, got %v", err)
+	}
+}
+
+func TestParseChunksAcceptsLargeTablesAndRejectsTruncated(t *testing.T) {
+	count := 600_000 // above the old 500k cap, realistic for a long one-chunk-per-frame file
+	payload := make([]byte, 8+count*4)
+	binary.BigEndian.PutUint32(payload[4:8], uint32(count))
+	for i := 0; i < count; i++ {
+		binary.BigEndian.PutUint32(payload[8+i*4:12+i*4], uint32(1000+i*10))
+	}
+	data, ref := wrapTestBox("stco", payload)
+	chunks, err := parseChunks(data, &ref, nil)
+	if err != nil {
+		t.Fatalf("legal 600k stco must parse: %v", err)
+	}
+	if len(chunks) != count || chunks[0] != 1000 || chunks[count-1] != int64(1000+(count-1)*10) {
+		t.Fatalf("unexpected chunk table len=%d first=%d last=%d", len(chunks), chunks[0], chunks[len(chunks)-1])
+	}
+	// Same payload with a larger declared count is truncated, not accepted.
+	binary.BigEndian.PutUint32(data[12:16], uint32(count+1))
+	if _, err := parseChunks(data, &ref, nil); err == nil || CodeOf(err) != CodeCorrupt || !strings.Contains(DetailOf(err), "stco 表被截断") {
+		t.Fatalf("truncated stco must be rejected, got %v", err)
+	}
+	// co64 uses 8-byte entries and keeps its own box name in the error.
+	co64Payload := make([]byte, 8+8)
+	binary.BigEndian.PutUint32(co64Payload[4:8], 2)
+	co64Data, co64Ref := wrapTestBox("co64", co64Payload)
+	if _, err := parseChunks(co64Data, nil, &co64Ref); err == nil || !strings.Contains(DetailOf(err), "co64 表被截断") {
+		t.Fatalf("truncated co64 must be rejected, got %v", err)
+	}
+}
+
+func TestParseChunksRejectsCountAboveNewCap(t *testing.T) {
+	count := int(mp4MaxChunks + 1)
+	data := make([]byte, 16+count*4)
+	binary.BigEndian.PutUint32(data[:4], uint32(len(data)))
+	copy(data[4:8], "stco")
+	binary.BigEndian.PutUint32(data[12:16], uint32(count))
+	ref := boxRef{start: 0, header: 8, end: len(data)}
+	if _, err := parseChunks(data, &ref, nil); err == nil || CodeOf(err) != CodeCorrupt || !strings.Contains(DetailOf(err), "stco 条目数超出上限") {
+		t.Fatalf("stco above new cap must be rejected, got %v", err)
+	}
+}
+
+func TestForEachSampleUsesLastStscRunAndChunkOrder(t *testing.T) {
+	track := &trackBox{
+		sampleSize: 10,
+		sampleCnt:  7,
+		stsc: []stscEntry{
+			{FirstChunk: 1, SamplesPerChunk: 2, SampleDescIndex: 1},
+			{FirstChunk: 3, SamplesPerChunk: 1, SampleDescIndex: 1},
+		},
+		chunks: []int64{100, 200, 300, 400, 500},
+	}
+	var offsets []int64
+	if err := track.forEachSample(1000, func(index int, offset int64, size int32) error {
+		if size != 10 {
+			t.Fatalf("sample %d size = %d", index, size)
+		}
+		offsets = append(offsets, offset)
+		return nil
+	}); err != nil {
+		t.Fatalf("forEachSample failed: %v", err)
+	}
+	want := []int64{100, 110, 200, 210, 300, 400, 500}
+	if len(offsets) != len(want) {
+		t.Fatalf("offset count = %d want %d (%v)", len(offsets), len(want), offsets)
+	}
+	for i := range want {
+		if offsets[i] != want[i] {
+			t.Fatalf("offset[%d] = %d want %d (all=%v)", i, offsets[i], want[i], offsets)
+		}
 	}
 }
 

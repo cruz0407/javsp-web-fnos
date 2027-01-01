@@ -105,6 +105,33 @@ func TestAnalyzeHEVC(t *testing.T) {
 	}
 }
 
+func TestAnalyzeLargeStscTable(t *testing.T) {
+	// More than the old repair cap (100,000): stsc entries are sorted by
+	// first_chunk, so scanning the first 180 samples only needs the leading
+	// entries and must still report risk without truncating the verdict.
+	const count = 100001
+	slices := make([]string, count)
+	for i := range slices {
+		slices[i] = "P"
+	}
+	slices[0] = "I"
+	for i := 2; i < 180; i += 3 {
+		slices[i] = "B"
+	}
+	dir := t.TempDir()
+	path := writeFixture(t, dir, "large-stsc.mp4", fixtureSpec{
+		codec: "h264", profile: 100, maxReorder: 2, restriction: true, ctts: false,
+		slices: slices, oneChunkPerSample: true,
+	})
+	got := Analyze(path)
+	if got.State != "ok" || !got.MissingCtts || !got.HasBFrames || !got.Risk {
+		t.Fatalf("large stsc verdict = %+v", got)
+	}
+	if got.DetectMethod == "" || got.VideoCodec != "h264" {
+		t.Fatalf("large stsc metadata = %+v", got)
+	}
+}
+
 func TestAnalyzeSkipsUnsupportedCorruptAndMissing(t *testing.T) {
 	dir := t.TempDir()
 	nonMP4 := filepath.Join(dir, "sample.mkv")
