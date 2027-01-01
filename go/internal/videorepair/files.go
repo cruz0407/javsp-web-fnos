@@ -76,6 +76,7 @@ type FileSystem struct {
 	kind      string
 	available bool
 	reason    string
+	code      Code
 	ops       fsOps
 }
 
@@ -111,7 +112,8 @@ type fsOps struct {
 func NewFileSystem(rootPath string) (*FileSystem, error) {
 	rootPath = strings.TrimSpace(rootPath)
 	if rootPath == "" {
-		return &FileSystem{kind: "unconfigured", available: false, reason: "未设置 JAVSP_REPAIR_ROOT，拒绝写入媒体"}, nil
+		return &FileSystem{kind: "unconfigured", available: false, code: CodeRootUnavailable,
+			reason: "未设置修复根目录，拒绝写入媒体"}, nil
 	}
 	clean := filepath.Clean(rootPath)
 	if !filepath.IsAbs(clean) {

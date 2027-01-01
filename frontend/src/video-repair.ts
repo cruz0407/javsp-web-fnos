@@ -74,8 +74,14 @@ export type RepairQueue = {
   free_bytes?: number; retained_bytes?: number;
 };
 
+export type RepairDeployment = {
+  gate: 'auto' | 'enabled' | 'disabled' | string;
+  root_source?: 'env' | 'media_dir' | 'indexed' | 'none' | string;
+};
+
 export type RepairsSession = {
   available: boolean; reason_code?: string; reason?: string;
+  deployment?: RepairDeployment;
   policy: RepairPolicy; resources: RepairResources; hardware: HardwareCaps;
   queue: RepairQueue; batches: RepairBatch[]; jobs: RepairJob[]; next_cursor?: string;
 };
@@ -292,6 +298,30 @@ export function checksSummary(checks?: RepairChecks): string[] {
 
 export function jobIsRefreshing(job?: RepairJob | null): boolean {
   return Boolean(job && (job.status === 'refresh_pending' || job.status === 'refreshing'));
+}
+
+export function deploymentGateLabel(gate?: string): string {
+  switch (gate) {
+    case 'disabled': return '部署端强制禁用';
+    case 'enabled': return '部署端显式允许（仍需管理员开启）';
+    case 'auto': default: return '由管理员中心控制（默认关闭）';
+  }
+}
+
+export function repairRootSourceLabel(source?: string): string {
+  switch (source) {
+    case 'env': return '部署端指定根目录';
+    case 'media_dir': return '自动推导（媒体目录）';
+    case 'indexed': return '自动推导（已索引视频）';
+    case 'none': return '未找到可用根目录';
+    default: return '未确认';
+  }
+}
+
+export function repairDeploymentSummary(session?: RepairsSession): string {
+  if (!session) return '';
+  const gate = deploymentGateLabel(session.deployment?.gate);
+  return `${gate} · 根目录：${repairRootSourceLabel(session.deployment?.root_source)}`;
 }
 
 export function waitReasonText(session?: RepairsSession): string {

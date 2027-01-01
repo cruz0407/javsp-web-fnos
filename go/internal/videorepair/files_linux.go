@@ -17,10 +17,10 @@ import (
 )
 
 func newPlatformFS(root string) (*FileSystem, error) {
-	fs := &FileSystem{rootPath: root, kind: "linux-fd", available: false}
+	fs := &FileSystem{rootPath: root, kind: "linux-fd", available: false, code: CodeRootUnavailable}
 	rootFD, err := unix.Open(root, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
-		fs.reason = "修复根目录不可打开"
+		fs.reason = "修复根目录不存在或不可打开"
 		return fs, nil
 	}
 	var st unix.Statfs_t
@@ -38,6 +38,11 @@ func newPlatformFS(root string) (*FileSystem, error) {
 	if err := unix.Fstat(rootFD, &rootStat); err != nil || rootStat.Mode&unix.S_IFMT != unix.S_IFDIR {
 		_ = unix.Close(rootFD)
 		fs.reason = "修复根不是目录"
+		return fs, nil
+	}
+	if werr := unix.Faccessat(rootFD, ".", unix.W_OK, unix.AT_EACCESS); werr != nil {
+		_ = unix.Close(rootFD)
+		fs.reason = "修复根目录不可写（只读挂载或无写权限），请检查媒体卷挂载"
 		return fs, nil
 	}
 	fs.available = true
@@ -128,7 +133,7 @@ func linuxOps(root string, rootFD int) fsOps {
 			parentFD, err = unix.Openat(rootFD, ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 		} else {
 			parentFD, err = unix.Openat2(rootFD, parentRel, &unix.OpenHow{
-				Flags: uint64(unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC),
+				Flags:   uint64(unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC),
 				Resolve: resolveFlags,
 			})
 		}

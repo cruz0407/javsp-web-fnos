@@ -20,46 +20,47 @@ import (
 type Code string
 
 const (
-	CodeNone               Code = ""
-	CodeNotRisk            Code = "NOT_RISK"
-	CodeAlreadyCtts        Code = "NOT_RISK"
-	CodeRateUncertain      Code = "RATE_UNCERTAIN"
-	CodeEditUnsafe         Code = "EDIT_UNSAFE"
-	CodeUnsupportedTracks  Code = "UNSUPPORTED_TRACKS"
-	CodeUnsupportedVideo   Code = "UNSUPPORTED_VIDEO"
-	CodeUnsupportedAudio   Code = "UNSUPPORTED_AUDIO"
-	CodeUnsupportedMeta    Code = "UNSUPPORTED_METADATA"
-	CodeUnsupportedContain Code = "UNSUPPORTED_CONTAINER"
-	CodeFragmented         Code = "FRAGMENTED"
-	CodeCorrupt            Code = "CORRUPT_CONTAINER"
-	CodeTooLarge           Code = "TOO_LARGE"
-	CodeSourceChanged      Code = "SOURCE_CHANGED"
-	CodeDecodeError        Code = "DECODE_ERROR"
-	CodePTSInvalid         Code = "PTS_INVALID"
-	CodePayloadChanged     Code = "PAYLOAD_CHANGED"
-	CodeAVDrift            Code = "AV_DRIFT"
-	CodeSizeDrift          Code = "SIZE_DRIFT"
-	CodeToolUnavailable    Code = "TOOLS_UNAVAILABLE"
-	CodeToolWarning        Code = "TOOL_WARNING"
-	CodeStalled            Code = "STALLED"
-	CodeBackupFailed       Code = "BACKUP_FAILED"
-	CodeRecoveryRequired   Code = "RECOVERY_REQUIRED"
-	CodeLowSpace           Code = "LOW_SPACE"
+	CodeNone                Code = ""
+	CodeNotRisk             Code = "NOT_RISK"
+	CodeAlreadyCtts         Code = "NOT_RISK"
+	CodeRateUncertain       Code = "RATE_UNCERTAIN"
+	CodeEditUnsafe          Code = "EDIT_UNSAFE"
+	CodeUnsupportedTracks   Code = "UNSUPPORTED_TRACKS"
+	CodeUnsupportedVideo    Code = "UNSUPPORTED_VIDEO"
+	CodeUnsupportedAudio    Code = "UNSUPPORTED_AUDIO"
+	CodeUnsupportedMeta     Code = "UNSUPPORTED_METADATA"
+	CodeUnsupportedContain  Code = "UNSUPPORTED_CONTAINER"
+	CodeFragmented          Code = "FRAGMENTED"
+	CodeCorrupt             Code = "CORRUPT_CONTAINER"
+	CodeTooLarge            Code = "TOO_LARGE"
+	CodeSourceChanged       Code = "SOURCE_CHANGED"
+	CodeDecodeError         Code = "DECODE_ERROR"
+	CodePTSInvalid          Code = "PTS_INVALID"
+	CodePayloadChanged      Code = "PAYLOAD_CHANGED"
+	CodeAVDrift             Code = "AV_DRIFT"
+	CodeSizeDrift           Code = "SIZE_DRIFT"
+	CodeToolUnavailable     Code = "TOOLS_UNAVAILABLE"
+	CodeToolWarning         Code = "TOOL_WARNING"
+	CodeStalled             Code = "STALLED"
+	CodeBackupFailed        Code = "BACKUP_FAILED"
+	CodeRecoveryRequired    Code = "RECOVERY_REQUIRED"
+	CodeLowSpace            Code = "LOW_SPACE"
 	CodePlatformUnsupported Code = "PLATFORM_UNSUPPORTED"
-	CodeStoreUnavailable   Code = "STORE_UNAVAILABLE"
-	CodeStalePreview       Code = "STALE_PREVIEW"
-	CodeActiveJob          Code = "ACTIVE_JOB"
-	CodeBusy               Code = "BUSY"
-	CodeCommitLocked       Code = "COMMIT_LOCKED"
-	CodeAmbiguous          Code = "AMBIGUOUS"
-	CodeInvalidRequest     Code = "INVALID_REQUEST"
-	CodeConflict           Code = "CONFLICT"
-	CodeNotFound           Code = "NOT_FOUND"
-	CodeCleanupFailed      Code = "CLEANUP_FAILED"
-	CodeDisabled           Code = "DISABLED"
-	CodeRootUnavailable    Code = "ROOT_UNAVAILABLE"
-	CodeRefreshPending     Code = "REFRESH_PENDING"
-	CodeCleanupUnknown     Code = "CLEANUP_UNKNOWN"
+	CodeStoreUnavailable    Code = "STORE_UNAVAILABLE"
+	CodeStalePreview        Code = "STALE_PREVIEW"
+	CodeActiveJob           Code = "ACTIVE_JOB"
+	CodeBusy                Code = "BUSY"
+	CodeCommitLocked        Code = "COMMIT_LOCKED"
+	CodeAmbiguous           Code = "AMBIGUOUS"
+	CodeInvalidRequest      Code = "INVALID_REQUEST"
+	CodeConflict            Code = "CONFLICT"
+	CodeNotFound            Code = "NOT_FOUND"
+	CodeCleanupFailed       Code = "CLEANUP_FAILED"
+	CodeDisabled            Code = "DISABLED"
+	CodeDeploymentDisabled  Code = "DEPLOYMENT_DISABLED"
+	CodeRootUnavailable     Code = "ROOT_UNAVAILABLE"
+	CodeRefreshPending      Code = "REFRESH_PENDING"
+	CodeCleanupUnknown      Code = "CLEANUP_UNKNOWN"
 )
 
 // Error is a classified pipeline error with a safe detail string.
@@ -652,7 +653,7 @@ func parseStsd(moov []byte, ref boxRef, track *trackBox) error {
 			return failf(CodeCorrupt, "mp4a 样本描述过短")
 		}
 		track.audioChan = int(binary.BigEndian.Uint16(payload[entry.start+8+16 : entry.start+8+18]))
-		track.audioRate = int64(binary.BigEndian.Uint32(payload[entry.start+8+24 : entry.start+8+28]) >> 16)
+		track.audioRate = int64(binary.BigEndian.Uint32(payload[entry.start+8+24:entry.start+8+28]) >> 16)
 		children := parseChildBoxes(payload, entry.start+8+28, entry.end)
 		for _, child := range children {
 			if child.typ == "esds" {
@@ -1228,7 +1229,7 @@ func validateAudioEdit(elst *elstInfo, audioTimescale, movieTimescale, totalSamp
 	}
 	// 1 audio tick + one movie-timescale tick (edit durations are stored in
 	// the movie timescale, e.g. 1 ms = 48 ticks at 48 kHz).
-	tolerance := int64(1) + (audioTimescale + movieTimescale - 1) / movieTimescale
+	tolerance := int64(1) + (audioTimescale+movieTimescale-1)/movieTimescale
 	if diff > tolerance {
 		return failf(CodeEditUnsafe, "音频编辑时长无法由 priming/padding 解释")
 	}

@@ -40,7 +40,7 @@ func newManagerHarness(t *testing.T, runner *Runner, fixtureDir, filename string
 	h := &managerHarness{dataDir: dataDir, root: root, filmPath: dest, filmIDs: []string{"film-1", "alias-1"}}
 	toolsStatus := ToolsStatus{Available: true, Versions: runner.CachedVersions()}
 	deps := Deps{
-		DataDir: dataDir, Root: root, Enabled: true,
+		DataDir: dataDir, Root: root, DeployGate: DeployGateAuto,
 		Tools:       runner.Paths,
 		ToolsStatus: &toolsStatus,
 		ResolveFilm: func(ctx context.Context, filmID string) (*FilmTarget, error) {
@@ -491,7 +491,7 @@ func TestStoreCorruptionFailsClosed(t *testing.T) {
 	if _, err := os.Stat(dbPath + ".corrupt"); err == nil {
 		t.Fatal("repair store must never quarantine/rebuild automatically")
 	}
-	m := NewManager(Deps{DataDir: dataDir, Root: t.TempDir(), Enabled: true})
+	m := NewManager(Deps{DataDir: dataDir, Root: t.TempDir(), DeployGate: DeployGateAuto})
 	defer m.Close()
 	if available, code, _ := m.Availability(); available || code != CodeStoreUnavailable {
 		t.Fatalf("corrupt store must report STORE_UNAVAILABLE, got %v %s", available, code)
@@ -504,16 +504,18 @@ func TestManagerQueueGatesWithoutTools(t *testing.T) {
 	root := t.TempDir()
 	tools := ToolsStatus{Available: true}
 	m := NewManager(Deps{
-		DataDir: dataDir, Root: root, Enabled: false, ToolsStatus: &tools,
+		DataDir: dataDir, Root: root, DeployGate: DeployGateAuto, ToolsStatus: &tools,
 		ResolveFilm: func(ctx context.Context, filmID string) (*FilmTarget, error) {
 			return nil, failf(CodeNotFound, "none")
 		},
 	})
+	m.Start(context.Background())
 	defer m.Close()
-	if available, code, _ := m.Availability(); available || code != CodeDisabled {
-		t.Fatalf("disabled env must report DISABLED, got %v %s", available, code)
+	// 327: with no deployment env the feature is no longer forced closed; the
+	// admin policy (default off) controls whether the queue is enabled.
+	if available, code, reason := m.Availability(); !available || code != "" {
+		t.Fatalf("default gate must be available via admin policy, got %v %s %s", available, code, reason)
 	}
-	// Store still opens and policy defaults are closed (325/326).
 	p, err := m.Policy()
 	if err != nil {
 		t.Fatal(err)
@@ -523,6 +525,9 @@ func TestManagerQueueGatesWithoutTools(t *testing.T) {
 	}
 	if _, err := m.UpdateSettings(context.Background(), "admin", SettingsRequest{RequestID: "settings-1234", Version: p.Version, Enabled: boolP(true)}); err != nil {
 		t.Fatalf("settings update failed: %v", err)
+	}
+	if p2, err := m.Policy(); err != nil || !p2.Enabled {
+		t.Fatalf("policy enable did not persist: %+v %v", p2, err)
 	}
 	// Replay with same content returns stored result; different content conflicts.
 	req := SettingsRequest{RequestID: "settings-1234", Version: p.Version, Enabled: boolP(true)}

@@ -81,7 +81,6 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
     JAVSP_WEB_DATA_DIR=/app/data JAVSP_VENDOR_DIR=/app/vendor/JavSP \
     JAVSP_PYTHON=/usr/local/bin/python3 \
     JAVSP_BROWSER_BRIDGE_PORT=8095 \
-    JAVSP_REPAIR_ENABLED=0 JAVSP_REPAIR_ROOT= \
     PYTHONPATH=/app
 
 # Same browser switch as ./Dockerfile: default 1 keeps Chromium/chromedriver/X11.
@@ -89,8 +88,13 @@ ARG JAVSP_WEB_BROWSER=1
 
 COPY requirements.txt ./
 # Pinned mkvmerge CLI + runtime library package manifest derived in mkv-build.
-# The runtime never downloads the tool; JAVSP_REPAIR_ENABLED stays 0 and
-# JAVSP_REPAIR_ROOT stays empty unless the deployment operator sets both.
+# The runtime never downloads the tool. The repair feature is controlled by the
+# admin in the conversion & repair center (policy.enabled defaults false) and
+# derives its writable media root from the trusted media mount (/video or the
+# configured media directories); no compose/env change is required to enable
+# it. Optional deployment overrides remain: JAVSP_REPAIR_ENABLED=0 is a kill
+# switch, JAVSP_REPAIR_ENABLED=1 explicitly allows, and JAVSP_REPAIR_ROOT=/path
+# pins an explicit writable root (rejecting the web layer from ever setting it).
 COPY --from=mkv-build /out/mkvmerge-runtime-packages.txt /tmp/mkvmerge-runtime-packages.txt
 COPY --from=mkv-build /out/mkvmerge /usr/local/bin/mkvmerge
 COPY --from=mkv-build /out/COPYING.mkvtoolnix /usr/share/doc/mkvtoolnix/COPYING

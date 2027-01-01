@@ -50,7 +50,7 @@ export function RepairPolicyPanel({ session, onSaved }: { session: RepairsSessio
       <div className="repair-policy-grid">
         <label>修复功能/队列总开关
           <select value={form.enabled ? '1' : '0'} onChange={event => update('enabled', event.target.value === '1')} disabled={!session.available}>
-            <option value="0">关闭（默认）</option><option value="1">开启</option>
+            <option value="0">关闭（默认，未启用）</option><option value="1">开启（管理员启用，仍需预检确认）</option>
           </select>
         </label>
         <label>调度优先级
@@ -108,6 +108,7 @@ export function RepairPolicyPanel({ session, onSaved }: { session: RepairsSessio
       <label className="repair-policy-check"><input type="checkbox" checked={form.adaptive_yield} onChange={event => update('adaptive_yield', event.target.checked)} />自适应让步（PSI 持续忙时短暂让出，至少保留 250ms/秒运行机会）</label>
       <label className="repair-policy-check"><input type="checkbox" checked={form.auto_delete_verified_backup} onChange={event => update('auto_delete_verified_backup', event.target.checked)} />正式路径全片复验通过并刷新缓存后自动删除本次临时原片备份（关闭则保留待管理员清理）</label>
       <label className="repair-policy-check"><input type="checkbox" checked={form.require_playback} onChange={event => update('require_playback', event.target.checked)} />要求管理员在飞牛确认实际直放（非转码）后才清理备份</label>
+      <p className="repair-note">{session.available ? '修复功能由本页管理员开关控制（无需改动 compose/env）；部署端 JAVSP_REPAIR_ENABLED=0 只是可选强制禁用。' : `当前不可用：${session.reason || session.reason_code || '运行环境未就绪'}`}</p>
       <p className="repair-note">无损重建本身不转码、不依赖硬解。VAAPI 可用时额外执行全片硬解验证，失败回退 CPU；逐帧时间戳仍由 CPU 核验，不保证提速。硬件编码能力：{hardwareEncodeLabel(session.hardware)}（有损硬件重编码需单独确认与独立验收，本版本不开放，保持无损默认）。</p>
       <div className="repair-resource-list">
         <p className="repair-note">{hardwareDecodeLabel(session.hardware)}</p>

@@ -1,6 +1,6 @@
 # 329 · 修复中心能力与核验
 
-已 fetch 并核对 `HEAD = origin/main = 52e5ff3d`（开工时）。参考 323、324 和并行 327（`c6e7b2fc`）报告。先补 VLD、镜像及面板契约回归用例，再修同设备探测、启动器握手和资源采样，最后以合成夹具和真实工具回归。没有改变功能默认关闭、授权、安全根、校验、备份或清理条件；本分支未合入 327，保留其开关和自动根变更供协调者合并。基线没有单独的 `limits.go`，实际监控在 `launcher_linux.go`，相关测试在 `limits_linux_test.go`。
+已 fetch 并核对 `HEAD = origin/main = 52e5ff3d`（开工时）。参考 323、324 和并行 327（`c6e7b2fc`）报告。先补 VLD、镜像及面板契约回归用例，再修同设备探测、启动器握手和资源采样，最后以合成夹具和真实工具回归。没有改变功能默认关闭、授权、安全根、校验、备份或清理条件；后续已合入 `origin/main` 的 327（`c6e7b2fc`），保留管理员开关、自动根提示、可选强制禁用及 329 资源面板。基线没有单独的 `limits.go`，实际监控在 `launcher_linux.go`，相关测试在 `limits_linux_test.go`。
 
 ## 证据与更新后的状态
 
@@ -14,8 +14,8 @@
 
 ## 验证与限制
 
-- Windows、Go 1.24.5：合成 2997/100、30000/1001 两组，设置 `JAVSP_REPAIR_INTEGRATION=1` 和夹具目录，`go test ./internal/videorepair -count=1 -v` 最终 38 项通过（真实 FFmpeg/FFprobe、MKVToolNix 104.0，含坏设备 CPU 回退、篡改拒绝、备份/恢复）。`videorepair`、`videocompat`、`wire` 的 Repair/VAAPI/Hardware/Priority/Capabilities 定向回归通过。Linux amd64 `CGO_ENABLED=0 go test -c` 和 `go vet` 通过，非 Linux 实跑。
+- Windows、Go 1.24.5：合成 2997/100、30000/1001 两组，设置 `JAVSP_REPAIR_INTEGRATION=1` 和夹具目录，`go test ./internal/videorepair -count=1 -v` 合并后 45 项通过（真实 FFmpeg/FFprobe、MKVToolNix 104.0，含坏设备 CPU 回退、篡改拒绝、备份/恢复）。`videorepair`、`videocompat`、`wire` 的 Repair/VAAPI/Hardware/Priority/Capabilities 定向回归通过。Linux amd64 `CGO_ENABLED=0 go test -c` 和 `go vet` 通过，非 Linux 实跑。
 - 调试中出现浏览器等待 skipped、一次探测 JSON 解析失败及高负载下一次清理目录检查失败。延迟管道测试复现 `Cmd.Wait` 抢先关闭管道，可能丢失进度末行、错误或探测 JSON；改为两流读完再 Wait，针对测试重复 30 次通过，最终串行集成和浏览器全过。未独立证实清理目录瞬时失败根因，未修改该门禁或断言。
-- `pytest tests/test_docker_image_contract.py tests/test_repair_capabilities.py` 30 项、145 子测试通过；诊断脚本 py_compile 通过。前端 `npm test` 306 项、typecheck、build 通过。`tests/next_repair_browser.cjs` 用 Chromium、真实 Go 服务、隔离临时根和合成媒体通过，含开关、确认、清理/恢复、权限、旧 API、溢出检查。[面板截图](329-repair-ui/) 为模拟 Linux 状态，浅色 1440/320、深色 1440/390，非 NAS 证据。
+- `pytest tests/test_docker_image_contract.py tests/test_repair_capabilities.py` 合并后 30 项、146 子测试通过；诊断脚本 py_compile 通过。合并后前端 `npm test` 307 项、typecheck、build 通过。`tests/next_repair_browser.cjs` 用 Chromium、真实 Go 服务、隔离临时根和合成媒体通过，含开关、确认、清理/恢复、权限、旧 API、溢出检查。[面板截图](329-repair-ui/) 为模拟 Linux 状态，浅色 1440/320、深色 1440/390，非 NAS 证据。
 - 本机没有 Docker、WSL 或 VAAPI 设备，未运行镜像构建、Linux 调度、真实 NAS、委派组、压力竞争或 HD530 全片解码。CI 新增真实 helper 冒烟：在测试镜像内执行 `python3 /app/scripts/repair_priority_probe.py`，打印 Seccomp、CapEff 与握手，只 exec `ffmpeg -version`，断言 nice 19 和 idle。部署端需再核实对应渲染节点的 VLD、在独立合成夹具上核实实际后端及降级、RSS 与 PSI。不以硬件枚举或模拟通过代替实测。
 - 仅本地提交；未 push、未部署、未接触生产原视频。

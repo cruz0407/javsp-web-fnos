@@ -173,7 +173,7 @@ export function VideoCompatibilityPanel({ admin }: { admin: boolean }) {
       修复功能当前不可用：{repairs.data.reason || repairs.data.reason_code}（播放兼容性检测不受影响）
     </p>}
     {admin && repairAvailable && !repairEnabled && <p className="repair-banner repair-banner-info" role="status">
-      修复队列默认关闭：请先到 <Link to="/repairs">转换与修复中心</Link> 开启总开关，再选择高风险视频发起无损修复。
+      修复功能未启用（默认关闭，可由管理员开启）：请管理员到 <Link to="/repairs">转换与修复中心</Link> 打开“修复队列总开关”，再选择高风险视频发起无损修复。
     </p>}
     {repairEnabled && riskySelectable.length > 0 && <div className="repair-selection-bar repair-card" aria-label="批量无损修复选择">
       <div className="repair-actions">
