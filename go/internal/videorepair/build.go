@@ -2,6 +2,8 @@ package videorepair
 
 import (
 	"context"
+	"encoding/binary"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -30,8 +32,8 @@ func (r *Runner) Build(ctx context.Context, plan *Plan, source *Source, workDir 
 	if plan == nil || source == nil {
 		return nil, failf(CodeInvalidRequest, "构建参数不完整")
 	}
-	if !rateInWhitelist(plan.Rate) {
-		return nil, failf(CodeRateUncertain, "帧率不在白名单")
+	if !rateSupported(plan.Rate) || plan.RateDerived != !rateInWhitelist(plan.Rate) {
+		return nil, failf(CodeRateUncertain, "帧率不在支持范围")
 	}
 	if workDir == "" || !filepath.IsAbs(workDir) {
 		return nil, failf(CodeInvalidRequest, "工作目录无效")
@@ -146,9 +148,136 @@ func (r *Runner) Build(ctx context.Context, plan *Plan, source *Source, workDir 
 	if candInfo.Size() > maxRaw {
 		return nil, failf(CodeSizeDrift, "候选产物超出预算")
 	}
+	// A non-zero source video edit start (skip frames) is reproduced by a legal
+	// single-segment rate-1 edit list on the candidate; the encoded frames stay
+	// untouched (dropping leading display frames would break B-frame references
+	// and change the AU hash set).
+	if err := r.applyCandidateVideoEditSkip(candPath, plan); err != nil {
+		return nil, err
+	}
 	// Intermediates are no longer needed once the remux succeeded.
 	_ = os.Remove(rawPath)
 	_ = os.Remove(mkvPath)
 	emit("remux", plan.FrameCount, plan.FrameCount, "frame", 100)
 	return &Candidate{Path: candPath, Size: candInfo.Size()}, nil
+}
+
+// applyCandidateVideoEditSkip rewrites the candidate MP4 video edit list so
+// presentation starts at display frame plan.EditSkipFrames. The patch is in
+// place (same elst box length), so no chunk offset moves: only media_time and
+// segment_duration of the single video edit entry are rewritten. The segment
+// duration is set to the presentation length after the skip (the convention
+// the real 1.2 MHz Main sources use).
+func (r *Runner) applyCandidateVideoEditSkip(path string, plan *Plan) error {
+	if plan.EditSkipFrames <= 0 {
+		return nil
+	}
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return failf(CodeSourceChanged, "无法打开候选以调整编辑表")
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 {
+		return failf(CodeSourceChanged, "候选产物无效")
+	}
+	moov, _, top, err := parseContainerFileFromReader(f, info.Size())
+	if err != nil {
+		return ensureErrorCode(err, CodePTSInvalid)
+	}
+	var moovRef boxRef
+	found := false
+	for _, box := range top {
+		if box.typ == "moov" {
+			moovRef, found = box, true
+			break
+		}
+	}
+	if !found {
+		return failf(CodeCorrupt, "候选缺少 moov")
+	}
+	movieTS, err := mvhdTimescale(moov)
+	if err != nil {
+		return ensureErrorCode(err, CodePTSInvalid)
+	}
+	tracks, err := parseTracks(moov)
+	if err != nil {
+		return ensureErrorCode(err, CodePTSInvalid)
+	}
+	var video *trackBox
+	for _, track := range tracks {
+		if track.handler == "vide" {
+			video = track
+			break
+		}
+	}
+	if video == nil {
+		return failf(CodeUnsupportedTracks, "候选缺少视频轨")
+	}
+	if video.elst == nil || !video.hasElstRef {
+		return failf(CodePTSInvalid, "候选缺少视频编辑表")
+	}
+	if len(video.elst.Entries) != 1 || video.elst.Entries[0].Rate != 0x00010000 {
+		return failf(CodePTSInvalid, "候选编辑表不受支持")
+	}
+	sorted, maxEnd, err := candidateDisplayTimes(video)
+	if err != nil {
+		return err
+	}
+	skip := plan.EditSkipFrames
+	if skip <= 0 || skip >= int64(len(sorted)) {
+		return failf(CodePTSInvalid, "候选编辑跳过帧数异常")
+	}
+	newMediaTime := sorted[skip]
+	if video.mdhdTS <= 0 || movieTS <= 0 || maxEnd <= newMediaTime || maxEnd > math.MaxInt64/movieTS {
+		return failf(CodePTSInvalid, "候选展示时长无效")
+	}
+	segDur := ((maxEnd-newMediaTime)*movieTS + video.mdhdTS/2) / video.mdhdTS
+	if segDur <= 0 {
+		return failf(CodePTSInvalid, "候选展示时长无效")
+	}
+	payload := moovRef.offset + moovRef.header + int64(video.elstRef.start) + video.elstRef.header
+	var buf [16]byte
+	switch video.elst.Version {
+	case 0:
+		if newMediaTime > math.MaxInt32 || segDur > math.MaxUint32 {
+			return failf(CodePTSInvalid, "候选编辑时间超出 32 位编辑表范围")
+		}
+		binary.BigEndian.PutUint32(buf[0:4], uint32(segDur))
+		binary.BigEndian.PutUint32(buf[4:8], uint32(int32(newMediaTime)))
+		if _, err := f.WriteAt(buf[:8], payload+8); err != nil {
+			return failf(CodeRecoveryRequired, "候选编辑表写入失败")
+		}
+	case 1:
+		binary.BigEndian.PutUint64(buf[0:8], uint64(segDur))
+		binary.BigEndian.PutUint64(buf[8:16], uint64(newMediaTime))
+		if _, err := f.WriteAt(buf[:16], payload+8); err != nil {
+			return failf(CodeRecoveryRequired, "候选编辑表写入失败")
+		}
+	default:
+		return failf(CodePTSInvalid, "候选编辑表版本不受支持")
+	}
+	if err := f.Sync(); err != nil {
+		return failf(CodeRecoveryRequired, "候选编辑表落盘失败")
+	}
+	// Re-parse the patched file and require the rewrite to be visible.
+	patched, _, _, err := parseContainerFileFromReader(f, info.Size())
+	if err != nil {
+		return ensureErrorCode(err, CodePTSInvalid)
+	}
+	patchedTracks, err := parseTracks(patched)
+	if err != nil {
+		return ensureErrorCode(err, CodePTSInvalid)
+	}
+	for _, track := range patchedTracks {
+		if track.handler != "vide" || track.elst == nil || len(track.elst.Entries) != 1 {
+			continue
+		}
+		entry := track.elst.Entries[0]
+		if entry.MediaTime != newMediaTime || entry.SegmentDuration != segDur {
+			return failf(CodeRecoveryRequired, "候选编辑表写入后校验不一致")
+		}
+		return nil
+	}
+	return failf(CodeRecoveryRequired, "候选编辑表写入后未找到")
 }

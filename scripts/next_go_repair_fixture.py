@@ -6,8 +6,11 @@ the ISO-BMFF box level (never a global byte replace):
 * ``good-*``           clean no-edit source with a valid ctts (not at risk);
 * ``broken-*``         same samples with the video ``stbl/ctts`` type rewritten
                        to ``free`` (same length): 319 risk + decoded PTS regressions;
-* ``reject-edit-*``    broken source keeping a non-zero video edit list, which the
-                       repair preflight must reject as EDIT_UNSAFE;
+* ``reject-edit-*``    broken source keeping a non-zero video edit list whose
+                       media_time is NOT on a whole frame boundary (2.5
+                       frames), which the repair preflight rejects as
+                       EDIT_UNSAFE. A whole-frame edit start is legal for the
+                       item 335 edit-skip class and no longer rejected;
 * ``nob-*``            no B-frames, missing ctts (risk=false, not repairable).
 
 The muxer's own video edit list (ffmpeg shifts B-frame reorder delay through
@@ -305,6 +308,12 @@ def make_broken(good: bytearray) -> bytearray:
 
 
 def make_edit_reject(broken: bytearray) -> bytearray:
+    """Set the video edit start to 2.5 frames (off the frame boundary).
+
+    A whole-frame edit start (2 frames) is a legal single-segment rate-1 edit
+    that the item 335 repair supports; an off-boundary offset such as 2.5
+    frames stays EDIT_UNSAFE.
+    """
     out = bytearray(broken)
     info = parse_video(out)
     elst = info['elst']
@@ -312,7 +321,7 @@ def make_edit_reject(broken: bytearray) -> bytearray:
         raise FixtureError('cannot build reject-edit fixture without a video edit list')
     delta = info['stts']['entries'][0][1]
     base = elst['offset'] + elst['header']
-    struct.pack_into('>i', out, base + 12, 2 * delta)
+    struct.pack_into('>i', out, base + 12, 2 * delta + delta // 2)
     return out
 
 

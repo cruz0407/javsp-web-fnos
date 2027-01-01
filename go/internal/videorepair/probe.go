@@ -269,9 +269,12 @@ type Plan struct {
 	Detail                 string       `json:"detail,omitempty"`
 	Variant                string       `json:"variant,omitempty"`
 	Rate                   Rate         `json:"rate"`
+	RateDerived            bool         `json:"rate_derived,omitempty"`
 	RateText               string       `json:"rate_text"`
 	Timescale              int64        `json:"timescale"`
 	FrameCount             int64        `json:"frame_count"`
+	EditSkipFrames         int64        `json:"edit_skip_frames,omitempty"`
+	EditSkipTicks          int64        `json:"edit_skip_ticks,omitempty"`
 	Video                  VideoInfo    `json:"video"`
 	Audio                  AudioInfo    `json:"audio"`
 	AudioPriming           int64        `json:"audio_priming"`
@@ -584,16 +587,21 @@ func (r *Runner) Probe(ctx context.Context, src *Source) (*Plan, error) {
 		return fail(CodeOf(rateErr), "%s", DetailOf(rateErr))
 	}
 	plan.Rate = rate
+	plan.RateDerived = !rateInWhitelist(rate)
 	plan.RateText = rate.String()
 	plan.Variant = variantForRate(rate, videoStream.Profile)
 	// Sample table consistency.
 	if videoTrack.sttsCount != videoTrack.sampleCnt {
 		return fail(CodeCorrupt, "stts 与 stsz 样本数不一致")
 	}
-	// Source video edit list must be identity/full.
-	if err := validateVideoEdit(videoTrack, movieTS, rate); err != nil {
+	// Source video edit list: single segment, rate 1, whole-frame start; a
+	// non-zero start skips the leading presentation frames.
+	edit, err := validateVideoEdit(videoTrack, movieTS, rate)
+	if err != nil {
 		return fail(CodeOf(err), "%s", DetailOf(err))
 	}
+	plan.EditSkipFrames = edit.SkipFrames
+	plan.EditSkipTicks = edit.SkipTicks
 	// Audio priming/tail from the presentation view (bounded first/last probe).
 	firstPacket, err := r.audioEdgePacket(ctx, src, true, 0)
 	if err != nil {
@@ -626,7 +634,8 @@ func (r *Runner) Probe(ctx context.Context, src *Source) (*Plan, error) {
 		plan.AudioEffectiveEndSec = float64(audioTrack.sttsTicks-priming-tailDiscard) / float64(audioTrack.mdhdTS)
 	}
 	plan.VideoPlannedStartSec = 0
-	plan.VideoPlannedEndSec = float64(videoTrack.sampleCnt) * float64(rate.Den) / float64(rate.Num)
+	presentationFrames := videoTrack.sampleCnt - edit.SkipFrames
+	plan.VideoPlannedEndSec = float64(presentationFrames) * float64(rate.Den) / float64(rate.Num)
 	plan.ContainerDurationSec = containerDur
 	if containerDur > 6*3600 {
 		return fail(CodeTooLarge, "视频时长超过 6 小时上限")

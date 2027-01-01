@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/big"
 	"os"
 	"strings"
 )
@@ -129,18 +130,47 @@ func (r Rate) String() string { return fmt.Sprintf("%d/%d", r.Num, r.Den) }
 
 func (r Rate) valid() bool { return r.Num > 0 && r.Den > 0 }
 
-// FrameDurationTicks returns floor(T*Den/Num) and whether it is exact.
-func (r Rate) frameTicks(timescale int64) (int64, int64, bool) {
-	num := timescale * r.Den
-	lo := num / r.Num
-	return lo, num % r.Num, num%r.Num == 0
-}
-
 // allowedRates is the closed whitelist for the first release. Rates are never
-// guessed from the H.264 profile or inherited from a batch.
+// guessed from the H.264 profile or inherited from a batch. A near-constant
+// sample table may only derive an exact rational rate that stays within
+// rateDerivedMaxRelativeDen of one of these rates (see
+// derivedNearConstantRate).
 var allowedRates = []Rate{{Num: 2997, Den: 100}, {Num: 30000, Den: 1001}}
 
-// ParseRate parses an exact rational string such as "2997/100".
+// maxRateComponent bounds the numerator/denominator of any rate accepted by
+// the engine. The exact near-CFR rate is frames*timescale/ticks reduced; the
+// real 1.2 MHz Main files need 326919600000/10908326293, so 1e12 leaves
+// headroom while keeping every timing comparison inside exact int64 range.
+const (
+	maxRateComponent = int64(1_000_000_000_000)
+	maxRateTimescale = int64(10_000_000)
+)
+
+// rateDerivedMaxRelativeDen is the relative domain gate for a derived exact
+// rational rate: |derived - allowed| / allowed <= 1/20000 (0.005%).
+//
+// Evidence: the near-CFR class is 2997/100-family footage whose muxer
+// quantised frame durations to a 1 ms / 1.2 MHz grid (mean 40040.4 ticks =
+// 33.367 ms => 29.96973057 fps, 9.0e-6 relative away from 2997/100). An
+// ambiguous non-standard table (e.g. timescale 2998, delta 100 => 29.98 fps)
+// is 3.3e-4 away and stays rejected as RATE_UNCERTAIN.
+const rateDerivedMaxRelativeDen = int64(20000)
+
+// rateArithmeticOK guards every int64 timing comparison: a rate component
+// above maxRateComponent, a timescale above maxRateTimescale or a
+// timescale*den product above MaxInt64/8 could overflow the drift checks.
+func rateArithmeticOK(rate Rate, timescale int64) bool {
+	if !rate.valid() || rate.Num > maxRateComponent || rate.Den > maxRateComponent {
+		return false
+	}
+	if timescale <= 0 || timescale > maxRateTimescale {
+		return false
+	}
+	return rate.Den <= (math.MaxInt64/8)/timescale
+}
+
+// ParseRate parses an exact rational string such as "2997/100" or the derived
+// near-CFR rate "326919600000/10908326293".
 func ParseRate(text string) (Rate, bool) {
 	parts := strings.Split(strings.TrimSpace(text), "/")
 	if len(parts) != 2 {
@@ -156,7 +186,7 @@ func ParseRate(text string) (Rate, bool) {
 
 func parsePositiveInt(text string) (int64, bool) {
 	text = strings.TrimSpace(text)
-	if text == "" || len(text) > 12 {
+	if text == "" || len(text) > 18 {
 		return 0, false
 	}
 	var value int64
@@ -164,7 +194,11 @@ func parsePositiveInt(text string) (int64, bool) {
 		if r < '0' || r > '9' {
 			return 0, false
 		}
-		value = value*10 + int64(r-'0')
+		digit := int64(r - '0')
+		if value > (math.MaxInt64-digit)/10 {
+			return 0, false
+		}
+		value = value*10 + digit
 	}
 	return value, value > 0
 }
@@ -176,6 +210,66 @@ func rateInWhitelist(rate Rate) bool {
 		}
 	}
 	return false
+}
+
+// rateWithinWhitelistDomain reports whether rate stays within
+// 1/rateDerivedMaxRelativeDen of a whitelisted rate.
+func rateWithinWhitelistDomain(rate Rate) bool {
+	if !rate.valid() {
+		return false
+	}
+	for _, allowed := range allowedRates {
+		// |rate - allowed| / allowed <= 1/20000
+		// <=> |rate.Num*allowed.Den - allowed.Num*rate.Den| * 20000
+		//     <= allowed.Num*rate.Den
+		left := new(big.Int).Mul(big.NewInt(rate.Num), big.NewInt(allowed.Den))
+		left.Sub(left, new(big.Int).Mul(big.NewInt(allowed.Num), big.NewInt(rate.Den)))
+		left.Abs(left)
+		left.Mul(left, big.NewInt(rateDerivedMaxRelativeDen))
+		right := new(big.Int).Mul(big.NewInt(allowed.Num), big.NewInt(rate.Den))
+		if left.Cmp(right) <= 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// ratesClose reports whether two rates agree within 1/20000 relative.
+func ratesClose(a, b Rate) bool {
+	if !a.valid() || !b.valid() {
+		return false
+	}
+	left := new(big.Int).Mul(big.NewInt(a.Num), big.NewInt(b.Den))
+	left.Sub(left, new(big.Int).Mul(big.NewInt(b.Num), big.NewInt(a.Den)))
+	left.Abs(left)
+	left.Mul(left, big.NewInt(rateDerivedMaxRelativeDen))
+	right := new(big.Int).Mul(big.NewInt(b.Num), big.NewInt(a.Den))
+	return left.Cmp(right) <= 0
+}
+
+// rateSupported reports whether a duration multiplier may be used for the
+// lossless rebuild: either an exact whitelisted rate or a derived near-CFR
+// exact rational rate inside the whitelisted domain.
+func rateSupported(rate Rate) bool {
+	return rateInWhitelist(rate) || rateWithinWhitelistDomain(rate)
+}
+
+// meanTicksParts splits the exact mean frame duration T*rate.Den/rate.Num
+// into its integer part q and remainder rem (0 <= rem < rate.Num) so that
+// T*rate.Den/rate.Num = q + rem/rate.Num. All drift checks below work on
+// (q, rem) and stay inside exact int64 range for derived rates such as
+// 326919600000/10908326293 at timescale 1200000 or 16000.
+func meanTicksParts(timescale int64, rate Rate) (q, rem int64, ok bool) {
+	if !rateArithmeticOK(rate, timescale) {
+		return 0, 0, false
+	}
+	product := new(big.Int).Mul(big.NewInt(timescale), big.NewInt(rate.Den))
+	qBig, remBig := new(big.Int), new(big.Int)
+	qBig.QuoRem(product, big.NewInt(rate.Num), remBig)
+	if !qBig.IsInt64() || !remBig.IsInt64() {
+		return 0, 0, false
+	}
+	return qBig.Int64(), remBig.Int64(), true
 }
 
 // ---------------------------------------------------------------------------
@@ -363,6 +457,8 @@ type trackBox struct {
 	mdhdTS          int64
 	mdhdDur         int64
 	elst            *elstInfo
+	elstRef         boxRef
+	hasElstRef      bool
 	stts            []sttsEntry
 	sttsCount       int64
 	sttsTicks       int64
@@ -852,6 +948,8 @@ func parseTracks(moov []byte) ([]*trackBox, error) {
 					return nil, err
 				}
 				track.elst = info
+				track.elstRef = elstRef
+				track.hasElstRef = true
 			}
 		}
 		minfRef, ok := findChildBox(moov, mdiaRef.start+int(mdiaRef.header), mdiaRef.end, "minf")
@@ -1103,6 +1201,11 @@ type rateEvidence struct {
 
 // analyzeVideoStts checks Σcount=N, delta>0 and cumulative prefix tolerance for
 // a candidate rate. It only accepts constant or adjacent rounding deltas.
+//
+// Overflow-safe form: with mean = T*den/num the scaled drift is
+// d_k = prefix_k*num - k*T*den, and d_{k+1} = d_k + delta*num - T*den. Because
+// the loop rejects as soon as |d_k| > num, |d_k| is bounded by num and the
+// increment by T*den, both guarded by rateArithmeticOK.
 func analyzeVideoStts(track *trackBox, rate Rate) (*rateEvidence, error) {
 	if track == nil || track.mdhdTS <= 0 {
 		return nil, failf(CodeCorrupt, "视频时基无效")
@@ -1113,41 +1216,108 @@ func analyzeVideoStts(track *trackBox, rate Rate) (*rateEvidence, error) {
 	if track.sttsTicks <= 0 {
 		return nil, failf(CodeCorrupt, "stts 时长无效")
 	}
-	lo, rem, exact := rate.frameTicks(track.mdhdTS)
-	hi := lo
-	if rem != 0 {
-		hi = lo + 1
+	q, rem, ok := meanTicksParts(track.mdhdTS, rate)
+	if !ok || q <= 0 {
+		return nil, failf(CodeRateUncertain, "帧率超出支持范围")
 	}
-	var prefix int64
-	var k int64
-	var worst int64
+	hi := q
+	if rem != 0 {
+		hi = q + 1
+	}
+	meanNum := track.mdhdTS * rate.Den // bounded by rateArithmeticOK
+	var drift, k, worst int64
 	for _, entry := range track.stts {
 		if entry.Delta == 0 {
 			return nil, failf(CodeCorrupt, "stts delta 为 0")
 		}
-		if int64(entry.Delta) != lo && int64(entry.Delta) != hi {
+		if int64(entry.Delta) != q && int64(entry.Delta) != hi {
 			return nil, failf(CodeRateUncertain, "样本时长与帧率不符")
 		}
+		step := int64(entry.Delta)*rate.Num - meanNum
 		for i := uint32(0); i < entry.Count; i++ {
-			prefix += int64(entry.Delta)
+			drift += step
 			k++
-			// |prefix - k*T*den/num| <= 1 tick <=> |prefix*num - k*T*den| <= num
-			diff := prefix*rate.Num - k*track.mdhdTS*rate.Den
-			if diff < 0 {
-				diff = -diff
+			// |prefix*num - k*T*den| <= num  <=>  |prefix - k*T*den/num| <= 1 tick
+			abs := drift
+			if abs < 0 {
+				abs = -abs
 			}
-			if diff > rate.Num {
+			if abs > rate.Num {
 				return nil, failf(CodeRateUncertain, "累计时间戳误差超出 1 tick")
 			}
-			if diff > worst {
-				worst = diff
+			if abs > worst {
+				worst = abs
 			}
 			if k > mp4MaxSamples {
 				return nil, failf(CodeRateUncertain, "样本数超出上限")
 			}
 		}
 	}
-	return &rateEvidence{Rate: rate, TicksPerFrame: lo, Exact: exact && len(track.stts) == 1 && track.stts[0].Count > 0, WorstDriftNum: worst}, nil
+	return &rateEvidence{Rate: rate, TicksPerFrame: q, Exact: rem == 0 && len(track.stts) == 1 && track.stts[0].Count > 0, WorstDriftNum: worst}, nil
+}
+
+// derivedNearConstantRate resolves a near-constant sample table (all deltas
+// take at most two adjacent integer tick values, no missing/duplicated frames,
+// cumulative deviation from the exact mean <= 1 tick) to its exact rational
+// average rate frames*timescale/ticks reduced. Example: timescale 1200000,
+// 272433 frames, stts deltas 40040/40041, ticks 10908326293 =>
+// 326919600000/10908326293 = 29.96973057 fps (the 1 ms-quantised 2997/100
+// family). Real VFR (delta spread > 1), frame drops/jumps and tables whose
+// exact rate is outside the whitelisted domain are rejected with a clear
+// RATE_UNCERTAIN reason.
+func derivedNearConstantRate(track *trackBox) (Rate, error) {
+	if track == nil || track.mdhdTS <= 0 || track.mdhdTS > maxRateTimescale {
+		return Rate{}, failf(CodeCorrupt, "视频时基无效")
+	}
+	if track.sttsCount <= 0 || track.sttsCount != track.sampleCnt {
+		return Rate{}, failf(CodeCorrupt, "stts 与 stsz 样本数不一致")
+	}
+	if track.sttsTicks <= 0 {
+		return Rate{}, failf(CodeCorrupt, "stts 时长无效")
+	}
+	var minDelta, maxDelta uint32
+	hasDelta := false
+	for _, entry := range track.stts {
+		if entry.Count == 0 {
+			continue
+		}
+		if entry.Delta == 0 {
+			return Rate{}, failf(CodeCorrupt, "stts delta 为 0")
+		}
+		if !hasDelta {
+			minDelta, maxDelta, hasDelta = entry.Delta, entry.Delta, true
+			continue
+		}
+		if entry.Delta < minDelta {
+			minDelta = entry.Delta
+		}
+		if entry.Delta > maxDelta {
+			maxDelta = entry.Delta
+		}
+	}
+	if !hasDelta {
+		return Rate{}, failf(CodeRateUncertain, "样本表为空")
+	}
+	if maxDelta-minDelta > 1 {
+		return Rate{}, failf(CodeRateUncertain, "样本时长存在跳变（VFR 或时间跳变）")
+	}
+	// Exact mean rate from the totals: frames*timescale/ticks, reduced.
+	// sttsCount <= mp4MaxSamples and mdhdTS <= maxRateTimescale so the product
+	// fits int64 (4e6 * 1e7 = 4e13).
+	rate := Rate{Num: track.sttsCount * track.mdhdTS, Den: track.sttsTicks}
+	g := gcd(rate.Num, rate.Den)
+	rate.Num /= g
+	rate.Den /= g
+	if !rateArithmeticOK(rate, track.mdhdTS) {
+		return Rate{}, failf(CodeRateUncertain, "帧率参数超出支持范围")
+	}
+	if !rateWithinWhitelistDomain(rate) {
+		return Rate{}, failf(CodeRateUncertain, "精确帧率不在支持域内")
+	}
+	if _, err := analyzeVideoStts(track, rate); err != nil {
+		return Rate{}, err
+	}
+	return rate, nil
 }
 
 // exactConstantRate returns the exact rate when the sample table has one
@@ -1179,9 +1349,11 @@ func gcd(a, b int64) int64 {
 	return a
 }
 
-// rateUniqueness resolves the allowed rate. Multiple candidates that only fall
-// within tolerance require exact unique timebase evidence (constant exact ratio
-// or exact avg/r frame rates agreeing) or the probe rejects with RATE_UNCERTAIN.
+// rateUniqueness resolves the allowed rate. Whitelisted candidates that only
+// fall within tolerance require exact unique timebase evidence (constant exact
+// ratio or exact avg/r frame rates agreeing). When no whitelisted candidate
+// passes, a near-constant sample table may resolve to its exact rational
+// average rate (derivedNearConstantRate); anything else is RATE_UNCERTAIN.
 func rateUniqueness(track *trackBox, avgRate, rRate string) (Rate, error) {
 	var matched []Rate
 	var evidence []*rateEvidence
@@ -1192,71 +1364,289 @@ func rateUniqueness(track *trackBox, avgRate, rRate string) (Rate, error) {
 			evidence = append(evidence, ev)
 		}
 	}
-	if len(matched) == 0 {
-		return Rate{}, failf(CodeRateUncertain, "无法用整数样本表唯一确定帧率（VFR 或时间跳变）")
-	}
-	if len(matched) == 1 {
-		ev := evidence[0]
-		// Cross-check exact ffprobe frame rates when they parse as rationals.
-		if avg, ok := ParseRate(avgRate); ok && avg != ev.Rate {
-			if r, ok2 := ParseRate(rRate); ok2 && r == ev.Rate {
-				return ev.Rate, nil
-			}
-			return Rate{}, failf(CodeRateUncertain, "帧率证据冲突")
-		}
-		return ev.Rate, nil
-	}
-	// Two allowed rates fell within the tolerance (short clips can do this).
-	if exact, ok := exactConstantRate(track); ok {
-		avg, avgOK := ParseRate(avgRate)
-		rr, rOK := ParseRate(rRate)
-		if (avgOK && avg != exact) || (rOK && rr != exact) {
-			return Rate{}, failf(CodeRateUncertain, "帧率证据冲突")
-		}
-		return exact, nil
-	}
 	avg, avgOK := ParseRate(avgRate)
 	rr, rOK := ParseRate(rRate)
-	if avgOK && rOK && avg == rr && rateInWhitelist(avg) {
-		for _, candidate := range matched {
-			if candidate == avg {
-				return avg, nil
+	derived, derivedErr := derivedNearConstantRate(track)
+	if len(matched) == 1 {
+		ev := evidence[0]
+		if !avgOK || avg == ev.Rate {
+			return ev.Rate, nil
+		}
+		// Cross-check exact ffprobe frame rates when they parse as rationals.
+		if rOK && rr == ev.Rate {
+			return ev.Rate, nil
+		}
+		// A near-constant table can have an exact average slightly different
+		// from the whitelisted rate; ffprobe then reports that exact average.
+		if derivedErr == nil && ratesClose(avg, derived) {
+			return derived, nil
+		}
+		return Rate{}, failf(CodeRateUncertain, "帧率证据冲突")
+	}
+	if len(matched) == 2 {
+		// Two allowed rates fell within the tolerance (short clips can do this).
+		if exact, ok := exactConstantRate(track); ok {
+			if (avgOK && avg != exact) || (rOK && rr != exact) {
+				return Rate{}, failf(CodeRateUncertain, "帧率证据冲突")
+			}
+			return exact, nil
+		}
+		if avgOK && rOK && avg == rr && rateInWhitelist(avg) {
+			for _, candidate := range matched {
+				if candidate == avg {
+					return avg, nil
+				}
+			}
+		}
+		if derivedErr == nil && avgOK && ratesClose(avg, derived) && avg != derived {
+			// Both whitelisted rates fell in tolerance but the exact table mean
+			// is a different (quantised) rational: use the exact mean.
+			return derived, nil
+		}
+		return Rate{}, failf(CodeRateUncertain, "帧率候选不唯一且缺少精确时基证据")
+	}
+	// No whitelisted candidate matched the sample table: only a near-constant
+	// table with an exact rational average inside the whitelisted domain passes.
+	if derivedErr == nil {
+		if avgOK && !ratesClose(avg, derived) {
+			return Rate{}, failf(CodeRateUncertain, "帧率证据冲突")
+		}
+		return derived, nil
+	}
+	return Rate{}, derivedErr
+}
+
+// videoEditPlan is the validated source video edit result: the presentation
+// starts at display frame SkipFrames (media time SkipTicks) and runs for
+// PresentationFrames = sampleCnt - SkipFrames frames.
+type videoEditPlan struct {
+	SkipFrames  int64
+	SkipTicks   int64
+	HasEditList bool
+}
+
+// videoEditSkipToleranceTicks is how far an edit-list media_time may sit from
+// the frame boundary it selects. Evidence: the 11988/400 files have
+// media_time 800 = exactly 2 frames; the 1200000/40040-40041 files have
+// media_time 40039 against frame 1 at 40040 or 40041 (the exact mean is
+// 40040.4, i.e. 1.4 ticks): <= 2 ticks accepts both because deltas are
+// quantised to 1 tick.
+const videoEditSkipToleranceTicks = int64(2)
+
+// firstDisplayTimeAtOrAfter walks the decode-order stts table (source has no
+// ctts, so the media timeline is the sample start offset) and returns the
+// first sample index whose start time is >= mediaTime together with that
+// start time. ok is false when no sample starts at or after mediaTime.
+func firstDisplayTimeAtOrAfter(track *trackBox, mediaTime int64) (index, displayTicks int64, ok bool) {
+	var at int64
+	var k int64
+	for _, entry := range track.stts {
+		if entry.Delta == 0 {
+			return 0, 0, false
+		}
+		for i := uint32(0); i < entry.Count; i++ {
+			if at >= mediaTime {
+				return k, at, true
+			}
+			at += int64(entry.Delta)
+			k++
+			if k > mp4MaxSamples {
+				return 0, 0, false
 			}
 		}
 	}
-	return Rate{}, failf(CodeRateUncertain, "帧率候选不唯一且缺少精确时基证据")
+	if k > 0 && at >= mediaTime {
+		// mediaTime == end of the last sample: there is no frame at or after it.
+		return 0, 0, false
+	}
+	return 0, 0, false
 }
 
-// validateVideoEdit enforces the strict source edit-list rule.
-func validateVideoEdit(track *trackBox, movieTimescale int64, rate Rate) error {
+// validateVideoEdit enforces the source video edit-list rule: at most one
+// segment with rate 1 whose media_time is on a whole frame boundary (0 or a
+// small frame-boundary quantisation). Non-zero media_time skips SkipFrames
+// leading presentation frames; the segment duration must cover either the full
+// media duration (ffmpeg convention) or the presentation duration (the real
+// 1.2 MHz files use this) within one movie tick. Multi-segment edits, rate != 1,
+// negative/out-of-range offsets and segments that match neither duration are
+// rejected as EDIT_UNSAFE.
+func validateVideoEdit(track *trackBox, movieTimescale int64, rate Rate) (videoEditPlan, error) {
+	_ = rate
+	if track == nil {
+		return videoEditPlan{}, failf(CodeUnsupportedTracks, "缺少视频轨")
+	}
 	if track.elst == nil {
-		return nil
+		return videoEditPlan{}, nil
 	}
 	if len(track.elst.Entries) != 1 {
-		return failf(CodeEditUnsafe, "视频轨包含多段或空剪辑")
+		return videoEditPlan{}, failf(CodeEditUnsafe, "视频轨包含多段或空剪辑")
 	}
 	entry := track.elst.Entries[0]
 	if entry.Rate != 0x00010000 {
-		return failf(CodeEditUnsafe, "视频编辑速率不为 1")
+		return videoEditPlan{}, failf(CodeEditUnsafe, "视频编辑速率不为 1")
 	}
-	if entry.MediaTime != 0 {
-		return failf(CodeEditUnsafe, "视频编辑起点非零")
+	if entry.MediaTime < 0 {
+		return videoEditPlan{}, failf(CodeEditUnsafe, "视频编辑起点为负")
 	}
 	if entry.SegmentDuration <= 0 {
-		return failf(CodeEditUnsafe, "视频编辑时长为空")
+		return videoEditPlan{}, failf(CodeEditUnsafe, "视频编辑时长为空")
 	}
-	// Full length within 1 movie tick: segment_duration*movie_ts vs N*T*den/num.
-	expectedNum := track.sttsTicks * movieTimescale // in media tick * movie ts
+	if movieTimescale <= 0 || track.mdhdTS <= 0 || track.sttsTicks <= 0 {
+		return videoEditPlan{}, failf(CodeEditUnsafe, "视频时基无效")
+	}
+	if track.sttsTicks > math.MaxInt64/movieTimescale || entry.SegmentDuration > math.MaxInt64/track.mdhdTS {
+		return videoEditPlan{}, failf(CodeEditUnsafe, "视频时基超出支持范围")
+	}
+	plan := videoEditPlan{HasEditList: true}
+	if entry.MediaTime > 0 {
+		if track.sttsCount <= 0 || track.sttsCount != track.sampleCnt {
+			return videoEditPlan{}, failf(CodeEditUnsafe, "无法解析视频编辑起点")
+		}
+		skip, boundary, ok := firstDisplayTimeAtOrAfter(track, entry.MediaTime)
+		if !ok || skip <= 0 {
+			return videoEditPlan{}, failf(CodeEditUnsafe, "视频编辑起点越界")
+		}
+		if skip >= track.sampleCnt {
+			return videoEditPlan{}, failf(CodeEditUnsafe, "视频编辑跳过的帧数不小于总帧数")
+		}
+		if boundary-entry.MediaTime > videoEditSkipToleranceTicks {
+			return videoEditPlan{}, failf(CodeEditUnsafe, "视频编辑起点不在帧边界上")
+		}
+		plan.SkipFrames = skip
+		plan.SkipTicks = boundary
+	}
+	// Segment duration: full media duration (ffmpeg writes track duration) or
+	// presentation duration after the edit start. Tolerance is two movie ticks
+	// (muxers round the millisecond duration either way); a segment matching
+	// neither is EDIT_UNSAFE.
+	fullNum := track.sttsTicks * movieTimescale
+	presentationNum := (track.sttsTicks - plan.SkipTicks) * movieTimescale
 	actualNum := entry.SegmentDuration * track.mdhdTS
-	diff := expectedNum - actualNum
+	tolerance := 2 * track.mdhdTS
+	if plan.SkipTicks > 0 && presentationNum <= 0 {
+		return videoEditPlan{}, failf(CodeEditUnsafe, "视频编辑后无可用展示时长")
+	}
+	if absDiff64(fullNum, actualNum) > tolerance && absDiff64(presentationNum, actualNum) > tolerance {
+		return videoEditPlan{}, failf(CodeEditUnsafe, "视频编辑时长与可用展示时长不一致")
+	}
+	return plan, nil
+}
+
+func absDiff64(a, b int64) int64 {
+	diff := a - b
 	if diff < 0 {
 		diff = -diff
 	}
-	if diff > track.mdhdTS {
-		return failf(CodeEditUnsafe, "视频编辑时长与样本表不一致")
+	return diff
+}
+
+// validateCandidateVideoEdit checks the candidate video edit list against the
+// rebuild contract: at most one segment, rate 1, non-negative media_time and a
+// segment duration covering either the full media duration (ffmpeg writes the
+// track duration) or the presentation duration after the edit start (what the
+// patched candidate writes), within one movie tick.
+func validateCandidateVideoEdit(track *trackBox, movieTimescale, skipFrames int64) error {
+	if track == nil {
+		return failf(CodePTSInvalid, "候选缺少视频轨")
 	}
-	_ = rate
+	if track.elst == nil {
+		if skipFrames > 0 {
+			return failf(CodePTSInvalid, "候选缺少视频编辑表")
+		}
+		return nil
+	}
+	if len(track.elst.Entries) != 1 {
+		return failf(CodePTSInvalid, "候选编辑表包含多段或空剪辑")
+	}
+	entry := track.elst.Entries[0]
+	if entry.Rate != 0x00010000 {
+		return failf(CodePTSInvalid, "候选编辑速率不为 1")
+	}
+	if entry.MediaTime < 0 {
+		return failf(CodePTSInvalid, "候选编辑起点为负")
+	}
+	if entry.SegmentDuration <= 0 {
+		return failf(CodePTSInvalid, "候选编辑时长为空")
+	}
+	if movieTimescale <= 0 || track.mdhdTS <= 0 || track.sttsTicks <= 0 {
+		return failf(CodePTSInvalid, "候选时基无效")
+	}
+	if track.sttsTicks > math.MaxInt64/movieTimescale || entry.SegmentDuration > math.MaxInt64/track.mdhdTS {
+		return failf(CodePTSInvalid, "候选时基超出支持范围")
+	}
+	// Full media duration (ffmpeg writes the track duration) or the display
+	// presentation length (max display end minus media_time, what the edit-skip
+	// patch writes); both within one movie tick.
+	maxEnd := track.sttsTicks
+	if track.ctts != nil {
+		_, end, derr := candidateDisplayTimes(track)
+		if derr != nil {
+			return derr
+		}
+		maxEnd = end
+	}
+	if maxEnd > math.MaxInt64/movieTimescale || entry.MediaTime >= maxEnd {
+		return failf(CodePTSInvalid, "候选编辑起点超出媒体时长")
+	}
+	fullNum := track.sttsTicks * movieTimescale
+	presentationNum := (maxEnd - entry.MediaTime) * movieTimescale
+	actualNum := entry.SegmentDuration * track.mdhdTS
+	tolerance := 2 * track.mdhdTS
+	if absDiff64(fullNum, actualNum) > tolerance && absDiff64(presentationNum, actualNum) > tolerance {
+		return failf(CodePTSInvalid, "候选编辑时长与展示时长不一致")
+	}
 	return nil
+}
+
+// candidateDisplayTimes expands decode-order DTS plus ctts offsets for a
+// candidate track and returns the sorted display times (media ticks, no edit
+// applied) and the maximum display end (last display time + frame duration).
+func candidateDisplayTimes(track *trackBox) (sorted []int64, maxEnd int64, err error) {
+	if track == nil || track.sttsCount <= 0 || track.sttsCount != track.sampleCnt {
+		return nil, 0, failf(CodePTSInvalid, "候选样本计数不一致")
+	}
+	if track.ctts == nil || track.ctts.Total != track.sampleCnt || len(track.ctts.Entries) == 0 {
+		return nil, 0, failf(CodePTSInvalid, "候选 ctts 覆盖不足")
+	}
+	n := int(track.sampleCnt)
+	if n <= 0 || n > mp4MaxSamples {
+		return nil, 0, failf(CodePTSInvalid, "候选样本数异常")
+	}
+	sorted = make([]int64, 0, n)
+	var dts int64
+	cttsPos := 0
+	cttsLeft := int64(track.ctts.Entries[0].Count)
+	curOff := int64(track.ctts.Entries[0].Offset)
+	for _, entry := range track.stts {
+		for i := uint32(0); i < entry.Count; i++ {
+			for cttsLeft == 0 {
+				cttsPos++
+				if cttsPos >= len(track.ctts.Entries) {
+					return nil, 0, failf(CodePTSInvalid, "候选 ctts 覆盖不足")
+				}
+				cttsLeft = int64(track.ctts.Entries[cttsPos].Count)
+				curOff = int64(track.ctts.Entries[cttsPos].Offset)
+			}
+			display := dts + curOff
+			sorted = append(sorted, display)
+			end := display + int64(entry.Delta)
+			if end > maxEnd {
+				maxEnd = end
+			}
+			cttsLeft--
+			dts += int64(entry.Delta)
+		}
+	}
+	if int64(len(sorted)) != track.sampleCnt {
+		return nil, 0, failf(CodePTSInvalid, "候选时间线样本数不一致")
+	}
+	sortInt64(sorted)
+	for i := 1; i < len(sorted); i++ {
+		if sorted[i] == sorted[i-1] {
+			return nil, 0, failf(CodePTSInvalid, "候选显示时间存在重复")
+		}
+	}
+	return sorted, maxEnd, nil
 }
 
 // validateAudioEdit checks the AAC edit list against priming/tail-padding
@@ -1306,8 +1696,16 @@ func validateAudioEdit(elst *elstInfo, audioTimescale, movieTimescale, totalSamp
 
 // displayTimeline maps candidate samples (decode order DTS + ctts - edit) to
 // display ticks and validates the exact sorted timeline against i/fps.
+//
+// A candidate repair of a source with a non-zero video edit start keeps every
+// encoded frame (dropping leading picture-order frames would break B-frame
+// references) and skips them through the MP4 edit list: media_time is the
+// display time of display frame skipFrames, so the first skipFrames display
+// times are negative and the presented frames sit at (i-skipFrames)/fps.
 // Tolerance is 2 ms + 1 output tick (accounts for MKV millisecond rounding).
-func displayTimeline(track *trackBox, rate Rate) (first, last int64, worstDriftTicks float64, duplicates int, err error) {
+// Reference ticks are evaluated as (q, rem) parts so derived rates such as
+// 326919600000/10908326293 never overflow int64.
+func displayTimeline(track *trackBox, rate Rate, skipFrames int64) (first, last int64, worstDriftTicks float64, duplicates int, err error) {
 	if track.ctts == nil {
 		return 0, 0, 0, 0, failf(CodePTSInvalid, "候选缺少 ctts")
 	}
@@ -1321,12 +1719,24 @@ func displayTimeline(track *trackBox, rate Rate) (first, last int64, worstDriftT
 	if n <= 0 || n > mp4MaxSamples {
 		return 0, 0, 0, 0, failf(CodePTSInvalid, "候选样本数异常")
 	}
+	if skipFrames < 0 || skipFrames >= int64(n) {
+		return 0, 0, 0, 0, failf(CodePTSInvalid, "候选编辑跳过帧数异常")
+	}
 	mediaTime := int64(0)
 	if track.elst != nil {
 		if len(track.elst.Entries) != 1 || track.elst.Entries[0].Rate != 0x00010000 {
 			return 0, 0, 0, 0, failf(CodePTSInvalid, "候选编辑表不受支持")
 		}
 		mediaTime = track.elst.Entries[0].MediaTime
+		if mediaTime < 0 {
+			return 0, 0, 0, 0, failf(CodePTSInvalid, "候选编辑起点为负")
+		}
+	} else if skipFrames > 0 {
+		return 0, 0, 0, 0, failf(CodePTSInvalid, "候选缺少视频编辑表")
+	}
+	q, rem, ok := meanTicksParts(track.mdhdTS, rate)
+	if !ok || q <= 0 {
+		return 0, 0, 0, 0, failf(CodePTSInvalid, "候选帧率超出支持范围")
 	}
 	// Expand DTS + ctts offsets per sample.
 	pts := make([]int64, 0, n)
@@ -1365,15 +1775,39 @@ func displayTimeline(track *trackBox, rate Rate) (first, last int64, worstDriftT
 	if duplicates > 0 {
 		return 0, 0, 0, duplicates, failf(CodePTSInvalid, "候选显示时间存在重复")
 	}
-	// Compare each sorted display tick against i * T * den / num.
-	tol := (track.mdhdTS/500 + 1) * rate.Num // (2ms + 1 tick) scaled by Num
+	// Exactly skipFrames display times must fall before the edit start.
+	skipped := int64(0)
+	for _, value := range pts {
+		if value < 0 {
+			skipped++
+		}
+	}
+	if skipped != skipFrames {
+		return 0, 0, 0, 0, failf(CodePTSInvalid, "候选剪辑起点与跳过帧数不一致")
+	}
+	// Compare each sorted display tick against (i-skipFrames) * T*den/num:
+	// |value*Num - (i-skip)*T*Den| <= tolTicks*Num, evaluated on (q, rem) so
+	// m = value - (i-skip)*q stays small (<= frames if within tolerance).
+	tolTicks := track.mdhdTS/500 + 1 // 2 ms floor + 1 tick
+	if q > math.MaxInt64/8 || rate.Num > math.MaxInt64/(tolTicks+2) {
+		return 0, 0, 0, 0, failf(CodePTSInvalid, "候选时基超出支持范围")
+	}
+	tolScaled := tolTicks * rate.Num
 	worst := 0.0
 	for i, value := range pts {
-		diff := value*rate.Num - int64(i)*track.mdhdTS*rate.Den
+		j := int64(i) - skipFrames
+		m := value - j*q
+		if m > math.MaxInt64/rate.Num/4 || m < -math.MaxInt64/rate.Num/4 {
+			return 0, 0, 0, 0, failf(CodePTSInvalid, "候选显示时间与帧率偏差过大")
+		}
+		if rem > 0 && (j > math.MaxInt64/rem/4 || j < -math.MaxInt64/rem/4) {
+			return 0, 0, 0, 0, failf(CodePTSInvalid, "候选显示时间与帧率偏差过大")
+		}
+		diff := m*rate.Num - j*rem
 		if diff < 0 {
 			diff = -diff
 		}
-		if diff > tol {
+		if diff > tolScaled {
 			return 0, 0, 0, 0, failf(CodePTSInvalid, "候选显示时间与帧率偏差过大")
 		}
 		drift := float64(diff) / float64(rate.Num)
@@ -1381,7 +1815,7 @@ func displayTimeline(track *trackBox, rate Rate) (first, last int64, worstDriftT
 			worst = drift
 		}
 	}
-	return pts[0], pts[len(pts)-1], worst, 0, nil
+	return pts[skipFrames], pts[len(pts)-1], worst, 0, nil
 }
 
 func sortInt64(values []int64) {

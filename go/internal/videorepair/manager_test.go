@@ -186,9 +186,19 @@ func TestManagerAutoDeleteSuccess(t *testing.T) {
 	if string(newBytes) == string(originalBytes) {
 		t.Fatal("target was not replaced")
 	}
-	// Work directory (and backup) removed.
+	// Work directory (and backup) removed. The job status is persisted at the
+	// end of cleanupDecision while the worker releases the private work dir
+	// right after dispatch returns, so poll briefly instead of racing it.
 	workDir := filepath.Join(filepath.Dir(h.filmPath), repairDirName, jobID)
-	if _, err := os.Lstat(workDir); !os.IsNotExist(err) {
+	removed := false
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Lstat(workDir); os.IsNotExist(err) {
+			removed = true
+			break
+		}
+	}
+	if !removed {
+		_, err := os.Lstat(workDir)
 		t.Fatalf("work dir should be removed after verified cleanup: %v", err)
 	}
 	if h.refreshCalls == 0 {

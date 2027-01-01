@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -34,6 +35,8 @@ type Checks struct {
 	CttsHasNonzero        bool    `json:"ctts_has_nonzero"`
 	SourceFrames          int64   `json:"source_frames"`
 	CandidateFrames       int64   `json:"candidate_frames"`
+	EditSkipFrames        int64   `json:"edit_skip_frames,omitempty"`
+	PresentationFrames    int64   `json:"presentation_frames,omitempty"`
 	SourceHasB            bool    `json:"source_has_b"`
 	CandidateHasB         bool    `json:"candidate_has_b"`
 	SourceRegressions     int64   `json:"source_regressions"`
@@ -145,6 +148,15 @@ func (r *Runner) scanVideoFramesOnce(ctx context.Context, src *Source, decodeThr
 		"-show_entries", "frame=pts,best_effort_timestamp,duration,pict_type,decode_error_flags",
 		"-of", "compact=p=0:nk=0", src.Arg())
 	scan := &frameScan{}
+	// Precompute the exact mean frame duration T*Den/Num as (q, rem) so the
+	// per-frame deviation stays overflow-safe for derived near-CFR rates such
+	// as 326919600000/10908326293 at candidate timescale 16000.
+	var rateQ, rateRem int64
+	rateOK := rate.valid() && timescale > 0
+	if rateOK {
+		rateQ, rateRem, rateOK = meanTicksParts(timescale, rate)
+		rateOK = rateOK && rateQ > 0
+	}
 	var prev int64
 	var index int64
 	err := func() error {
@@ -180,23 +192,30 @@ func (r *Runner) scanVideoFramesOnce(ctx context.Context, src *Source, decodeThr
 						scan.Duplicates++
 					}
 				}
-				if rate.valid() && timescale > 0 {
-					diffScaled := (pts-scan.FirstPTS)*rate.Num - index*timescale*rate.Den
-					if diffScaled < 0 {
-						diffScaled = -diffScaled
+				if rateOK {
+					j := index
+					m := (pts - scan.FirstPTS) - j*rateQ
+					if m > math.MaxInt64/rate.Num/4 || m < -math.MaxInt64/rate.Num/4 ||
+						(rateRem > 0 && (j > math.MaxInt64/rateRem/4 || j < -math.MaxInt64/rateRem/4)) {
+						// Guard overflow as a hard deviation failure.
+						scan.MaxDeviationMs = 1e9
+						scan.MaxDeviationTicks = 1e9
+					} else {
+						diffScaled := m*rate.Num - j*rateRem
+						if diffScaled < 0 {
+							diffScaled = -diffScaled
+						}
+						// 2 ms + 1 output tick: |pts - i/fps| <= 2 ms + 1 tick.
+						devTicks := float64(diffScaled) / float64(rate.Num)
+						devMs := devTicks / float64(timescale) * 1000.0
+						if devMs > scan.MaxDeviationMs {
+							scan.MaxDeviationMs = devMs
+							scan.MaxDeviationIdx = index
+						}
+						if devTicks > scan.MaxDeviationTicks {
+							scan.MaxDeviationTicks = devTicks
+						}
 					}
-					// 2 ms + 1 output tick, scaled by rate.Num.
-					tolScaled := (timescale*rate.Num)/500 + rate.Num
-					devTicks := float64(diffScaled) / float64(rate.Num)
-					devMs := devTicks / float64(timescale) * 1000.0
-					if devMs > scan.MaxDeviationMs {
-						scan.MaxDeviationMs = devMs
-						scan.MaxDeviationIdx = index
-					}
-					if devTicks > scan.MaxDeviationTicks {
-						scan.MaxDeviationTicks = devTicks
-					}
-					_ = tolScaled
 				}
 				if durText, ok := fields["duration"]; ok {
 					if dur, derr := strconv.ParseInt(durText, 10, 64); derr == nil {
@@ -502,9 +521,15 @@ func (r *Runner) Verify(ctx context.Context, plan *Plan, source *Source, candida
 	if plan == nil || source == nil || candidate == nil {
 		return fail(CodeInvalidRequest, "验证参数不完整")
 	}
-	if plan.Rate == (Rate{}) || !rateInWhitelist(plan.Rate) {
-		return fail(CodeRateUncertain, "帧率不受白名单支持")
+	if plan.Rate == (Rate{}) || !rateSupported(plan.Rate) || plan.RateDerived != !rateInWhitelist(plan.Rate) {
+		return fail(CodeRateUncertain, "帧率不在支持范围")
 	}
+	if plan.EditSkipFrames < 0 || plan.EditSkipFrames >= plan.FrameCount || plan.FrameCount <= 0 {
+		return fail(CodeEditUnsafe, "编辑跳过帧数超出样本表范围")
+	}
+	presentationFrames := plan.FrameCount - plan.EditSkipFrames
+	checks.EditSkipFrames = plan.EditSkipFrames
+	checks.PresentationFrames = presentationFrames
 	candPath := candidate.Path
 	candInfo, err := os.Stat(candPath)
 	if err != nil || !candInfo.Mode().IsRegular() || candInfo.Size() <= 0 {
@@ -574,7 +599,10 @@ func (r *Runner) Verify(ctx context.Context, plan *Plan, source *Source, candida
 	}
 	checks.CttsSamples = candVideo.ctts.Total
 	checks.CttsHasNonzero = candVideo.ctts.NonZero
-	firstSample, lastSample, sampleDriftTicks, _, tlErr := displayTimeline(candVideo, plan.Rate)
+	if err := validateCandidateVideoEdit(candVideo, candMovieTS, plan.EditSkipFrames); err != nil {
+		return fail(CodeOf(err), "%s", DetailOf(err))
+	}
+	firstSample, lastSample, sampleDriftTicks, _, tlErr := displayTimeline(candVideo, plan.Rate, plan.EditSkipFrames)
 	if tlErr != nil {
 		return fail(CodeOf(tlErr), "%s", DetailOf(tlErr))
 	}
@@ -617,8 +645,27 @@ func (r *Runner) Verify(ctx context.Context, plan *Plan, source *Source, candida
 	if srcVideo == nil || srcAudio == nil {
 		return fail(CodeUnsupportedTracks, "源缺少视频或音频轨")
 	}
+	// Re-derive the rate and edit skip from the source boxes so a persisted
+	// plan can never widen the accepted classes.
+	srcMovieTS, err := mvhdTimescale(srcMoov)
+	if err != nil {
+		return fail(CodeOf(err), "%s", DetailOf(err))
+	}
+	if plan.RateDerived {
+		derived, derr := derivedNearConstantRate(srcVideo)
+		if derr != nil || derived != plan.Rate {
+			return fail(CodeRateUncertain, "源样本表精确帧率与计划不一致")
+		}
+	}
+	srcEdit, editErr := validateVideoEdit(srcVideo, srcMovieTS, plan.Rate)
+	if editErr != nil {
+		return fail(CodeOf(editErr), "%s", DetailOf(editErr))
+	}
+	if srcEdit.SkipFrames != plan.EditSkipFrames {
+		return fail(CodeEditUnsafe, "源视频编辑跳过帧数与计划不一致")
+	}
 	choice := decodeChoiceFor(policy, r.HardwareCaps(ctx))
-	srcFrames, srcBackend, srcFallback, err := r.scanVideoFrames(ctx, source, decodeThreads, Rate{}, 0, choice, plan.FrameCount)
+	srcFrames, srcBackend, srcFallback, err := r.scanVideoFrames(ctx, source, decodeThreads, Rate{}, 0, choice, presentationFrames)
 	if err != nil {
 		return fail(CodeOf(err), "%s", DetailOf(err))
 	}
@@ -629,8 +676,8 @@ func (r *Runner) Verify(ctx context.Context, plan *Plan, source *Source, candida
 	if srcFrames.DecodeErrors > 0 || srcFrames.MissingPTS > 0 {
 		return fail(CodeDecodeError, "源视频解码出现损坏帧或缺少时间戳")
 	}
-	if srcFrames.Count != plan.FrameCount {
-		return fail(CodeDecodeError, "源解码帧数与样本表不一致")
+	if srcFrames.Count != presentationFrames {
+		return fail(CodeDecodeError, "源解码展示帧数与样本表不一致")
 	}
 	if !checks.SourceHasB {
 		return fail(CodeNotRisk, "源视频没有检测到 B 帧")
@@ -658,7 +705,7 @@ func (r *Runner) Verify(ctx context.Context, plan *Plan, source *Source, candida
 	if !okTB || candTimescale <= 0 {
 		return fail(CodePTSInvalid, "候选视频时基无法解析")
 	}
-	candFrames, candBackend, candFallback, err := r.scanVideoFrames(ctx, candSrcPath, decodeThreads, plan.Rate, candTimescale, choice, plan.FrameCount)
+	candFrames, candBackend, candFallback, err := r.scanVideoFrames(ctx, candSrcPath, decodeThreads, plan.Rate, candTimescale, choice, presentationFrames)
 	if err != nil {
 		return fail(CodeOf(err), "%s", DetailOf(err))
 	}
@@ -684,8 +731,8 @@ func (r *Runner) Verify(ctx context.Context, plan *Plan, source *Source, candida
 	if candFrames.DecodeErrors > 0 || candFrames.MissingPTS > 0 {
 		return fail(CodeDecodeError, "候选全片解码出现损坏帧或缺少时间戳")
 	}
-	if candFrames.Count != plan.FrameCount {
-		return fail(CodeDecodeError, "候选解码帧数缺失")
+	if candFrames.Count != presentationFrames {
+		return fail(CodeDecodeError, "候选解码展示帧数缺失")
 	}
 	if candFrames.Count != srcFrames.Count {
 		return fail(CodeDecodeError, "源与候选解码帧数不一致")
@@ -703,7 +750,6 @@ func (r *Runner) Verify(ctx context.Context, plan *Plan, source *Source, candida
 	if firstSample < -1 || firstSample > candTimescale/500+1 {
 		return fail(CodePTSInvalid, "候选样本显示起点异常")
 	}
-	_ = candMovieTS
 
 	// 3) Video payload: stream signature, avcC SPS/PPS and per-AU digests.
 	candVideoInfo := videoInfoFromStream(*candVideoStream)
@@ -843,10 +889,21 @@ func (r *Runner) Verify(ctx context.Context, plan *Plan, source *Source, candida
 	candAVStart := candVideoStartSec - candAudioStartSec
 	srcAVEnd := plan.VideoPlannedEndSec - srcAudioEndSec
 	candAVEnd := candVideoEndSec - candAudioEndSec
+	aacPacketSec := 1024.0 / float64(audioTS)
 	if absFloat(candAVStart-srcAVStart) > frameSec || absFloat(candAVStart) > 0.080 {
 		return fail(CodeAVDrift, "候选音画起点同步偏差超限")
 	}
-	if absFloat(candAVEnd-srcAVEnd) > frameSec || absFloat(candAVEnd) > 0.080 {
+	// Absolute A/V end bound: the source's own legal edit skip (k frames) can
+	// legitimately end the video presentation k frames before the audio, so the
+	// bound allows that skip plus one frame of quantisation and one AAC packet
+	// on top of the 80 ms floor. The candidate must still match the source
+	// presentation within one frame (strict), so this never masks a candidate
+	// drift or a missing/extra frame.
+	avEndBound := 0.080
+	if bound := (float64(plan.EditSkipFrames)+1)*frameSec + aacPacketSec; bound > avEndBound {
+		avEndBound = bound
+	}
+	if absFloat(candAVEnd-srcAVEnd) > frameSec || absFloat(candAVEnd) > avEndBound {
 		return fail(CodeAVDrift, "候选音画终点同步偏差超限")
 	}
 	candContainerDur, _ := strconv.ParseFloat(candDef.Format.Duration, 64)

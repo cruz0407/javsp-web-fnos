@@ -109,26 +109,66 @@ func TestRateRejectsVFRAndAmbiguity(t *testing.T) {
 
 func TestVideoEditValidation(t *testing.T) {
 	rate := Rate{Num: 2997, Den: 100}
-	track := &trackBox{mdhdTS: 2997, sttsTicks: 18000}
-	if err := validateVideoEdit(track, 1000, rate); err != nil {
-		t.Fatalf("no edit list must pass: %v", err)
-	}
-	track.elst = &elstInfo{Entries: []elstEntry{{SegmentDuration: 6006, MediaTime: 0, Rate: 0x10000}}}
-	if err := validateVideoEdit(track, 1000, rate); err != nil {
-		t.Fatalf("identity full-length edit must pass: %v", err)
-	}
-	bad := []*elstInfo{
-		{Entries: []elstEntry{{SegmentDuration: 6006, MediaTime: 200, Rate: 0x10000}}}, // non-zero start
-		{Entries: []elstEntry{{SegmentDuration: 6006, MediaTime: 0, Rate: 0x8000}}},    // rate != 1
-		{Entries: []elstEntry{{SegmentDuration: 3000, MediaTime: 0, Rate: 0x10000}}},   // short
-		{Entries: []elstEntry{{SegmentDuration: 6006, MediaTime: 0, Rate: 0x10000}, {SegmentDuration: 1, MediaTime: -1, Rate: 0x10000}}},
-	}
-	for i, elst := range bad {
-		tr := *track
-		tr.elst = elst
-		if err := validateVideoEdit(&tr, 1000, rate); err == nil || CodeOf(err) != CodeEditUnsafe {
-			t.Fatalf("bad video edit %d must be EDIT_UNSAFE, got %v", i, err)
+	// Fixture-shaped track: timescale 11988, constant delta 400 (2997/100),
+	// 90 frames over 36000 media ticks, movie timescale 1000.
+	newTrack := func(elst *elstInfo) *trackBox {
+		return &trackBox{
+			mdhdTS: 11988, sampleCnt: 90, sttsCount: 90,
+			stts:      []sttsEntry{{Count: 90, Delta: 400}},
+			sttsTicks: 36000, elst: elst,
 		}
+	}
+	if plan, err := validateVideoEdit(newTrack(nil), 1000, rate); err != nil || plan.SkipFrames != 0 {
+		t.Fatalf("no edit list must pass with no skip: %+v %v", plan, err)
+	}
+	identity := &elstInfo{Entries: []elstEntry{{SegmentDuration: 3003, MediaTime: 0, Rate: 0x10000}}}
+	if plan, err := validateVideoEdit(newTrack(identity), 1000, rate); err != nil || plan.SkipFrames != 0 {
+		t.Fatalf("identity full-length edit must pass: %+v %v", plan, err)
+	}
+	// Real High-group shape: media_time 800 = exactly 2 frames, segment covers
+	// the presentation (88 frames) or the full media duration (ffmpeg style).
+	skip2 := &elstInfo{Entries: []elstEntry{{SegmentDuration: 2936, MediaTime: 800, Rate: 0x10000}}}
+	plan, err := validateVideoEdit(newTrack(skip2), 1000, rate)
+	if err != nil || plan.SkipFrames != 2 || plan.SkipTicks != 800 {
+		t.Fatalf("2-frame edit skip must pass: %+v %v", plan, err)
+	}
+	skip2Full := &elstInfo{Entries: []elstEntry{{SegmentDuration: 3003, MediaTime: 800, Rate: 0x10000}}}
+	if plan, err := validateVideoEdit(newTrack(skip2Full), 1000, rate); err != nil || plan.SkipFrames != 2 {
+		t.Fatalf("ffmpeg full-duration segment with edit skip must pass: %+v %v", plan, err)
+	}
+	bad := []struct {
+		name string
+		elst *elstInfo
+	}{
+		{"not on frame boundary", &elstInfo{Entries: []elstEntry{{SegmentDuration: 2936, MediaTime: 200, Rate: 0x10000}}}},
+		{"negative start", &elstInfo{Entries: []elstEntry{{SegmentDuration: 2936, MediaTime: -400, Rate: 0x10000}}}},
+		{"rate not 1", &elstInfo{Entries: []elstEntry{{SegmentDuration: 3003, MediaTime: 0, Rate: 0x8000}}}},
+		{"short segment", &elstInfo{Entries: []elstEntry{{SegmentDuration: 1500, MediaTime: 0, Rate: 0x10000}}}},
+		{"segment matches neither duration", &elstInfo{Entries: []elstEntry{{SegmentDuration: 2000, MediaTime: 800, Rate: 0x10000}}}},
+		{"start at or beyond end", &elstInfo{Entries: []elstEntry{{SegmentDuration: 2936, MediaTime: 35700, Rate: 0x10000}}}},
+		{"multi segment", &elstInfo{Entries: []elstEntry{{SegmentDuration: 3003, MediaTime: 0, Rate: 0x10000}, {SegmentDuration: 1, MediaTime: -1, Rate: 0x10000}}}},
+		{"empty edit", &elstInfo{Entries: nil}},
+	}
+	for _, tc := range bad {
+		if _, err := validateVideoEdit(newTrack(tc.elst), 1000, rate); err == nil || CodeOf(err) != CodeEditUnsafe {
+			t.Fatalf("bad video edit %q must be EDIT_UNSAFE, got %v", tc.name, err)
+		}
+	}
+	// Near-CFR Main shape: timescale 1200000, deltas 40041/40040, media_time
+	// 40039 sits 2 ticks below frame 1 (40041) and must resolve to skip 1.
+	nearCFR := &trackBox{
+		mdhdTS: 1200000, sampleCnt: 4, sttsCount: 4,
+		stts:      []sttsEntry{{Count: 1, Delta: 40041}, {Count: 2, Delta: 40040}, {Count: 1, Delta: 40041}},
+		sttsTicks: 40041 + 2*40040 + 40041,
+		elst:      &elstInfo{Entries: []elstEntry{{SegmentDuration: 100, MediaTime: 40039, Rate: 0x10000}}},
+	}
+	nearPlan, err := validateVideoEdit(nearCFR, 1000, Rate{Num: 326919600000, Den: 10908326293})
+	if err != nil || nearPlan.SkipFrames != 1 || nearPlan.SkipTicks != 40041 {
+		t.Fatalf("near-CFR 1-frame edit skip must pass: %+v %v", nearPlan, err)
+	}
+	nearCFR.elst.Entries[0].MediaTime = 40037
+	if _, err := validateVideoEdit(nearCFR, 1000, Rate{Num: 326919600000, Den: 10908326293}); err == nil || CodeOf(err) != CodeEditUnsafe {
+		t.Fatalf("media_time 4 ticks off the frame boundary must be EDIT_UNSAFE, got %v", err)
 	}
 }
 
@@ -169,7 +209,7 @@ func TestDisplayTimelineMarksDuplicatesAndTailDrift(t *testing.T) {
 		stts: []sttsEntry{{Count: 1, Delta: 534}, {Count: 1, Delta: 534}, {Count: 1, Delta: 534}, {Count: 1, Delta: 534}},
 		ctts: &cttsInfo{Version: 1, Entries: []cttsEntry{{Count: 4, Offset: 0}}, Total: 4},
 	}
-	first, _, drift, dups, err := displayTimeline(good, Rate{Num: 2997, Den: 100})
+	first, _, drift, dups, err := displayTimeline(good, Rate{Num: 2997, Den: 100}, 0)
 	if err != nil || first != 0 || dups != 0 {
 		t.Fatalf("healthy timeline should pass: first=%d dups=%d err=%v", first, dups, err)
 	}
@@ -183,7 +223,7 @@ func TestDisplayTimelineMarksDuplicatesAndTailDrift(t *testing.T) {
 		ctts: &cttsInfo{Version: 1, Entries: []cttsEntry{{Count: 2, Offset: 0}}, Total: 2},
 	}
 	dup.stts = []sttsEntry{{Count: 1, Delta: 0}, {Count: 1, Delta: 534}}
-	if _, _, _, _, err := displayTimeline(dup, Rate{Num: 2997, Den: 100}); err == nil {
+	if _, _, _, _, err := displayTimeline(dup, Rate{Num: 2997, Den: 100}, 0); err == nil {
 		t.Fatal("zero delta duplicate must fail")
 	}
 	// Tail drift: an earlier sample stretched so the last frame jumps far
@@ -193,11 +233,11 @@ func TestDisplayTimelineMarksDuplicatesAndTailDrift(t *testing.T) {
 		stts: []sttsEntry{{Count: 1, Delta: 534}, {Count: 1, Delta: 534}, {Count: 1, Delta: 4000}, {Count: 1, Delta: 534}},
 		ctts: &cttsInfo{Version: 1, Entries: []cttsEntry{{Count: 4, Offset: 0}}, Total: 4},
 	}
-	if _, _, _, _, err := displayTimeline(driftTrack, Rate{Num: 2997, Den: 100}); err == nil || CodeOf(err) != CodePTSInvalid {
+	if _, _, _, _, err := displayTimeline(driftTrack, Rate{Num: 2997, Den: 100}, 0); err == nil || CodeOf(err) != CodePTSInvalid {
 		t.Fatalf("tail drift must fail PTS_INVALID, got %v", err)
 	}
 	missing := &trackBox{mdhdTS: 16000, sttsCount: 4, sampleCnt: 4, stts: good.stts}
-	if _, _, _, _, err := displayTimeline(missing, Rate{Num: 2997, Den: 100}); err == nil || CodeOf(err) != CodePTSInvalid {
+	if _, _, _, _, err := displayTimeline(missing, Rate{Num: 2997, Den: 100}, 0); err == nil || CodeOf(err) != CodePTSInvalid {
 		t.Fatalf("missing ctts must fail PTS_INVALID, got %v", err)
 	}
 }

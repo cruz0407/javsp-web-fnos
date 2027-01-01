@@ -172,7 +172,7 @@ func TestIntegrationProbeRejectsEditedAndNonRiskFixtures(t *testing.T) {
 				t.Fatal(err)
 			}
 			if _, err := runner.Probe(ctx, edited); err == nil || CodeOf(err) != CodeEditUnsafe {
-				t.Fatalf("non-zero video edit must be EDIT_UNSAFE, got %v", err)
+				t.Fatalf("an off-frame-boundary video edit must be EDIT_UNSAFE, got %v", err)
 			}
 			edited.Close()
 
