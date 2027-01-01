@@ -2,6 +2,7 @@ package videorepair
 
 import (
 	"fmt"
+	"math"
 	"runtime"
 	"sort"
 	"strings"
@@ -282,6 +283,10 @@ type ResourceCapabilities struct {
 	Summary       string         `json:"summary"`
 	Yielding      bool           `json:"yielding"`
 	WaitReason    string         `json:"wait_reason,omitempty"`
+	// Yield is the explainable snapshot behind Yielding: which pressure
+	// channel is active, the PSI avg10 numbers and how much of the pressure
+	// was attributed to other apps. Safe for the admin UI (no paths/PIDs).
+	Yield *YieldReport `json:"yield,omitempty"`
 }
 
 func capOff(requested, reason string) CapabilityItem {
@@ -301,6 +306,7 @@ func StubCapabilities(policy Policy) ResourceCapabilities {
 		IO:            capItemForCap(policy.IOMiBS, "I/O 软上限仅在 Linux 低优先启动器可用时生效"),
 		RSS:           CapabilityItem{Requested: fmt.Sprintf("%d MiB", policy.RSSMiB), Observed: "无样本", State: CapStateUnsupported, Reason: "需要 Linux /proc RSS 采样；不是防 OOM 硬限"},
 		Summary:       "当前平台未启用低优先调度（仅只读引擎测试可用；写入替换不可用）",
+		Yield:         &YieldReport{Reason: YieldReasonUnavailable, Summary: yieldSummaryText(YieldReasonUnavailable, 0, 0), Scope: "unavailable", Attribution: "none"},
 	}
 }
 
@@ -330,47 +336,210 @@ type niceLevel int
 func (n niceLevel) String() string { return fmt.Sprintf("%d", int(n)) }
 
 // ---------------------------------------------------------------------------
-// Adaptive yield hysteresis (PSI some avg10) — pure logic, fakeable in tests
+// Adaptive yield hysteresis (PSI with self-attribution) — pure logic
 // ---------------------------------------------------------------------------
 
-// YieldConfig is the 326 hysteresis: three consecutive busy samples enter
-// yielding; five consecutive calm samples leave it.
+const (
+	YieldReasonIdle        = "idle"
+	YieldReasonCPU         = "cpu"
+	YieldReasonIO          = "io"
+	YieldReasonCPUIO       = "cpu_io"
+	YieldReasonUnavailable = "unavailable"
+	YieldReasonDisabled    = "disabled"
+	YieldReasonPending     = "pending"
+)
+
+// YieldConfig keeps the 326 hysteresis (3 busy samples enter, 5 calm samples
+// leave, max 75% yield, >=250ms/s runnable) and adds the attribution gates
+// that stop this repair job from yielding to its own CPU/IO work.
+//
+// Thresholds are avg10 percentages (0–100).
+//
+//   - CPU: contended when CPU pressure attributed to *other* apps reaches
+//     CPUEnter AND other processes really use at least CPUOtherUtilEnter of
+//     total CPU capacity. With a joined delegated cgroup the tool's own
+//     some-stall time is subtracted from system pressure first; otherwise the
+//     tool's own CPU ticks are subtracted from system CPU utilization and the
+//     utilization gate does the attribution.
+//   - I/O: with a joined delegated cgroup, contended when system io some minus
+//     the tool's own cgroup io some reaches IOEnter (own sequential I/O stall
+//     time cancels out). Without a delegated cgroup, contended only when
+//     system io some reaches IOEnter while the tool's own measured logical I/O
+//     throughput stays below OwnIOBusyMiBps, i.e. the pressure is not
+//     explained by our own work.
+//
+// PSI "full" is recorded for diagnosis but is deliberately not an entry gate:
+// inside a self-only delegated cgroup "full" describes only our own tool being
+// blocked, and system-wide "full" still rises while this single process is
+// the only one stalled on its own I/O.
 type YieldConfig struct {
-	CPUEnter     float64
-	IOEnter      float64
-	CPUExit      float64
-	IOExit       float64
-	EnterSamples int
-	ExitSamples  int
-	MaxYieldFrac float64
-	MaxWaitMs    int
-	MinRunMs     int
+	CPUEnter          float64
+	CPUExit           float64
+	CPUOtherUtilEnter float64
+	IOEnter           float64
+	IOExit            float64
+	OwnIOBusyMiBps    float64
+	EnterSamples      int
+	ExitSamples       int
+	MaxYieldFrac      float64
+	MaxWaitMs         int
+	MinRunMs          int
 }
 
 func DefaultYieldConfig() YieldConfig {
 	return YieldConfig{
-		CPUEnter: 25, IOEnter: 10,
-		CPUExit: 15, IOExit: 5,
-		EnterSamples: 3, ExitSamples: 5,
+		CPUEnter: 25, CPUExit: 15,
+		CPUOtherUtilEnter: 15,
+		IOEnter:           10, IOExit: 5,
+		OwnIOBusyMiBps: 4,
+		EnterSamples:   3, ExitSamples: 5,
 		MaxYieldFrac: 0.75, MaxWaitMs: 250, MinRunMs: 250,
 	}
 }
 
-// PressureSample is one reading of PSI "some avg10" values.
+// PressureSample is one PSI reading plus the attribution inputs that tell
+// "other applications are short of CPU/I/O" apart from "this repair tool is
+// the one doing the work".
 type PressureSample struct {
-	CPUAvg10 float64
-	IOAvg10  float64
-	Valid    bool
+	// System is the system-wide /proc/pressure/{cpu,io} reading (avg10).
+	// A sample without it is invalid and must not change the yield state.
+	System PSIMetrics
+	// Self is the delegated-cgroup leaf reading. The leaf contains only the
+	// repair tool process, so its pressure is this tool's own stall time.
+	// Optional: Valid=false when no leaf was joined or its files are missing.
+	Self PSIMetrics
+	// OtherCPUUtilPct is the share of total CPU capacity used by processes
+	// other than the repair tool during the sample window (0–100).
+	// Negative means the /proc/stat sample was unavailable (gate skipped).
+	OtherCPUUtilPct float64
+	// OwnIOMiBps is the repair tool's own logical I/O throughput (rchar+wchar)
+	// in the sample window, in MiB/s; 0 when unknown or idle.
+	OwnIOMiBps float64
+}
+
+// Valid reports whether the system PSI reading could be parsed.
+func (s PressureSample) Valid() bool { return s.System.Valid }
+
+// YieldDecision is the per-sample classification behind the hysteresis.
+type YieldDecision struct {
+	SampleValid     bool    `json:"sample_valid"`
+	CPUHot          bool    `json:"cpu_hot"`
+	IOHot           bool    `json:"io_hot"`
+	CPUCool         bool    `json:"cpu_cool"`
+	IOCool          bool    `json:"io_cool"`
+	OtherCPUSome    float64 `json:"other_cpu_some_avg10"`
+	OtherIOSome     float64 `json:"other_io_some_avg10"`
+	OtherCPUUtilPct float64 `json:"other_cpu_util_pct"`
+	OwnIOMiBps      float64 `json:"own_io_mib_s"`
+	OwnIOBusy       bool    `json:"own_io_busy"`
+	SelfAttributed  bool    `json:"self_pressure_known"`
+}
+
+// YieldReport is the admin-visible, explainable yield snapshot. It carries
+// only readings and labels (no paths, PIDs or command lines).
+type YieldReport struct {
+	Yielding        bool    `json:"yielding"`
+	Reason          string  `json:"reason"` // idle | cpu | io | cpu_io | unavailable | disabled | pending
+	Summary         string  `json:"summary"`
+	Scope           string  `json:"scope"`       // system | delegated-cgroup | unavailable
+	Attribution     string  `json:"attribution"` // self-subtracted | own-io-gate | none
+	SampleValid     bool    `json:"sample_valid"`
+	CPUPressure     float64 `json:"cpu_pressure_avg10"`
+	IOPressure      float64 `json:"io_pressure_avg10"`
+	CPUSome         float64 `json:"cpu_system_some_avg10"`
+	CPUFull         float64 `json:"cpu_system_full_avg10"`
+	IOSome          float64 `json:"io_system_some_avg10"`
+	IOFull          float64 `json:"io_system_full_avg10"`
+	OtherCPUUtilPct float64 `json:"other_cpu_util_pct"`
+	OwnIOMiBps      float64 `json:"own_io_mib_s"`
+}
+
+func round1(value float64) float64 { return math.Round(value*10) / 10 }
+
+func yieldSummaryText(reason string, cpuPressure, ioPressure float64) string {
+	switch reason {
+	case YieldReasonCPU:
+		return fmt.Sprintf("正在让出：其他应用 CPU 压力 %.0f%%", cpuPressure)
+	case YieldReasonIO:
+		return fmt.Sprintf("正在让出：其他应用磁盘 I/O 压力 %.0f%%", ioPressure)
+	case YieldReasonCPUIO:
+		return fmt.Sprintf("正在让出：其他应用 CPU 压力 %.0f%% / 磁盘 I/O 压力 %.0f%%", cpuPressure, ioPressure)
+	case YieldReasonIdle:
+		return "让步检测正常：其他应用空闲（未让出）"
+	case YieldReasonUnavailable:
+		return "让步检测不可用：PSI 压力信号缺失"
+	case YieldReasonDisabled:
+		return "自适应让步已关闭"
+	case YieldReasonPending:
+		return "让步检测：等待工具运行采样"
+	}
+	return "让步检测：状态未知"
+}
+
+// BuildYieldReport projects a sample + decision into the safe API shape.
+func BuildYieldReport(sample PressureSample, dec YieldDecision, scope string, yielding bool, reason string) YieldReport {
+	if scope == "" {
+		scope = "unavailable"
+	}
+	report := YieldReport{
+		Yielding: yielding, Scope: scope, SampleValid: dec.SampleValid,
+		CPUPressure: round1(dec.OtherCPUSome), IOPressure: round1(dec.OtherIOSome),
+		CPUSome: round1(sample.System.CPUSome), CPUFull: round1(sample.System.CPUFull),
+		IOSome: round1(sample.System.IOSome), IOFull: round1(sample.System.IOFull),
+		OtherCPUUtilPct: round1(dec.OtherCPUUtilPct), OwnIOMiBps: round1(dec.OwnIOMiBps),
+	}
+	switch {
+	case dec.SelfAttributed:
+		report.Attribution = "self-subtracted"
+	case dec.SampleValid:
+		report.Attribution = "own-io-gate"
+	default:
+		report.Attribution = "none"
+	}
+	switch {
+	case !dec.SampleValid:
+		report.Yielding = false
+		report.Reason = YieldReasonUnavailable
+	case yielding:
+		report.Reason = reason
+		if report.Reason == "" {
+			report.Reason = YieldReasonCPUIO
+		}
+	default:
+		report.Reason = YieldReasonIdle
+	}
+	report.Summary = yieldSummaryText(report.Reason, report.CPUPressure, report.IOPressure)
+	return report
+}
+
+func clampSub(a, b float64) float64 {
+	if a <= b {
+		return 0
+	}
+	return a - b
+}
+
+// yieldOffReport is the safe report for reasons that carry no PSI sample
+// (disabled, unavailable, pending).
+func yieldOffReport(reason, scope string) *YieldReport {
+	if scope == "" {
+		scope = "unavailable"
+	}
+	return &YieldReport{
+		Reason: reason, Summary: yieldSummaryText(reason, 0, 0),
+		Scope: scope, Attribution: "none",
+	}
 }
 
 // YieldController is a pure state machine tested with fake clocks/samples.
 type YieldController struct {
-	cfg        YieldConfig
-	yielding   bool
-	busyRun    int
-	calmRun    int
-	lastSample time.Time
-	runBudget  time.Duration
+	cfg          YieldConfig
+	yielding     bool
+	busyRun      int
+	calmRun      int
+	lastSample   time.Time
+	lastChannels string
+	decision     YieldDecision
 }
 
 func NewYieldController(cfg YieldConfig) *YieldController {
@@ -379,14 +548,98 @@ func NewYieldController(cfg YieldConfig) *YieldController {
 
 func (y *YieldController) Yielding() bool { return y.yielding }
 
+// Decision returns the classification of the last observed sample.
+func (y *YieldController) Decision() YieldDecision { return y.decision }
+
+// Reason returns "cpu", "io" or "cpu_io" while yielding, "" otherwise.
+func (y *YieldController) Reason() string {
+	if !y.yielding {
+		return ""
+	}
+	if y.lastChannels == "" {
+		return YieldReasonCPUIO
+	}
+	return y.lastChannels
+}
+
+// otherCPUSome is the CPU some avg10 attributed to other applications. The
+// tool's own stall time (delegated cgroup) is a subset of system some-stall
+// time, so the difference is a conservative lower bound for other apps.
+func (y *YieldController) otherCPUSome(sample PressureSample) float64 {
+	if sample.Self.Valid {
+		return clampSub(sample.System.CPUSome, sample.Self.CPUSome)
+	}
+	return sample.System.CPUSome
+}
+
+// otherIOSome is the I/O some avg10 attributed to other applications.
+func (y *YieldController) otherIOSome(sample PressureSample) float64 {
+	if sample.Self.Valid {
+		return clampSub(sample.System.IOSome, sample.Self.IOSome)
+	}
+	return sample.System.IOSome
+}
+
+func (y *YieldController) ownIOBusy(sample PressureSample) bool {
+	return sample.OwnIOMiBps >= y.cfg.OwnIOBusyMiBps
+}
+
+// classify turns one sample into contended (hot) and calm channels.
+func (y *YieldController) classify(sample PressureSample) YieldDecision {
+	cpuOther := y.otherCPUSome(sample)
+	ioOther := y.otherIOSome(sample)
+	ownBusy := y.ownIOBusy(sample)
+	decision := YieldDecision{
+		SampleValid: sample.Valid(), OtherCPUSome: cpuOther, OtherIOSome: ioOther,
+		OtherCPUUtilPct: sample.OtherCPUUtilPct, OwnIOMiBps: sample.OwnIOMiBps,
+		OwnIOBusy: ownBusy, SelfAttributed: sample.Self.Valid,
+	}
+	if !decision.SampleValid {
+		return decision
+	}
+	cpuHot := cpuOther >= y.cfg.CPUEnter
+	if cpuHot && sample.OtherCPUUtilPct >= 0 && sample.OtherCPUUtilPct < y.cfg.CPUOtherUtilEnter {
+		// Other processes are not using meaningful CPU; the pressure is this
+		// job's own threads or noise, so there is nothing to yield to.
+		cpuHot = false
+	}
+	decision.CPUHot = cpuHot
+	decision.CPUCool = cpuOther < y.cfg.CPUExit
+
+	ioHot := ioOther >= y.cfg.IOEnter
+	if !sample.Self.Valid && ownBusy {
+		// Without a delegated cgroup we cannot subtract our own stall time;
+		// if this tool is itself pushing significant I/O then the system
+		// pressure is explained by our own work and must not yield.
+		ioHot = false
+	}
+	decision.IOHot = ioHot
+	if sample.Self.Valid {
+		decision.IOCool = ioOther < y.cfg.IOExit
+	} else {
+		decision.IOCool = ownBusy || ioOther < y.cfg.IOExit
+	}
+	return decision
+}
+
 // Observe feeds one sample at monotonic time now; returns the new state.
 func (y *YieldController) Observe(now time.Time, sample PressureSample) bool {
 	y.lastSample = now
-	if !sample.Valid {
+	decision := y.classify(sample)
+	y.decision = decision
+	if !decision.SampleValid {
 		return y.yielding
 	}
-	busy := sample.CPUAvg10 >= y.cfg.CPUEnter || sample.IOAvg10 >= y.cfg.IOEnter
-	calm := sample.CPUAvg10 < y.cfg.CPUExit && sample.IOAvg10 < y.cfg.IOExit
+	busy := decision.CPUHot || decision.IOHot
+	calm := decision.CPUCool && decision.IOCool
+	switch {
+	case decision.CPUHot && decision.IOHot:
+		y.lastChannels = YieldReasonCPUIO
+	case decision.CPUHot:
+		y.lastChannels = YieldReasonCPU
+	case decision.IOHot:
+		y.lastChannels = YieldReasonIO
+	}
 	if !y.yielding {
 		if busy {
 			y.busyRun++

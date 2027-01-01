@@ -32,11 +32,29 @@ export type CapabilityItem = {
   requested: string; observed: string; state: string; reason?: string; over_limit?: boolean;
 };
 
+export type RepairYieldReport = {
+  yielding: boolean;
+  reason: 'idle' | 'cpu' | 'io' | 'cpu_io' | 'unavailable' | 'disabled' | 'pending' | string;
+  summary: string;
+  scope: 'system' | 'delegated-cgroup' | 'unavailable' | 'disabled' | string;
+  attribution?: 'self-subtracted' | 'own-io-gate' | 'none' | string;
+  sample_valid: boolean;
+  cpu_pressure_avg10: number;
+  io_pressure_avg10: number;
+  cpu_system_some_avg10: number;
+  cpu_system_full_avg10: number;
+  io_system_some_avg10: number;
+  io_system_full_avg10: number;
+  other_cpu_util_pct: number;
+  own_io_mib_s: number;
+};
+
 export type RepairResources = {
   priority: CapabilityItem; nice: CapabilityItem; io_priority: CapabilityItem;
   cgroup: CapabilityItem; adaptive_yield: CapabilityItem; cpu_cap: CapabilityItem;
   io_cap: CapabilityItem; rss_watch: CapabilityItem;
   summary: string; yielding: boolean; wait_reason?: string;
+  yield?: RepairYieldReport;
 };
 
 export type HardwareDecodeCaps = {
@@ -350,6 +368,35 @@ export function resourceLines(resources?: RepairResources): { label: string; ite
     { label: 'I/O 软上限', item: resources.io_cap },
     { label: '内存监控', item: resources.rss_watch },
   ];
+}
+
+const yieldPct = (value?: number) => `${Math.round(Number.isFinite(value) ? (value as number) : 0)}%`;
+
+/** Short, truthful adaptive-yield label: names the own-app pressure behind a yield, or idle/normal. */
+export function yieldLabel(resources?: RepairResources | null): string {
+  const report = resources?.yield;
+  if (!report) return resources?.yielding ? '正在让出：其他应用资源紧张' : '';
+  switch (report.reason) {
+    case 'cpu': return `正在让出：其他应用 CPU 压力 ${yieldPct(report.cpu_pressure_avg10)}`;
+    case 'io': return `正在让出：其他应用磁盘 I/O 压力 ${yieldPct(report.io_pressure_avg10)}`;
+    case 'cpu_io': return `正在让出：其他应用 CPU 压力 ${yieldPct(report.cpu_pressure_avg10)} / 磁盘 I/O 压力 ${yieldPct(report.io_pressure_avg10)}`;
+    case 'idle': return '让步检测正常：其他应用空闲（未让出）';
+    case 'unavailable': return '让步检测不可用：PSI 压力信号缺失';
+    case 'disabled': return '自适应让步已关闭';
+    case 'pending': return '让步检测：等待工具运行采样';
+    default: return report.summary || (report.yielding ? '正在让出：其他应用资源紧张' : '');
+  }
+}
+
+/** One-line evidence for the policy panel: only PSI numbers and attribution scope. */
+export function yieldDetail(resources?: RepairResources | null): string {
+  const report = resources?.yield;
+  if (!report || !report.sample_valid) return '';
+  const util = Math.round(Number.isFinite(report.other_cpu_util_pct) ? report.other_cpu_util_pct : 0);
+  const ownIO = Number.isFinite(report.own_io_mib_s) ? report.own_io_mib_s.toFixed(1) : '0.0';
+  const num = (value?: number) => (Number.isFinite(value) ? (value as number).toFixed(1) : '0.0');
+  const scope = report.scope === 'delegated-cgroup' ? '委派 cgroup 自身压力已扣除' : '系统级 PSI（未配置委派 cgroup，按其他应用占用与本工具 I/O 归属）';
+  return `最近采样（avg10）：系统 CPU some ${num(report.cpu_system_some_avg10)}% / full ${num(report.cpu_system_full_avg10)}%，系统 I/O some ${num(report.io_system_some_avg10)}% / full ${num(report.io_system_full_avg10)}%，其他应用占 CPU ${util}%，本工具读写 ${ownIO} MiB/s；${scope}`;
 }
 
 export function hardwareDecodeLabel(hardware?: HardwareCaps | null): string {

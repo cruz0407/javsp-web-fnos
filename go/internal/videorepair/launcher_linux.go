@@ -220,6 +220,7 @@ type LinuxLauncher struct {
 	psiScope        string
 	yielding        bool
 	waitReason      string
+	yieldReport     *YieldReport
 	softActive      bool
 	softCPU, softIO int
 	rssKiB          int64
@@ -228,51 +229,35 @@ type LinuxLauncher struct {
 
 func NewPlatformLauncher() Launcher {
 	l := &LinuxLauncher{}
-	_, l.psiScope = samplePSI("")
-	l.psiAvailable = l.psiScope != "unavailable"
+	sample, scope := samplePSI("")
+	l.psiAvailable = sample.Valid()
+	l.psiScope = scope
 	return l
 }
 
+// samplePSI reads the system-wide PSI files and, when a delegated cgroup leaf
+// was verified joined, the leaf's own PSI files. Self is filled only for a
+// joined leaf, because only then does its reading cover just this repair tool.
 func samplePSI(joined string) (PressureSample, string) {
+	return samplePSIFrom(joined, "/proc/pressure/cpu", "/proc/pressure/io")
+}
+
+// samplePSIFrom is samplePSI with explicit system pressure file paths so the
+// self-attribution wiring is testable without a real cgroup leaf.
+func samplePSIFrom(joined, systemCPUPath, systemIOPath string) (PressureSample, string) {
+	system := readPSIFiles(systemCPUPath, systemIOPath)
+	if !system.Valid {
+		return PressureSample{}, "unavailable"
+	}
+	sample := PressureSample{System: system, OtherCPUUtilPct: -1}
+	scope := "system"
 	if joined != "" {
-		if sample := readPSIFiles(filepath.Join(joined, "cpu.pressure"), filepath.Join(joined, "io.pressure")); sample.Valid {
-			return sample, "delegated-cgroup"
+		if self := readPSIFiles(filepath.Join(joined, "cpu.pressure"), filepath.Join(joined, "io.pressure")); self.Valid {
+			sample.Self = self
+			scope = "delegated-cgroup"
 		}
 	}
-	if sample := readPSIFiles("/proc/pressure/cpu", "/proc/pressure/io"); sample.Valid {
-		return sample, "system"
-	}
-	return PressureSample{}, "unavailable"
-}
-
-func readPSIFiles(cpuPath, ioPath string) PressureSample {
-	cpu, ok1 := readPSIValue(cpuPath)
-	ioValue, ok2 := readPSIValue(ioPath)
-	if !ok1 || !ok2 {
-		return PressureSample{}
-	}
-	return PressureSample{CPUAvg10: cpu, IOAvg10: ioValue, Valid: true}
-}
-
-func readPSIValue(path string) (float64, bool) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return 0, false
-	}
-	for _, line := range strings.Split(string(raw), "\n") {
-		if !strings.HasPrefix(line, "some ") {
-			continue
-		}
-		for _, field := range strings.Fields(line) {
-			if strings.HasPrefix(field, "avg10=") {
-				value, perr := strconv.ParseFloat(strings.TrimPrefix(field, "avg10="), 64)
-				if perr == nil {
-					return value, true
-				}
-			}
-		}
-	}
-	return 0, false
+	return sample, scope
 }
 
 func (l *LinuxLauncher) Start(ctx context.Context, spec ExecSpec) (*ExecProc, error) {
@@ -375,6 +360,7 @@ func (l *LinuxLauncher) Start(ctx context.Context, spec ExecSpec) (*ExecProc, er
 		l.mu.Lock()
 		l.yielding = false
 		l.waitReason = ""
+		l.yieldReport = nil
 		l.mu.Unlock()
 		if err == nil {
 			return nil
@@ -409,12 +395,47 @@ func (l *LinuxLauncher) monitor(pid int, policy Policy, joined string, stop <-ch
 	var lastCPU uint64
 	var lastIO int64
 	lastSample := time.Now()
-	setYield := func(value bool, reason string) {
-		l.mu.Lock()
-		if l.yielding != value || l.waitReason != reason {
-			l.yielding = value
-			l.waitReason = reason
+	// Attribution inputs for the 2s PSI tick: the previous /proc/stat
+	// aggregate and the tool's own CPU/IO counters over the same window.
+	type attrState struct {
+		prevSys    sysCPUStat
+		hasSys     bool
+		prevOwnCPU uint64
+		prevOwnIO  int64
+		hasOwn     bool
+		prevAt     time.Time
+	}
+	attr := &attrState{}
+	fillAttribution := func(sample *PressureSample, now time.Time) {
+		var ownDelta uint64
+		var ownIODelta int64
+		var ownOK bool
+		if ownCPU, ownIO, ok := readProcUsage(pid); ok {
+			if attr.hasOwn && ownCPU >= attr.prevOwnCPU && ownIO >= attr.prevOwnIO {
+				ownDelta = ownCPU - attr.prevOwnCPU
+				ownIODelta = ownIO - attr.prevOwnIO
+				ownOK = true
+			}
+			attr.prevOwnCPU, attr.prevOwnIO, attr.hasOwn = ownCPU, ownIO, true
+		} else {
+			attr.hasOwn = false
 		}
+		if sysCPU, ok := readSysCPUStat("/proc/stat"); ok {
+			if attr.hasSys {
+				sample.OtherCPUUtilPct = otherCPUUtilPct(attr.prevSys, sysCPU, ownDelta)
+			}
+			attr.prevSys, attr.hasSys = sysCPU, true
+		}
+		if ownOK && !attr.prevAt.IsZero() {
+			if elapsed := now.Sub(attr.prevAt).Seconds(); elapsed > 0.2 && elapsed < 30 {
+				sample.OwnIOMiBps = float64(ownIODelta) / elapsed / (1 << 20)
+			}
+		}
+		attr.prevAt = now
+	}
+	setYield := func(value bool, reason string, report *YieldReport) {
+		l.mu.Lock()
+		l.yielding, l.waitReason, l.yieldReport = value, reason, report
 		l.mu.Unlock()
 	}
 	stopGroup := func() {
@@ -443,23 +464,26 @@ func (l *LinuxLauncher) monitor(pid int, policy Policy, joined string, stop <-ch
 			return
 		case now := <-psiTick.C:
 			if policy.Priority != "low" || !policy.AdaptiveYield {
-				setYield(false, "")
+				yield = NewYieldController(DefaultYieldConfig())
+				setYield(false, "", yieldOffReport(YieldReasonDisabled, "disabled"))
 				continue
 			}
 			sample, scope := samplePSI(joined)
 			l.mu.Lock()
-			l.psiAvailable, l.psiScope = sample.Valid, scope
+			l.psiAvailable, l.psiScope = sample.Valid(), scope
 			l.mu.Unlock()
-			if !sample.Valid {
+			if !sample.Valid() {
 				yield = NewYieldController(DefaultYieldConfig())
-				setYield(false, "压力信号不可用，已关闭自适应让步")
+				setYield(false, "压力信号不可用，已关闭自适应让步", yieldOffReport(YieldReasonUnavailable, "unavailable"))
 				continue
 			}
+			fillAttribution(&sample, now)
 			yield.Observe(now, sample)
+			report := BuildYieldReport(sample, yield.Decision(), scope, yield.Yielding(), yield.Reason())
 			if yield.Yielding() {
-				setYield(true, "正为其他应用让出资源")
+				setYield(true, report.Summary, &report)
 			} else {
-				setYield(false, "")
+				setYield(false, "", &report)
 			}
 		case <-softTick.C:
 			rss := readRSSKiB(pid)
@@ -563,6 +587,11 @@ func (l *LinuxLauncher) Capabilities(policy Policy) ResourceCapabilities {
 	psiScope := l.psiScope
 	yielding := l.yielding
 	waitReason := l.waitReason
+	var lastReport *YieldReport
+	if l.yieldReport != nil {
+		copy := *l.yieldReport
+		lastReport = &copy
+	}
 	softActive := l.softActive && policy.Priority == "low" && l.softCPU == policy.CPUPercent && l.softIO == policy.IOMiBS
 	rss := l.rssKiB
 	l.mu.Unlock()
@@ -571,6 +600,18 @@ func (l *LinuxLauncher) Capabilities(policy Policy) ResourceCapabilities {
 	lowRequested := policy.Priority == "low"
 	reportPriorities(&caps, hs, lowRequested, hasHS)
 	caps.Cgroup = reportCgroup(hs, hasHS)
+	switch {
+	case !policy.AdaptiveYield:
+		caps.Yield = yieldOffReport(YieldReasonDisabled, "disabled")
+	case !lowRequested:
+		caps.Yield = yieldOffReport(YieldReasonDisabled, "disabled")
+	case !psiOK:
+		caps.Yield = yieldOffReport(YieldReasonUnavailable, "unavailable")
+	case lastReport != nil:
+		caps.Yield = lastReport
+	default:
+		caps.Yield = yieldOffReport(YieldReasonPending, psiScope)
+	}
 	if !policy.AdaptiveYield {
 		caps.AdaptiveYield = CapabilityItem{Requested: "off", Observed: "off", State: CapStateOff, Reason: "管理员关闭主动让步"}
 	} else if !psiOK {
@@ -613,7 +654,11 @@ func (l *LinuxLauncher) Capabilities(policy Policy) ResourceCapabilities {
 		caps.Summary += "（PSI 让步已启用）"
 	}
 	if yielding {
-		caps.WaitReason = "正为其他应用让出资源"
+		if caps.Yield != nil && caps.Yield.Summary != "" {
+			caps.WaitReason = caps.Yield.Summary
+		} else {
+			caps.WaitReason = yieldSummaryText(YieldReasonCPUIO, 0, 0)
+		}
 	}
 	return caps
 }

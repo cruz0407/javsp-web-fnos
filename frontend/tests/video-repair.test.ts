@@ -8,7 +8,7 @@ import {
   repairClearSummary, repairConfirmationFields,
   repairConsentText, repairDefaultNotice, repairDeploymentSummary, repairRetainNotice,
   repairRootSourceLabel, requiresConfirm, resourceLines, skippedItems, stageLabel, statusLabel,
-  statusTone, waitReasonText, type RepairClearResult, type RepairJob, type RepairPreview, type RepairsSession,
+  statusTone, waitReasonText, yieldDetail, yieldLabel, type RepairClearResult, type RepairJob, type RepairPreview, type RepairResources, type RepairsSession,
 } from '../src/video-repair.ts';
 
 const preview: RepairPreview = {
@@ -170,6 +170,47 @@ test('resource and hardware capability presentation never pretends limits', () =
   assert.match(hardwareEncodeLabel(hwAvailable), /有损转换模式本版本未开放/);
   assert.equal(waitReasonText(session), '');
   assert.deepEqual(checksSummary({ passed: true, decode_backend: 'cpu', source_frames: 10, candidate_frames: 10 }).length, 3);
+});
+
+test('348 yield labels explain other-app pressure and idle without stacking details', () => {
+  const baseResources: RepairResources = {
+    priority: { requested: 'low', observed: 'nice=19', state: 'applied' },
+    nice: { requested: '19', observed: '19', state: 'applied' },
+    io_priority: { requested: 'idle', observed: 'idle', state: 'applied' },
+    cgroup: { requested: 'off', observed: 'none', state: 'off' },
+    adaptive_yield: { requested: 'on', observed: 'system', state: 'applied' },
+    cpu_cap: { requested: 'off', observed: 'off', state: 'off' },
+    io_cap: { requested: 'off', observed: 'off', state: 'off' },
+    rss_watch: { requested: '512 MiB', observed: '最近 RSS 40.0 MiB', state: 'applied' },
+    summary: '低优先级 · 已读回 nice 19 和 ionice idle', yielding: false,
+  };
+  const report = (over: Partial<NonNullable<RepairResources['yield']>>) => ({
+    yielding: false, reason: 'idle', summary: '', scope: 'system', attribution: 'own-io-gate', sample_valid: true,
+    cpu_pressure_avg10: 3.2, io_pressure_avg10: 12.4, cpu_system_some_avg10: 3.2, cpu_system_full_avg10: 0.4,
+    io_system_some_avg10: 38, io_system_full_avg10: 30, other_cpu_util_pct: 8, own_io_mib_s: 55, ...over,
+  });
+  // Screenshot case: own sequential I/O only, low CPU → idle/normal, no yield text.
+  assert.equal(yieldLabel({ ...baseResources, yielding: false, yield: report({}) }), '让步检测正常：其他应用空闲（未让出）');
+  assert.match(yieldDetail({ ...baseResources, yield: report({}) }), /系统级 PSI/);
+  assert.match(yieldDetail({ ...baseResources, yield: report({}) }), /本工具读写 55\.0 MiB\/s/);
+  // Real I/O pressure from another app.
+  const ioYield = yieldLabel({ ...baseResources, yielding: true, yield: report({ yielding: true, reason: 'io', io_pressure_avg10: 14.6, own_io_mib_s: 0.3 }) });
+  assert.equal(ioYield, '正在让出：其他应用磁盘 I/O 压力 15%');
+  // Real CPU pressure.
+  assert.equal(yieldLabel({ ...baseResources, yielding: true, yield: report({ yielding: true, reason: 'cpu', cpu_pressure_avg10: 31.2 }) }),
+    '正在让出：其他应用 CPU 压力 31%');
+  // Both channels.
+  assert.equal(yieldLabel({ ...baseResources, yielding: true, yield: report({ yielding: true, reason: 'cpu_io', cpu_pressure_avg10: 28, io_pressure_avg10: 22 }) }),
+    '正在让出：其他应用 CPU 压力 28% / 磁盘 I/O 压力 22%');
+  // Delegated cgroup attribution and missing PSI wording.
+  assert.match(yieldDetail({ ...baseResources, yield: report({ scope: 'delegated-cgroup', attribution: 'self-subtracted' }) }), /委派 cgroup 自身压力已扣除/);
+  assert.equal(yieldLabel({ ...baseResources, yield: report({ reason: 'unavailable', sample_valid: false }) }), '让步检测不可用：PSI 压力信号缺失');
+  assert.equal(yieldLabel({ ...baseResources, yield: report({ reason: 'disabled' }) }), '自适应让步已关闭');
+  assert.equal(yieldLabel({ ...baseResources, yield: report({ reason: 'pending' }) }), '让步检测：等待工具运行采样');
+  assert.equal(yieldDetail({ ...baseResources, yield: report({ sample_valid: false }) }), '');
+  // Older API payload without the structured report still never claims a reason.
+  assert.equal(yieldLabel({ ...baseResources, yielding: false }), '');
+  assert.equal(yieldLabel({ ...baseResources, yielding: true }), '正在让出：其他应用资源紧张');
 });
 
 test('327 deployment status labels distinguish UI control, explicit allow and kill switch', () => {
