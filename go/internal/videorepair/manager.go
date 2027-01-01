@@ -879,7 +879,7 @@ var stageWeights = []struct {
 	End   int
 }{
 	{"preflight", 0, 3}, {"extract", 3, 19}, {"rebuild", 19, 39}, {"remux", 39, 65},
-	{"verify", 65, 67}, {"backing_up", 67, 93}, {"replacing", 93, 95},
+	{"verify", 65, 67}, {"output_digest", 67, 75}, {"backing_up", 75, 85}, {"backup_digest", 85, 93}, {"replacing", 93, 95},
 	{"post_verify", 95, 97}, {"refresh", 97, 99}, {"cleaning", 99, 100},
 }
 
@@ -907,8 +907,8 @@ func overallForInternal(internal string, pct int) int {
 		return stageOverall(internal, pct)
 	case "verify", "verify_source", "verify_candidate":
 		return stageOverall("verify", pct)
-	case "backing_up":
-		return stageOverall("backing_up", pct)
+	case "output_digest", "backing_up", "backup_digest":
+		return stageOverall(internal, pct)
 	case "replacing":
 		return stageOverall("replacing", pct)
 	case "post_verify", "post_verifying":

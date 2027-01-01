@@ -455,28 +455,27 @@ func (m *Manager) runJob(ctx context.Context, job *JobRecord) {
 		m.failJob(jobID, CodeOf(err), DetailOf(err), "failed")
 		return
 	}
-	sourceSHA, sourceSize, herr := m.hashLockedSource(ctx, src, bucket, nil)
-	if herr != nil {
-		if ctx.Err() != nil {
-			m.stopBeforeCommit(jobID, "cancel", work, nil)
-			return
-		}
-		m.failJob(jobID, CodeOf(herr), DetailOf(herr), "failed")
+	sourceSize := src.Stat.Size
+	m.setStatusStage(jobID, "backing_up", "output_digest", 0, candidate.Size, 0)
+	candidateMeta, statErr := m.fs.StatWorkFile(work, "candidate.part")
+	if statErr != nil || candidateMeta.Size != candidate.Size {
+		m.failJob(jobID, CodeSourceChanged, "候选文件已变化", "failed")
 		return
 	}
-	if sourceSize != src.Stat.Size {
-		m.failJob(jobID, CodeSourceChanged, "源文件在验证期间大小已变化", "failed")
-		return
-	}
-	outputSHA, outputSize, oerr := m.fs.HashWorkFile(work, "candidate.part", bucket, nil)
+	outputSHA, outputSize, oerr := m.fs.HashWorkFile(work, "candidate.part", bucket, func(done int64) { m.setProgress(jobID, "output_digest", done, candidate.Size, -1, "bytes") })
 	if oerr != nil || outputSize != candidate.Size {
-		m.failJob(jobID, CodeOf(oerr), DetailOf(oerr), "failed")
+		m.failJob(jobID, CodeBackupFailed, "候选文件摘要读取失败", "failed")
+		return
+	}
+	if ctx.Err() != nil {
+		m.stopBeforeCommit(jobID, "cancel", work, nil)
 		return
 	}
 	snapshot := m.batchSnapshot(job)
 	snapshotRaw, _ := json.Marshal(snapshot)
 	commit := &CommitRecord{
-		JobID: jobID, Phase: "prepared", OriginalSHA256: sourceSHA, OutputSHA256: outputSHA,
+		// Before a digest exists only a disposable partial may be present.
+		JobID: jobID, Phase: "prepared", OriginalMeta: mustJSON(metaFromSourceStat(src.Stat, "")), OutputSHA256: outputSHA,
 		BackupState: "none", CreatedAt: m.clock().UTC().Format(time.RFC3339),
 		PolicySnapshot: string(snapshotRaw), CheckVersion: CurrentCheckVersion,
 		ChecksJSON: string(checksRaw), PlanJSON: string(planRaw), WorkJobID: jobID,
@@ -490,27 +489,44 @@ func (m *Manager) runJob(ctx context.Context, job *JobRecord) {
 	// Backup step: independent same-volumes copy, verify hash, rename.
 	m.setStatusStage(jobID, "backing_up", "backing_up", 0, sourceSize, 0)
 	m.event(jobID, "", "backing_up", "started", 0, sourceSize)
-	backupSHA, backupSize, cerr := m.fs.CopyFromSource(src, work, "original.partial", bucket, func(done int64) {
-		pct := 0
-		if sourceSize > 0 {
-			pct = int(done * 100 / sourceSize)
-		}
-		m.setProgress(jobID, "backing_up", done, sourceSize, pct, "bytes")
+	// Both the copy and clone paths hash the locked source during this step.
+	sourceSHA, backupSize, cerr := m.fs.CopyFromSource(src, work, "original.partial", bucket, func(done int64) {
+		m.setProgress(jobID, "backing_up", done, sourceSize, -1, "bytes")
 	})
 	if cerr != nil {
 		_ = m.fs.RemoveWorkFile(work, "original.partial")
 		m.failJob(jobID, CodeBackupFailed, DetailOf(cerr), "failed")
 		return
 	}
-	if backupSHA != sourceSHA || backupSize != sourceSize {
-		_ = m.fs.RemoveWorkFile(work, "original.partial")
-		m.failJob(jobID, CodeBackupFailed, "备份摘要与源不一致", "failed")
+	if sourceSHA == "" || backupSize != sourceSize || m.fs.VerifyParent(src) != nil {
+		m.failJob(jobID, CodeSourceChanged, "备份期间原片已变化", "failed")
 		return
 	}
-	rereadSHA, rereadSize, rerr := m.fs.HashWorkFile(work, "original.partial", bucket, nil)
+	method := "copied"
+	if work.reflink {
+		method = "reflink"
+	}
+	m.event(jobID, "", "backing_up", method, backupSize, sourceSize)
+	m.setStatusStage(jobID, "backing_up", "backup_digest", 0, sourceSize, 0)
+	partial, perr := m.fs.StatWorkFile(work, "original.partial")
+	if perr != nil || !privateBackup(partial, src.Stat) {
+		m.failJob(jobID, CodeBackupFailed, "备份身份或权限异常", "failed")
+		return
+	}
+	rereadSHA, rereadSize, rerr := m.fs.HashWorkFile(work, "original.partial", bucket, func(done int64) { m.setProgress(jobID, "backup_digest", done, sourceSize, -1, "bytes") })
 	if rerr != nil || rereadSHA != sourceSHA || rereadSize != sourceSize {
 		_ = m.fs.RemoveWorkFile(work, "original.partial")
 		m.failJob(jobID, CodeBackupFailed, "备份复读校验失败", "failed")
+		return
+	}
+	if after, err := m.fs.StatWorkFile(work, "original.partial"); err != nil || after != partial {
+		m.failJob(jobID, CodeConflict, "备份复读期间身份已变化", "failed")
+		return
+	}
+	// Persist the source digest before publishing the independently verified backup.
+	originalMeta := metaFromSourceStat(src.Stat, sourceSHA)
+	if err := m.store.UpdateCommit(jobID, map[string]any{"original_sha256": sourceSHA, "original_meta": mustJSON(originalMeta)}); err != nil {
+		m.failJob(jobID, CodeStoreUnavailable, "备份摘要记账失败，原片未替换", "failed")
 		return
 	}
 	if err := m.fs.FsyncWorkDir(work); err != nil {
@@ -525,17 +541,21 @@ func (m *Manager) runJob(ctx context.Context, job *JobRecord) {
 		m.failJob(jobID, CodeBackupFailed, "备份目录同步失败", "failed")
 		return
 	}
-	backupMeta, _ := m.fs.StatWorkFile(work, "original.bak")
+	keepBackup = true
+	backupMeta, berr := m.fs.StatWorkFile(work, "original.bak")
+	if berr != nil || !privateBackup(backupMeta, src.Stat) || !sameReplacedIdentity(backupMeta, partial) {
+		m.failJob(jobID, CodeConflict, "备份发布后身份异常，原片未替换", "needs_attention")
+		return
+	}
 	backupMeta.SHA256 = sourceSHA
-	originalMeta := metaFromSourceStat(src.Stat, sourceSHA)
-	originalMetaRaw, _ := json.Marshal(originalMeta)
 	backupMetaRaw, _ := json.Marshal(backupMeta)
-	_ = m.store.UpdateCommit(jobID, map[string]any{
+	if err := m.store.UpdateCommit(jobID, map[string]any{
 		"phase": "backup_ready", "backup_state": "ready", "backup_bytes": backupSize,
 		"backup_stat": string(backupMetaRaw), "backup_meta": string(backupMetaRaw),
-		"original_meta": string(originalMetaRaw),
-	})
-	keepBackup = true
+	}); err != nil {
+		m.failJob(jobID, CodeStoreUnavailable, "备份记录失败，原片未替换，备份保留", "needs_attention")
+		return
+	}
 	m.event(jobID, "", "backing_up", "backup_ready", backupSize, sourceSize)
 
 	// After backup_ready the commit is inside the critical section for pause;
@@ -551,6 +571,10 @@ func (m *Manager) runJob(ctx context.Context, job *JobRecord) {
 
 	// Prepare candidate attributes and atomically replace the target.
 	m.setStatusStage(jobID, "replacing", "replacing", 0, 1, 50)
+	if current, err := m.fs.StatWorkFile(work, "candidate.part"); err != nil || current != candidateMeta {
+		m.failJob(jobID, CodeConflict, "候选摘要计算后文件已变化", "failed")
+		return
+	}
 	if err := m.fs.PrepareCandidate(work, src, "candidate.part"); err != nil {
 		m.failJob(jobID, CodeOf(err), DetailOf(err), "failed")
 		return
@@ -568,6 +592,12 @@ func (m *Manager) runJob(ctx context.Context, job *JobRecord) {
 	}
 	if err := m.fs.VerifyParent(src); err != nil {
 		m.failJob(jobID, CodeOf(err), DetailOf(err), "failed")
+		return
+	}
+	currentBackup, err := m.fs.StatWorkFile(work, "original.bak")
+	currentBackup.SHA256 = sourceSHA
+	if err != nil || currentBackup != backupMeta {
+		m.failJob(jobID, CodeConflict, "备份身份已变化，原片未替换", "needs_attention")
 		return
 	}
 	if err := m.store.UpdateCommit(jobID, map[string]any{
@@ -1442,6 +1472,7 @@ func (m *Manager) recoverCommit(ctx context.Context, commit *CommitRecord, notic
 	work, werr := m.fs.OpenWorkDir(targetSrc, workID)
 	backupExists := false
 	backupValid := false
+	var recoveredBackup FileMeta
 	if werr == nil {
 		if meta, berr := m.fs.StatWorkFile(work, "original.bak"); berr == nil {
 			backupExists = true
@@ -1451,6 +1482,8 @@ func (m *Manager) recoverCommit(ctx context.Context, commit *CommitRecord, notic
 			if herr == nil && sha == commit.OriginalSHA256 && (savedMeta.Size == 0 || savedMeta.Size == size) &&
 				(savedMeta.Ino == 0 || savedMeta.Ino == meta.Ino) {
 				backupValid = true
+				recoveredBackup = meta
+				recoveredBackup.SHA256 = sha
 			}
 		}
 		defer m.fs.CloseWorkDir(work)
@@ -1511,9 +1544,19 @@ func (m *Manager) recoverCommit(ctx context.Context, commit *CommitRecord, notic
 			m.cleanupWorkTemps(work)
 		}
 		unchanged := targetSHA == commit.OriginalSHA256
-		if unchanged {
-			// Original untouched: mark interrupted, keep any valid backup.
-			_ = m.store.UpdateCommit(commit.JobID, map[string]any{"phase": "backup_ready"})
+		if commit.Phase == "prepared" && commit.OriginalSHA256 == "" && !backupExists && work != nil {
+			var original FileMeta
+			unchanged = json.Unmarshal([]byte(commit.OriginalMeta), &original) == nil && original == metaFromSourceStat(targetSrc.Stat, "")
+		}
+		if unchanged && work != nil && ((!backupExists && commit.Phase == "prepared") || (backupValid && privateBackup(recoveredBackup, targetSrc.Stat))) {
+			// Rename may have completed just before the backup_ready DB write.
+			if backupExists {
+				raw := mustJSON(recoveredBackup)
+				if err := m.store.UpdateCommit(commit.JobID, map[string]any{"phase": "backup_ready", "backup_state": "ready", "backup_meta": raw, "backup_stat": raw, "backup_bytes": recoveredBackup.Size}); err != nil {
+					m.finishJob(commit.JobID, "needs_attention", map[string]any{"error_code": string(CodeStoreUnavailable), "error_detail": "重启恢复：原片备份记录无法补齐，需人工复核"})
+					return
+				}
+			}
 			_, _ = m.store.UpdateJob(commit.JobID, map[string]any{
 				"status": "interrupted", "error_code": "INTERRUPTED", "error_detail": "重启中断，原片未改动，可重试", "finished_at": now,
 			})

@@ -100,6 +100,8 @@ test('formatting and labels are stable', () => {
   assert.equal(formatDuration(null), '估算中');
   assert.equal(formatDuration(65), '1 分 5 秒');
   assert.equal(stageLabel('verify'), '快速校验');
+  assert.equal(stageLabel('output_digest'), '计算候选摘要');
+  assert.equal(stageLabel('backup_digest'), '复读校验备份');
   assert.equal(stageLabel('post_verify'), '替换后快速校验');
   const quick = checksSummary({ quick: true, passed: true, presentation_frames: 85, candidate_frames: 0 }).join(' ');
   assert.match(quick, /展示 85 帧/);

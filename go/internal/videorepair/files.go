@@ -36,6 +36,17 @@ func metaFromSourceStat(stat SourceStat, sha string) FileMeta {
 
 const repairDirName = ".javsp-repair"
 
+func privateBackup(meta FileMeta, source SourceStat) bool {
+	if meta.Size != source.Size || meta.Size <= 0 {
+		return false
+	}
+	if runtime.GOOS != "linux" {
+		return true
+	} // non-production test sandbox
+	return meta.Dev == source.Dev && meta.Ino != 0 && meta.Ino != source.Ino &&
+		meta.Nlink == 1 && meta.Mode&07777 == 0600 && meta.UID == uint32(os.Geteuid())
+}
+
 // LockedSource is an opened, identity-checked and (on Linux) flock-exclusive
 // source file. Release must be called; all fields are internal.
 type LockedSource struct {
@@ -65,6 +76,7 @@ type WorkDir struct {
 	dirFD    int
 	baseFD   int
 	prepared FileMeta // Linux candidate identity after attribute readback
+	reflink  bool     // Set only when FICLONE succeeded for this backup.
 	parentFD int
 	closed   bool
 }

@@ -153,7 +153,7 @@ export function formatTime(value?: string): string {
 
 const stageNames: Record<string, string> = {
   '': '等待', preflight: '预检', extract: '抽流', rebuild: '重建时间戳', remux: '回封',
-  verify: '快速校验', verify_source: '验证源', verify_candidate: '验证候选', backing_up: '备份原片',
+  verify: '快速校验', verify_source: '验证源', verify_candidate: '验证候选', backing_up: '备份并核对原片', output_digest: '计算候选摘要', backup_digest: '复读校验备份',
   replacing: '原子替换', post_verify: '替换后快速校验', post_verifying: '替换后快速校验', refresh: '刷新兼容性',
   cleaning: '清理备份', job: '任务',
 };

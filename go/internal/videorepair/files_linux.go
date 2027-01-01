@@ -58,6 +58,16 @@ func linuxRootFD(fs *FileSystem) int {
 	return -1
 }
 
+// Unsupported clone operations fall back to a verified copy. Real storage
+// failures (notably EIO/ENOSPC) must not disappear behind a retry.
+func cloneUnavailable(err error) bool {
+	switch err {
+	case unix.EOPNOTSUPP, unix.ENOTTY, unix.ENOSYS, unix.EXDEV, unix.EINVAL, unix.EPERM, unix.EACCES:
+		return true
+	}
+	return false
+}
+
 func linuxOps(root string, rootFD int) fsOps {
 	return linuxOpsWithAdvice(root, rootFD, filepages.ReleaseFD)
 }
@@ -298,8 +308,23 @@ func linuxOpsWithAdvice(root string, rootFD int, advise func(int) error) fsOps {
 		if err := privateCopyFD(dst); err != nil {
 			return "", 0, err
 		}
+		// FICLONE shares data extents, never the inode, mode or source ACL.
+		// Still hash the locked source once and independently reread the backup.
+		work.reflink = false
+		if name == "original.partial" {
+			if err := unix.IoctlFileClone(dst, src.fd); err == nil {
+				work.reflink = true
+			} else if !cloneUnavailable(err) {
+				return "", 0, fsErrno(err)
+			} else if err := unix.Ftruncate(dst, 0); err != nil {
+				return "", 0, fsErrno(err)
+			}
+		}
 		reader := io.NewSectionReader(src.File, 0, src.Stat.Size)
 		sha, size, cerr := copyReaderToFile(context.Background(), reader, func(chunk []byte) error {
+			if work.reflink {
+				return nil
+			}
 			off := 0
 			for off < len(chunk) {
 				n, werr := unix.Write(dst, chunk[off:])
@@ -321,8 +346,12 @@ func linuxOpsWithAdvice(root string, rootFD int, advise func(int) error) fsOps {
 			}
 			return "", 0, cerr
 		}
-		if size != src.Stat.Size {
-			return "", 0, failf(CodeBackupFailed, "备份复制长度不完整")
+		var copied, original unix.Stat_t
+		if unix.Fstat(src.fd, &original) != nil || sourceStatFromUnix(original) != src.Stat {
+			return "", 0, failf(CodeSourceChanged, "备份期间原片已变化")
+		}
+		if size != src.Stat.Size || unix.Fstat(dst, &copied) != nil || !privateBackup(fileMetaFromUnix(copied), src.Stat) {
+			return "", 0, failf(CodeBackupFailed, "备份副本长度、权限或身份异常")
 		}
 		if err := unix.Fsync(dst); err != nil {
 			return "", 0, fsErrno(err)
@@ -337,14 +366,14 @@ func linuxOpsWithAdvice(root string, rootFD int, advise func(int) error) fsOps {
 		return sha, size, nil
 	}
 	hashWorkFile := func(work *WorkDir, name string, bucket *RateBucket, onBytes func(int64)) (string, int64, error) {
-		fd, err := unix.Openat(work.dirFD, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		fd, err := unix.Openat(work.dirFD, name, candidateFlags, 0)
 		if err != nil {
 			return "", 0, failf(CodeBackupFailed, "无法打开受保护文件")
 		}
 		defer unix.Close(fd)
 		var st unix.Stat_t
-		if err := unix.Fstat(fd, &st); err != nil || st.Mode&unix.S_IFMT != unix.S_IFREG {
-			return "", 0, failf(CodeCorrupt, "受保护文件不是普通文件")
+		if err := unix.Fstat(fd, &st); err != nil || st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1 {
+			return "", 0, failf(CodeCorrupt, "受保护文件不是单链接普通文件")
 		}
 		reader := &fdPreadReader{fd: fd, size: st.Size}
 		sha, size, cerr := copyReaderToFile(context.Background(), reader, func([]byte) error { return nil }, bucket, onBytes)
