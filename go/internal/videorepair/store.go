@@ -18,7 +18,7 @@ import (
 )
 
 const repairDBFileName = "video-repair.sqlite3"
-const repairSchemaVersion = 1
+const repairSchemaVersion = 2
 
 var activeStatuses = []string{
 	"queued", "running", "verifying", "backing_up", "replacing", "post_verifying",
@@ -42,7 +42,7 @@ var repairSchema = []string{
 		enabled INTEGER NOT NULL DEFAULT 0,
 		max_active INTEGER NOT NULL DEFAULT 1,
 		priority TEXT NOT NULL DEFAULT 'low',
-		decode_threads INTEGER NOT NULL DEFAULT 1,
+		decode_threads INTEGER NOT NULL DEFAULT 0,
 		io_mib_s INTEGER NOT NULL DEFAULT 0,
 		cpu_percent INTEGER NOT NULL DEFAULT 0,
 		rss_mib INTEGER NOT NULL DEFAULT 512,
@@ -254,10 +254,21 @@ func ensureRepairSchema(ctx context.Context, db *sql.DB) error {
 	if version > repairSchemaVersion {
 		return failf(CodeStoreUnavailable, "修复数据库版本高于当前程序")
 	}
-	if version == 0 {
-		if _, err := db.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version=%d", repairSchemaVersion)); err != nil {
+	if version < repairSchemaVersion {
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
 			return err
 		}
+		defer tx.Rollback()
+		// Old releases persisted 1 even when the administrator never set it.
+		// Migrate once; an explicit single-thread choice after upgrade survives.
+		if _, err := tx.ExecContext(ctx, `UPDATE settings SET decode_threads=0, version=version+1 WHERE id=1 AND decode_threads=1`); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `PRAGMA user_version=2`); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}
 	return nil
 }
@@ -419,36 +430,36 @@ func (s *Store) SaveRequest(actorID, requestID, kind, payloadHash string, respon
 
 // JobRecord is the persistent job row (queue fields + internal media binding).
 type JobRecord struct {
-	ID             string `json:"id"`
-	BatchID        string `json:"batch_id"`
-	Ordinal        int    `json:"ordinal"`
-	FilmID         string `json:"film_id"`
-	SourceKey      string `json:"-"`
-	RootID         string `json:"-"`
-	RelativeName   string `json:"-"`
-	SrcStat        string `json:"-"`
-	FPSNum         int64  `json:"-"`
-	FPSDen         int64  `json:"-"`
-	Status         string `json:"status"`
-	Stage          string `json:"stage"`
-	StageDone      int64  `json:"stage_done"`
-	StageTotal     int64  `json:"stage_total"`
-	Attempt        int    `json:"attempt"`
-	RetryOf        string `json:"retry_of,omitempty"`
-	CancelRequested bool  `json:"-"`
-	ErrorCode      string `json:"code,omitempty"`
-	ErrorDetail    string `json:"detail,omitempty"`
-	Version        int64  `json:"version"`
-	PlanJSON       string `json:"-"`
-	ChecksJSON     string `json:"-"`
-	CreatedAt      string `json:"created_at"`
-	StartedAt      string `json:"started_at,omitempty"`
-	UpdatedAt      string `json:"updated_at"`
-	FinishedAt     string `json:"finished_at,omitempty"`
-	AwaitingPlayback bool `json:"awaiting_playback,omitempty"`
-	Schedule       string `json:"-"`
-	SeedActorID    string `json:"-"`
-	PauseRequested bool   `json:"-"`
+	ID               string `json:"id"`
+	BatchID          string `json:"batch_id"`
+	Ordinal          int    `json:"ordinal"`
+	FilmID           string `json:"film_id"`
+	SourceKey        string `json:"-"`
+	RootID           string `json:"-"`
+	RelativeName     string `json:"-"`
+	SrcStat          string `json:"-"`
+	FPSNum           int64  `json:"-"`
+	FPSDen           int64  `json:"-"`
+	Status           string `json:"status"`
+	Stage            string `json:"stage"`
+	StageDone        int64  `json:"stage_done"`
+	StageTotal       int64  `json:"stage_total"`
+	Attempt          int    `json:"attempt"`
+	RetryOf          string `json:"retry_of,omitempty"`
+	CancelRequested  bool   `json:"-"`
+	ErrorCode        string `json:"code,omitempty"`
+	ErrorDetail      string `json:"detail,omitempty"`
+	Version          int64  `json:"version"`
+	PlanJSON         string `json:"-"`
+	ChecksJSON       string `json:"-"`
+	CreatedAt        string `json:"created_at"`
+	StartedAt        string `json:"started_at,omitempty"`
+	UpdatedAt        string `json:"updated_at"`
+	FinishedAt       string `json:"finished_at,omitempty"`
+	AwaitingPlayback bool   `json:"awaiting_playback,omitempty"`
+	Schedule         string `json:"-"`
+	SeedActorID      string `json:"-"`
+	PauseRequested   bool   `json:"-"`
 }
 
 // BatchRecord is the persistent batch row.
@@ -926,30 +937,30 @@ func (s *Store) ListEvents(jobID string, limit int) ([]EventRecord, error) {
 
 // CommitRecord is the durable commit intent/evidence row (325 fields).
 type CommitRecord struct {
-	JobID            string
-	Phase            string
-	OriginalSHA256   string
-	OutputSHA256     string
-	OutputStat       string
-	BackupStat       string
-	BackupState      string
-	BackupBytes      int64
-	CreatedAt        string
-	RefreshedAt      string
-	PolicySnapshot   string
-	CheckVersion     int
-	ChecksJSON       string
-	PostCheckedAt    string
-	CleanupIntentAt  string
-	DeletedAt        string
-	CleanupCode      string
-	OriginalMeta     string
-	OutputMeta       string
-	BackupMeta       string
-	PlanJSON         string
-	WorkJobID        string
-	OriginRelative   string
-	OriginRootID     string
+	JobID           string
+	Phase           string
+	OriginalSHA256  string
+	OutputSHA256    string
+	OutputStat      string
+	BackupStat      string
+	BackupState     string
+	BackupBytes     int64
+	CreatedAt       string
+	RefreshedAt     string
+	PolicySnapshot  string
+	CheckVersion    int
+	ChecksJSON      string
+	PostCheckedAt   string
+	CleanupIntentAt string
+	DeletedAt       string
+	CleanupCode     string
+	OriginalMeta    string
+	OutputMeta      string
+	BackupMeta      string
+	PlanJSON        string
+	WorkJobID       string
+	OriginRelative  string
+	OriginRootID    string
 }
 
 const commitColumns = `job_id, phase, original_sha256, output_sha256, output_stat, backup_stat, backup_state,

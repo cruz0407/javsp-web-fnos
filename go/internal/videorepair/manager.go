@@ -524,16 +524,9 @@ func (m *Manager) Preview(ctx context.Context, actorID string, req PreviewReques
 			continue
 		}
 		budget := int64(float64(entry.SizeBytes)*4.2+0.999) + reserve
-		if policy.AutoDeleteVerifiedBackup {
-			if budget > peak {
-				peak = budget
-			}
-		} else {
-			if cumulative+budget > peak {
-				peak = cumulative + budget
-			}
-			cumulative += entry.SizeBytes
-		}
+		// A quick check alone never authorizes deleting the original backup.
+		peak = max(peak, cumulative+budget)
+		cumulative += entry.SizeBytes
 	}
 	available, _, ferr := m.fs.FreeSpace()
 	if ferr != nil {
@@ -885,9 +878,9 @@ var stageWeights = []struct {
 	Start int
 	End   int
 }{
-	{"preflight", 0, 5}, {"extract", 5, 13}, {"rebuild", 13, 25}, {"remux", 25, 40},
-	{"verify", 40, 66}, {"backing_up", 66, 76}, {"replacing", 76, 77},
-	{"post_verify", 77, 97}, {"refresh", 97, 99}, {"cleaning", 99, 100},
+	{"preflight", 0, 3}, {"extract", 3, 19}, {"rebuild", 19, 39}, {"remux", 39, 65},
+	{"verify", 65, 67}, {"backing_up", 67, 93}, {"replacing", 93, 95},
+	{"post_verify", 95, 97}, {"refresh", 97, 99}, {"cleaning", 99, 100},
 }
 
 func stageOverall(stage string, pct int) int {
@@ -1283,10 +1276,10 @@ func (m *Manager) ClearList(ctx context.Context, actorID string, req ClearReques
 
 func clearResponseMap(outcome ClearOutcome) map[string]any {
 	return map[string]any{
-		"ok": true,
+		"ok":           true,
 		"cleared_jobs": outcome.ClearedJobs, "cleared_batches": outcome.ClearedBatches,
 		"cleared_events": outcome.ClearedEvents,
-		"kept_active": outcome.KeptActive, "kept_backup": outcome.KeptBackup,
+		"kept_active":    outcome.KeptActive, "kept_backup": outcome.KeptBackup,
 		"kept_other": outcome.KeptOther, "remaining_jobs": outcome.RemainingJobs,
 	}
 }

@@ -32,9 +32,8 @@ test('preview helpers separate eligible/skipped and group by exact rate', () => 
 });
 
 test('dialog notices and consent wording reflect 325 auto-delete vs retain', () => {
-  assert.match(repairDefaultNotice, /自动删除临时原片备份/);
-  assert.match(repairDefaultNotice, /无法在 JavSP 恢复/);
-  assert.match(repairDefaultNotice, /失败则保留原片备份/);
+  assert.match(repairDefaultNotice, /快速校验不逐帧解码/);
+  assert.match(repairDefaultNotice, /保留原片备份/);
   assert.match(repairRetainNotice, /保留原片备份/);
   assert.doesNotMatch(repairRetainNotice, /自动删除/);
   // 340: one single consent checkbox text must still cover stop + failure backup + policy.
@@ -43,8 +42,7 @@ test('dialog notices and consent wording reflect 325 auto-delete vs retain', () 
     assert.match(consent, /停止该片的播放、下载和整理/);
     assert.match(consent, /修复失败会保留原片备份/);
   }
-  assert.match(repairConsentText(true), /成功后全片验证通过才自动删除临时备份/);
-  assert.match(repairConsentText(true), /无法在 JavSP 恢复/);
+  assert.match(repairConsentText(true), /快速校验成功也不自动删除备份/);
   assert.match(repairConsentText(false), /本模式成功后也保留备份/);
 });
 
@@ -101,7 +99,11 @@ test('formatting and labels are stable', () => {
   assert.equal(formatBytes(5 * 1024 ** 3), '5.0 GiB');
   assert.equal(formatDuration(null), '估算中');
   assert.equal(formatDuration(65), '1 分 5 秒');
-  assert.equal(stageLabel('post_verify'), '正式复验');
+  assert.equal(stageLabel('verify'), '快速校验');
+  assert.equal(stageLabel('post_verify'), '替换后快速校验');
+  const quick = checksSummary({ quick: true, passed: true, presentation_frames: 85, candidate_frames: 0 }).join(' ');
+  assert.match(quick, /展示 85 帧/);
+  assert.doesNotMatch(quick, /全片验证通过|解码帧数|载荷一致/);
   assert.equal(statusLabel('success_retained'), '已完成（备份保留）');
   assert.equal(statusLabel('cleanup_failed'), '已修复，删除备份失败');
   assert.equal(statusTone('failed'), 'danger');
@@ -162,7 +164,7 @@ test('resource and hardware capability presentation never pretends limits', () =
   };
   assert.match(hardwareDecodeLabel(hwAvailable), /VAAPI 硬解可用/);
   assert.match(hardwareDecodeLabel(hwAvailable), /HEVC Main10 未确认/);
-  assert.match(hardwareDecodeLabel(hwAvailable), /实际后端/);
+  assert.match(hardwareDecodeLabel(hwAvailable), /仅手动清理/);
   assert.match(hardwareEncodeLabel(hwAvailable), /有损转换模式本版本未开放/);
   assert.equal(waitReasonText(session), '');
   assert.deepEqual(checksSummary({ passed: true, decode_backend: 'cpu', source_frames: 10, candidate_frames: 10 }).length, 3);

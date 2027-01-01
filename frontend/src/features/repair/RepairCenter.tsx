@@ -34,6 +34,13 @@ function scrollToCompat() {
   document.getElementById('compatibility-list')?.scrollIntoView({ block: 'start' });
 }
 
+const confirmationPrompts: Record<string, string> = {
+  retry: '重试会生成新任务并重新走授权预检；确认重试？',
+  restore: '恢复会把当前文件原子换回原片，并重新扫描兼容性；确认恢复？',
+  cleanup: '清理会先重跑全片复核，通过后永久删除本次临时原片备份；确认清理？',
+  confirm_playback: '确认已在飞牛实测直放通过且已停播；确认后才会继续处理备份？',
+};
+
 function JobRow({ job, session, filmMeta, onRefresh }: {
   job: RepairJob; session: RepairsSession; filmMeta?: FilmMetaMap; onRefresh: () => void;
 }) {
@@ -76,6 +83,8 @@ function JobRow({ job, session, filmMeta, onRefresh }: {
   }
 
   const lines = checksSummary(detail.data?.checks);
+  const backupLabels: Record<string, string> = { deleted: '已删除', ready: `保留 ${formatBytes(job.backup_bytes)}`, cleanup_failed: '删除失败保留' };
+  const speedUnits: Record<string, string> = { frame: '帧/秒', bytes: '字节/秒', step: '步/秒' };
   return <li className={`repair-job${active ? ' repair-job-running' : ''}`} data-job-id={job.id} data-job-status={job.status}>
     <div className="repair-job-main">
       <div className="repair-job-thumb">
@@ -95,7 +104,7 @@ function JobRow({ job, session, filmMeta, onRefresh }: {
           <span className={`repair-chip ${toneClass(statusTone(job.status), 'repair-chip')}`}>{statusLabel(job.status)}</span>
           {job.rate && <span className="repair-chip">{job.rate}</span>}
           {job.attempt > 1 && <span className="repair-chip">第 {job.attempt} 次尝试</span>}
-          {job.backup_state !== 'none' && <span className="repair-chip">备份：{job.backup_state === 'deleted' ? '已删除' : job.backup_state === 'ready' ? `保留 ${formatBytes(job.backup_bytes)}` : job.backup_state === 'cleanup_failed' ? '删除失败保留' : '待核'}</span>}
+          {job.backup_state !== 'none' && <span className="repair-chip">备份：{backupLabels[job.backup_state] ?? '待核'}</span>}
         </div>
         {job.detail && <p className={job.status === 'failed' || job.status === 'cleanup_failed' || job.status === 'needs_attention' ? 'repair-error-text' : 'repair-note'} role={job.status === 'failed' ? 'alert' : undefined}>
           {job.code ? `${job.code} · ` : ''}{job.detail}
@@ -106,13 +115,13 @@ function JobRow({ job, session, filmMeta, onRefresh }: {
           <div className="repair-progress-row"><span>阶段：{stageLabel(job.stage)}</span><span>{job.stage_pct}%</span></div>
           <progress value={Math.min(100, Math.max(0, job.stage_pct))} max={100} aria-label="当前阶段进度" />
           <div className="repair-progress-labels"><span>估计总进度 {job.overall_pct}%（估算）</span>
-            <span>{job.speed && job.speed.value > 0 ? `${job.speed.value.toFixed(1)} ${job.speed.unit === 'frame' ? '帧/秒' : job.speed.unit === 'bytes' ? '字节/秒' : '%'}` : '估算中'}{job.status !== 'queued' && job.status !== 'paused' ? ` · ETA ${formatDuration(job.eta_seconds)}` : ''}</span></div>
+            <span>{job.speed && job.speed.value > 0 ? `${job.speed.value.toFixed(1)} ${speedUnits[job.speed.unit] ?? '%'}` : '估算中'}{job.status !== 'queued' && job.status !== 'paused' ? ` · ETA ${formatDuration(job.eta_seconds)}` : ''}</span></div>
           <progress value={Math.min(100, Math.max(0, job.overall_pct))} max={100} aria-label="估计总进度" />
           {session.queue.wait_reason && <p className="repair-note">等待原因：{session.queue.wait_reason}</p>}
         </div>}
         {confirming && <div className="repair-confirm-inline" role="alertdialog" aria-label="二次确认">
           <AlertTriangle size={14} aria-hidden />
-          <span>{confirming === 'retry' ? '重试会生成新任务并重新走授权预检；确认重试？' : confirming === 'restore' ? '恢复会把当前文件原子换回原片，并重新扫描兼容性；确认恢复？' : confirming === 'cleanup' ? '清理会先重跑全片复核，通过后永久删除本次临时原片备份；确认清理？' : confirming === 'confirm_playback' ? '确认已在飞牛实测直放通过且已停播；确认后才会继续处理备份？' : `确认执行“${actionLabel(confirming)}”？`}</span>
+          <span>{confirmationPrompts[confirming] ?? `确认执行“${actionLabel(confirming)}”？`}</span>
           <Button className="primary" onClick={() => void runAction(confirming, confirming !== 'retry')} disabled={busy}>{busy ? '处理中…' : `确认${actionLabel(confirming)}`}</Button>
           <Button onClick={() => setConfirming(null)} disabled={busy}>取消</Button>
         </div>}
@@ -339,9 +348,10 @@ export function RepairCenter({ admin, compatSlot }: { admin: boolean; compatSlot
 
   const active = activeJobs(jobs);
   const decodeCaps = data.hardware?.decode;
-  const decodeShort = decodeCaps?.available ? 'VAAPI 硬解可用'
-    : decodeCaps?.state === 'off' ? 'CPU 解码（按策略）'
-      : '硬解回退 CPU';
+  const cpuLabel = decodeCaps?.state === 'off' ? 'CPU 解码（按策略）' : '硬解回退 CPU';
+  const decodeShort = decodeCaps?.available ? 'VAAPI 硬解可用' : cpuLabel;
+  const disabledLabel = data.available ? '未启用 · 管理员可开启' : '不可用';
+  const disabledDetail = data.available ? '修复功能未启用（默认关闭）：请管理员先开启本页“修复队列总开关”，再从上方兼容性清单选择高风险视频。' : '修复功能当前不可用；请先按上方提示处理部署/根目录/工具问题。';
   const historyList = historyJobs(jobs);
   const backupList = backupJobs(jobs, {});
   const clearable = clearableJobs(jobs);
@@ -353,7 +363,9 @@ export function RepairCenter({ admin, compatSlot }: { admin: boolean; compatSlot
     return scoped;
   };
   const batches = data.batches.filter(batch => (!batchFilter || batch.id === batchFilter) && jobsForBatch(batch.id).length > 0);
-  const visibleJobs = tab === 'history' ? jobsForTab(historyList) : tab === 'backups' ? jobsForTab(backupList) : jobsForTab(jobs);
+  const lists: Record<string, RepairJob[]> = { history: historyList, backups: backupList };
+  const emptyTitles: Record<string, string> = { history: '暂无历史任务', backups: '暂无保留的备份' };
+  const visibleJobs = jobsForTab(lists[tab] ?? jobs);
   const orphanJobs = visibleJobs.filter(job => !batches.some(batch => batch.id === job.batch_id));
   const resources = data.resources;
   const setParamsSafe = (batch: string) => {
@@ -375,7 +387,7 @@ export function RepairCenter({ admin, compatSlot }: { admin: boolean; compatSlot
     </div>}
     {data.available && !data.policy.enabled && <div className="repair-banner repair-banner-info" role="status" data-repair-state="disabled">
       <strong>修复功能未启用（默认关闭，管理员可开启）</strong>
-      <span>无需修改部署参数：管理员在本页打开“修复队列总开关”即可启用；开启后仍需预检、二次确认、备份与全片验证。普通用户无入口。</span>
+      <span>无需修改部署参数：管理员在本页打开“修复队列总开关”即可启用；开启后仍需预检、二次确认、备份与快速校验。普通用户无入口。</span>
     </div>}
     {data.available && data.policy.enabled && <div className="repair-banner repair-banner-info" role="status" data-repair-state="enabled">
       <strong>修复功能已启用</strong>
@@ -389,7 +401,7 @@ export function RepairCenter({ admin, compatSlot }: { admin: boolean; compatSlot
           <label className="repair-toggle">
             <input type="checkbox" checked={data.policy.enabled} onChange={() => void queueSwitch()} disabled={busy || !data.available}
               aria-label="修复队列总开关" />
-            <span>修复队列总开关（{data.policy.enabled ? '已开启' : data.available ? '未启用 · 管理员可开启' : '不可用'}）</span>
+            <span>修复队列总开关（{data.policy.enabled ? '已开启' : disabledLabel}）</span>
           </label>
           <Button onClick={() => void pauseClaim(data.policy.max_active === 0 ? 'resume' : 'pause')} disabled={busy || !data.available}>
             {data.policy.max_active === 0 ? '恢复领取' : '暂停领取'}
@@ -409,7 +421,7 @@ export function RepairCenter({ admin, compatSlot }: { admin: boolean; compatSlot
 
       <div className="repair-summary-grid">
         <div className="repair-stat"><span><HardDrive size={13} aria-hidden />剩余空间（修复根所在卷）</span><strong>{formatBytes(data.queue.free_bytes || 0)}</strong><small>写前按 4.2×源大小 + 保留线预检</small></div>
-        <div className="repair-stat"><span><Archive size={13} aria-hidden />保留的临时原片备份</span><strong>{formatBytes(data.queue.retained_bytes || 0)}</strong><small>成功复验并刷新后按策略自动删除或待清理</small></div>
+        <div className="repair-stat"><span><Archive size={13} aria-hidden />保留的临时原片备份</span><strong>{formatBytes(data.queue.retained_bytes || 0)}</strong><small>快速校验后保留，可手动复核清理或恢复</small></div>
         <div className="repair-stat"><span><Activity size={13} aria-hidden />当前活动任务</span><strong>{data.queue.active}</strong><small>{data.queue.busy_job_id ? `正在处理 ${data.queue.busy_job_id}` : '单并发串行执行'}</small></div>
         <div className="repair-stat" title={hardwareDecodeLabel(data.hardware)}><span><Wrench size={13} aria-hidden />调度能力</span><strong>{resources?.summary || '未确认'}</strong><small>{decodeShort} · 详情见策略与能力</small></div>
       </div>
@@ -459,8 +471,8 @@ export function RepairCenter({ admin, compatSlot }: { admin: boolean; compatSlot
 
       {tab === 'backups' && <p className="repair-note">备份页只显示仍保留的受保护原片副本；“清理备份”会重走全片复核与身份检查后删除指定 original.bak；“恢复原片”会把当前文件原子换回并刷新兼容性。已删除项不提供恢复/清理。</p>}
 
-      {batches.length === 0 && orphanJobs.length === 0 ? <State title={tab === 'history' ? '暂无历史任务' : tab === 'backups' ? '暂无保留的备份' : '暂无修复任务'}
-        detail={data.policy.enabled ? '在上方兼容性清单选择高风险视频即可发起无损修复，批次进度会显示在这里。' : data.available ? '修复功能未启用（默认关闭）：请管理员先开启本页“修复队列总开关”，再从上方兼容性清单选择高风险视频。' : '修复功能当前不可用；请先按上方提示处理部署/根目录/工具问题。'}>
+      {batches.length === 0 && orphanJobs.length === 0 ? <State title={emptyTitles[tab] ?? '暂无修复任务'}
+        detail={data.policy.enabled ? '在上方兼容性清单选择高风险视频即可发起无损修复，批次进度会显示在这里。' : disabledDetail}>
         <Button onClick={scrollToCompat}>查看高风险清单</Button>
       </State> : <>
         {batches.map(batch => <BatchCard key={batch.id} batch={batch} session={data} filmMeta={filmMeta}

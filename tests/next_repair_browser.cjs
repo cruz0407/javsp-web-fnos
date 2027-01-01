@@ -428,7 +428,7 @@ async function main() {
     await preRow.locator('input[type=checkbox]').uncheck();
     await adminPage.locator('.compat-card-selected').waitFor({ state: 'detached', timeout: 5000 });
 
-    // A) Auto-delete success: repair high-2997 via the multi-select dialog.
+    // A) Quick proof retains the original even with the auto-delete policy: repair high-2997 via the multi-select dialog.
     await adminPage.getByText('全选高风险').waitFor({ timeout: 10000 });
     const highRow = adminPage.locator('.compat-item', { hasText: 'DEMO-701' });
     await highRow.locator('input[type=checkbox]').check();
@@ -437,8 +437,8 @@ async function main() {
     await dialogA.waitFor({ timeout: 10000 });
     await dialogA.locator('.repair-dialog-summary-line').waitFor({ timeout: 20000 });
     const textA = await dialogA.innerText();
-    assert.match(textA, /自动删除临时原片备份/);
-    assert.match(textA, /无法在 JavSP 恢复|失败则保留原片备份/);
+    assert.match(textA, /快速校验不逐帧解码/);
+    assert.match(textA, /保留原片备份/);
     assert.match(textA, /不重新编码/);
     assert.match(textA, /低优先级/);
     assert.match(textA, /29\.97 fps/);
@@ -452,14 +452,14 @@ async function main() {
     assert.equal(await dialogA.locator('input[type=checkbox]').count(), 1, '340: single confirmation checkbox');
     assert.equal(await dialogA.locator('input[type=checkbox]:checked').count(), 0, 'confirmations must not be pre-checked');
     const batchA = await confirmDialog(adminPage, { autoDelete: true });
-    const rootA = await pollRepairs(adminContext.request, r => r.jobs.some(j => j.batch_id === batchA && j.status === 'success'), 'auto-delete success');
+    const rootA = await pollRepairs(adminContext.request, r => r.jobs.some(j => j.batch_id === batchA && j.status === 'success_retained'), 'quick success');
     const jobA = rootA.jobs.find(j => j.batch_id === batchA);
-    assert.equal(jobA.backup_state, 'deleted');
+    assert.equal(jobA.backup_state, 'ready');
     await adminPage.goto(`${origin}/next#/repairs?batch=${batchA}`);
-    await adminPage.locator('[data-job-status="success"]').waitFor({ timeout: 15000 });
+    await adminPage.locator('[data-job-status="success_retained"]').waitFor({ timeout: 15000 });
     await adminPage.getByRole('button', { name: '详情' }).first().click();
-    await adminPage.getByText(/本次临时原片备份已/).waitFor({ timeout: 10000 });
-    assert.equal(await adminPage.getByRole('button', { name: /恢复原片|清理备份/ }).count(), 0, 'deleted backup hides restore/cleanup');
+    await adminPage.getByText(/快速校验通过：展示/).first().waitFor({ timeout: 10000 });
+    assert.ok(await adminPage.getByRole('button', { name: /恢复原片|清理备份/ }).count() > 0, 'retained backup has actions');
     const jobRow = adminPage.locator('[data-job-id]').first();
     assert.match(await jobRow.locator('.repair-job-film').innerText(), /海岸待修片/, 'queue row shows the film title');
     await jobRow.scrollIntoViewIfNeeded();

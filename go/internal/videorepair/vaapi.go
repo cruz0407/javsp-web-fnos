@@ -11,9 +11,7 @@ import (
 // Only the null sink gets synthetic timestamps (source CTTS may be broken).
 // No frame duplication/drop, no output file, no change to the ffprobe PTS gate.
 func (r *Runner) verifyVAAPI(ctx context.Context, src *Source, threads int, device string, expected int64) error {
-	if threads < 1 || threads > 2 {
-		threads = 1
-	}
+	threads = decodeThreadCount(threads)
 	args := []string{"-nostdin", "-v", "error", "-xerror", "-nostats", "-progress", "pipe:1",
 		"-protocol_whitelist", "file", "-hwaccel", "vaapi", "-hwaccel_device", device, "-hwaccel_output_format", "vaapi",
 		"-threads", strconv.Itoa(threads), "-f", "mov", "-i", src.Arg(), "-map", "0:v:0", "-an", "-sn", "-dn",

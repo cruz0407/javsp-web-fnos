@@ -13,8 +13,6 @@ import (
 	"runtime/debug"
 	"strings"
 	"time"
-
-	"javsp-go/internal/videocompat"
 )
 
 func (m *Manager) workerLoop() {
@@ -429,10 +427,10 @@ func (m *Manager) runJob(ctx context.Context, job *JobRecord) {
 		return
 	}
 
-	// Pre-replace full verification (2nd full decode of the film).
-	m.setStatusStage(jobID, "verifying", "verify", 0, plan.FrameCount, 0)
-	m.event(jobID, "", "verify", "started", 0, plan.FrameCount)
-	checks, verr := m.runner.Verify(ctx, plan, src.asSource(), candidate)
+	// No full decode or payload scan on the repair path.
+	m.setStatusStage(jobID, "verifying", "verify", 0, 1, 0)
+	m.event(jobID, "", "verify", "started", 0, 1)
+	checks, verr := m.runner.QuickCheck(ctx, plan, candidate, nil)
 	checksRaw, _ := json.Marshal(checks)
 	_, _ = m.store.UpdateJob(jobID, map[string]any{"checks_json": string(checksRaw)})
 	if verr != nil {
@@ -444,8 +442,8 @@ func (m *Manager) runJob(ctx context.Context, job *JobRecord) {
 		m.noteVerifyFailure(job)
 		return
 	}
-	m.setProgress(jobID, "verify", plan.FrameCount, plan.FrameCount, 100, "frame")
-	m.event(jobID, "", "verify", "passed", plan.FrameCount, plan.FrameCount)
+	m.setProgress(jobID, "verify", 1, 1, 100, "step")
+	m.event(jobID, "", "verify", "passed", 1, 1)
 	m.resetVerifyFailures()
 	if stop, _ := m.checkStop(jobID); stop != "" {
 		m.stopBeforeCommit(jobID, stop, work, nil)
@@ -688,10 +686,10 @@ func (m *Manager) stopBeforeCommit(jobID, stop string, work *WorkDir, keepBackup
 // path, refresh, optional playback gate and §5.2 cleanup decision.
 func (m *Manager) postReplace(ctx context.Context, job *JobRecord, commit *CommitRecord, work *WorkDir, plan *Plan, outputMeta, backupMeta, originalMeta FileMeta, outputSHA, sourceSHA string, keepBackup *bool) {
 	jobID := job.ID
-	m.setStatusStage(jobID, "post_verifying", "post_verify", 0, plan.FrameCount, 0)
-	m.event(jobID, "", "post_verify", "started", 0, plan.FrameCount)
+	m.setStatusStage(jobID, "post_verifying", "post_verify", 0, 1, 0)
+	m.event(jobID, "", "post_verify", "started", 0, 1)
 
-	// Re-open the official path from the trusted root and verify identity+hash.
+	// Re-open the installed inode from the trusted root.
 	targetSrc, err := m.resolveOfficialTarget(ctx, job)
 	if err != nil {
 		m.finishJob(jobID, "needs_attention", map[string]any{
@@ -712,35 +710,10 @@ func (m *Manager) postReplace(ctx context.Context, job *JobRecord, commit *Commi
 		*keepBackup = true
 		return
 	}
-	bucket := NewRateBucket(m.currentPolicy().IOMiBS, m.clock)
-	targetSHA, targetSize, herr := m.hashLockedSource(ctx, targetSrc, bucket, nil)
-	if herr != nil || targetSHA != outputSHA || targetSize != outputMeta.Size {
-		m.finishJob(jobID, "needs_attention", map[string]any{
-			"error_code": string(CodePayloadChanged), "error_detail": "正式路径整文件摘要与候选不一致，原片备份仍在",
-		})
-		m.event(jobID, "", "post_verify", "hash_mismatch", 0, 0)
-		*keepBackup = true
-		return
+	checksPost, verr := m.runner.QuickCheck(ctx, plan, &Candidate{Path: targetSrc.Path, Size: outputMeta.Size}, targetSrc.File)
+	if verr == nil {
+		verr = m.fs.VerifyParent(targetSrc)
 	}
-	// Re-run 319 detection on the official path.
-	newFile, ferr := os.Open(targetSrc.Path)
-	if ferr != nil {
-		m.finishJob(jobID, "needs_attention", map[string]any{
-			"error_code": string(CodeRecoveryRequired), "error_detail": "已替换，复验无法重开正式文件，原片备份仍在",
-		})
-		*keepBackup = true
-		return
-	}
-	analysis := videocompat.AnalyzeFile(newFile, ".mp4")
-	_ = newFile.Close()
-	if analysis.State != "ok" || analysis.MissingCtts || analysis.Risk {
-		m.rollbackAfterFailure(ctx, job, work, targetSrc, outputSHA, originalMeta, backupMeta, sourceSHA, outputMeta, "成品兼容性检测未通过")
-		*keepBackup = true
-		return
-	}
-	// Full output-side audit from the official path, comparing against the
-	// verified backup as the source baseline (3rd full decode overall).
-	checksPost, verr := m.verifyOfficialTarget(ctx, plan, work, targetSrc.Path, outputMeta.Size)
 	if verr != nil {
 		code := CodeOf(verr)
 		if isExplicitOutputError(code) {
@@ -770,8 +743,8 @@ func (m *Manager) postReplace(ctx context.Context, job *JobRecord, commit *Commi
 		return
 	}
 	_, _ = m.store.UpdateJob(jobID, map[string]any{"checks_json": string(postRaw)})
-	m.setProgress(jobID, "post_verify", plan.FrameCount, plan.FrameCount, 100, "frame")
-	m.event(jobID, "", "post_verify", "passed", plan.FrameCount, plan.FrameCount)
+	m.setProgress(jobID, "post_verify", 1, 1, 100, "step")
+	m.event(jobID, "", "post_verify", "passed", 1, 1)
 
 	// Refresh the 322 compatibility cache and read back the same identity.
 	if refreshOK, detail := m.refreshCompatibility(ctx, job, targetSrc, targetMeta); !refreshOK {
@@ -802,7 +775,7 @@ func (m *Manager) postReplace(ctx context.Context, job *JobRecord, commit *Commi
 
 func isExplicitOutputError(code Code) bool {
 	switch code {
-	case CodeDecodeError, CodePayloadChanged, CodePTSInvalid, CodeAVDrift, CodeSizeDrift, CodeNotRisk:
+	case CodeDecodeError, CodePayloadChanged, CodePTSInvalid, CodeAVDrift, CodeSizeDrift, CodeNotRisk, CodeCorrupt, CodeUnsupportedTracks, CodeUnsupportedContain, CodeFragmented, CodeEditUnsafe:
 		return true
 	}
 	return false
@@ -996,6 +969,12 @@ func (m *Manager) cleanupDecision(ctx context.Context, job *JobRecord, work *Wor
 		m.finishJob(jobID, "success_retained", map[string]any{"error_code": "", "error_detail": ""})
 		return
 	}
+	var proof Checks
+	if json.Unmarshal([]byte(commit.ChecksJSON), &proof) != nil || proof.Quick || !proof.Passed || !proof.VideoPayloadOK || !proof.AudioPayloadOK || proof.DecodedFrames <= 0 {
+		m.finishJob(jobID, "success_retained", map[string]any{"error_code": "", "error_detail": "快速校验通过，未执行全片解码；原片备份已保留，可手动复核清理"})
+		m.event(jobID, "", "cleanup", "retained", 0, 0)
+		return
+	}
 	if !snapshot.AutoDeleteVerifiedBackup || !current.AutoDeleteVerifiedBackup {
 		detail := "检查通过，按策略保留原片备份"
 		if snapshot.AutoDeleteVerifiedBackup && !current.AutoDeleteVerifiedBackup {
@@ -1091,6 +1070,11 @@ func (m *Manager) rollbackAfterFailure(ctx context.Context, job *JobRecord, work
 		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": detail})
 		return
 	}
+	// Only pay for an installed-file digest when actually about to roll back.
+	if sha, _, err := m.hashLockedSource(ctx, targetSrc, NewRateBucket(m.currentPolicy().IOMiBS, m.clock), nil); err != nil || sha != outputSHA {
+		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeSourceChanged), "error_detail": "目标摘要不符，回滚中止，原片备份保留"})
+		return
+	}
 	now := m.clock().UTC().Format(time.RFC3339)
 	if err := m.store.UpdateCommit(jobID, map[string]any{"phase": "restore_intent", "cleanup_intent_at": now}); err != nil {
 		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": detail + "；回滚意图落库失败，备份保留"})
@@ -1177,7 +1161,12 @@ func (m *Manager) restoreJob(ctx context.Context, job *JobRecord, actorID string
 			return nil, failf(CodeConflict, "目标文件已被外部更改")
 		}
 	}
-	work, werr := m.openWorkForJob(job)
+	// targetSrc already holds the exclusive source flock; do not resolve it twice.
+	workID := commit.WorkJobID
+	if workID == "" {
+		workID = job.ID
+	}
+	work, werr := m.fs.OpenWorkDir(targetSrc, workID)
 	if werr != nil {
 		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": "无法打开备份目录"})
 		return nil, werr
@@ -1549,7 +1538,7 @@ func (m *Manager) recoverCommit(ctx context.Context, commit *CommitRecord, notic
 			postOK := false
 			var checks *Checks
 			if planOK {
-				checks, herr = m.verifyOfficialTarget(ctx, &plan, work, targetSrc.Path, targetSrc.Stat.Size)
+				checks, herr = m.runner.QuickCheck(ctx, &plan, &Candidate{Path: targetSrc.Path, Size: targetSrc.Stat.Size}, targetSrc.File)
 				if herr == nil && checks != nil && checks.Passed {
 					postOK = true
 				}

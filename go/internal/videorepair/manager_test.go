@@ -160,20 +160,20 @@ func (h *managerHarness) waitStatus(t *testing.T, jobID string, want ...string) 
 	return nil
 }
 
-func TestManagerAutoDeleteSuccess(t *testing.T) {
+func TestManagerQuickCheckRetainsDespiteAutoDelete(t *testing.T) {
 	runner, _, dir := requireIntegration(t)
 	h := newManagerHarness(t, runner, dir, "broken-high-2997.mp4")
 	originalBytes, _ := os.ReadFile(h.filmPath)
 	h.enable(t, true)
 	_, jobs := h.createBatch(t, true)
 	jobID := jobs[0]["id"].(string)
-	job := h.waitStatus(t, jobID, "success")
+	job := h.waitStatus(t, jobID, "success_retained")
 	if job.ErrorCode != "" {
 		t.Fatalf("unexpected error: %+v", job)
 	}
 	commit, _ := h.manager.store.GetCommit(jobID)
-	if commit.BackupState != "deleted" || commit.CleanupCode != "deleted" || commit.DeletedAt == "" {
-		t.Fatalf("backup should be auto-deleted after verification: %+v", commit)
+	if commit.BackupState != "ready" || commit.DeletedAt != "" {
+		t.Fatalf("quick checks cannot authorize deletion: %+v", commit)
 	}
 	if commit.PostCheckedAt == "" || commit.CheckVersion != CurrentCheckVersion {
 		t.Fatalf("post verification evidence missing: %+v", commit)
@@ -186,20 +186,13 @@ func TestManagerAutoDeleteSuccess(t *testing.T) {
 	if string(newBytes) == string(originalBytes) {
 		t.Fatal("target was not replaced")
 	}
-	// Work directory (and backup) removed. The job status is persisted at the
-	// end of cleanupDecision while the worker releases the private work dir
-	// right after dispatch returns, so poll briefly instead of racing it.
-	workDir := filepath.Join(filepath.Dir(h.filmPath), repairDirName, jobID)
-	removed := false
-	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		if _, err := os.Lstat(workDir); os.IsNotExist(err) {
-			removed = true
-			break
-		}
+	var proof Checks
+	if json.Unmarshal([]byte(commit.ChecksJSON), &proof) != nil || !proof.Quick || !proof.Passed || proof.DecodedFrames != 0 {
+		t.Fatal("expected quick proof only")
 	}
-	if !removed {
-		_, err := os.Lstat(workDir)
-		t.Fatalf("work dir should be removed after verified cleanup: %v", err)
+	backup, err := os.ReadFile(filepath.Join(filepath.Dir(h.filmPath), repairDirName, jobID, "original.bak"))
+	if err != nil || string(backup) != string(originalBytes) {
+		t.Fatal("original backup changed")
 	}
 	if h.refreshCalls == 0 {
 		t.Fatal("compatibility refresh was not called")
@@ -339,23 +332,23 @@ func TestManagerRefreshFailureKeepsBackup(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(filepath.Dir(h.filmPath), repairDirName, jobID, "original.bak")); err != nil {
 		t.Fatal("backup missing after refresh failure")
 	}
-	// Once the cache recovers, the refresh retry finalizes auto-delete.
+	// Once the cache recovers, the retry still cannot promote quick evidence.
 	h.refreshFail = false
 	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		job, _ := h.manager.store.GetJob(jobID)
-		if job != nil && job.Status == "success" {
+		if job != nil && job.Status == "success_retained" {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
 	job, _ := h.manager.store.GetJob(jobID)
-	if job.Status != "success" {
+	if job.Status != "success_retained" {
 		t.Fatalf("refresh retry did not complete: %+v", job)
 	}
 	commit, _ = h.manager.store.GetCommit(jobID)
-	if commit.BackupState != "deleted" {
-		t.Fatalf("auto delete after recovered refresh expected: %+v", commit)
+	if commit.BackupState != "ready" {
+		t.Fatalf("refresh retry lost backup: %+v", commit)
 	}
 }
 

@@ -153,15 +153,15 @@ export function formatTime(value?: string): string {
 
 const stageNames: Record<string, string> = {
   '': '等待', preflight: '预检', extract: '抽流', rebuild: '重建时间戳', remux: '回封',
-  verify: '全片验证', verify_source: '验证源', verify_candidate: '验证候选', backing_up: '备份原片',
-  replacing: '原子替换', post_verify: '正式复验', post_verifying: '正式复验', refresh: '刷新兼容性',
+  verify: '快速校验', verify_source: '验证源', verify_candidate: '验证候选', backing_up: '备份原片',
+  replacing: '原子替换', post_verify: '替换后快速校验', post_verifying: '替换后快速校验', refresh: '刷新兼容性',
   cleaning: '清理备份', job: '任务',
 };
 export const stageLabel = (stage: string) => stageNames[stage] || stage || '等待';
 
 const statusNames: Record<string, string> = {
   queued: '排队中', running: '进行中', verifying: '验证中', backing_up: '备份中', replacing: '替换中',
-  post_verifying: '正式复验中', refreshing: '刷新中', cleaning: '清理中', success: '已完成（备份已删除）',
+  post_verifying: '替换后快速校验中', refreshing: '刷新中', cleaning: '清理中', success: '已完成（备份已删除）',
   success_retained: '已完成（备份保留）', failed: '失败', skipped: '不适用', cancelled: '已取消',
   interrupted: '中断（可重试）', refresh_pending: '已替换，标记更新中', awaiting_playback: '等待实际直放确认',
   paused: '已暂停', restoring: '恢复中', rolled_back: '已回滚到原片', needs_attention: '需人工核对',
@@ -207,11 +207,11 @@ export function requiresConfirm(action: string): boolean {
 // 340: one-screen dialog copy. Short header line + one outcome line per policy;
 // technical scheduling/backup details live in a collapsed <details> row.
 export const repairDefaultNotice =
-  '成功后全片验证通过才会自动删除临时原片备份（无法在 JavSP 恢复），失败则保留原片备份。';
+  '快速校验不逐帧解码，成功后仍保留原片备份，占用同卷空间。可稍后手动复核清理或恢复。';
 export const repairRetainNotice =
   '修复成功或失败都会保留原片备份（占用同卷空间，可稍后手动清理或恢复）。';
 export const repairAutoDeleteConsent =
-  '我已停止该片的播放、下载和整理；了解修复失败会保留原片备份，成功后全片验证通过才自动删除临时备份（无法在 JavSP 恢复）。';
+  '我已停止该片的播放、下载和整理；了解修复失败会保留原片备份，快速校验成功也不自动删除备份。';
 export const repairRetainConsent =
   '我已停止该片的播放、下载和整理；了解修复失败会保留原片备份，本模式成功后也保留备份并占用同卷空间。';
 
@@ -356,7 +356,7 @@ export function hardwareDecodeLabel(hardware?: HardwareCaps | null): string {
   const decode = hardware?.decode;
   if (!decode) return '硬解能力未探测';
   if (decode.available) {
-    return `VAAPI 硬解可用（${decode.device || decode.backend}；H.264 ${decode.h264 ? '支持' : '未确认'}，HEVC Main8 ${decode.hevc_main8 ? '支持' : '未确认'}，HEVC Main10 ${decode.hevc_main10 ? '支持' : '未确认'}，AV1 ${decode.av1 ? '支持' : '未确认'}）。实际后端以全片验证结果为准。`;
+    return `VAAPI 硬解可用（${decode.device || decode.backend}；H.264 ${decode.h264 ? '支持' : '未确认'}，HEVC Main8 ${decode.hevc_main8 ? '支持' : '未确认'}，HEVC Main10 ${decode.hevc_main10 ? '支持' : '未确认'}，AV1 ${decode.av1 ? '支持' : '未确认'}）。仅手动清理时的全片复核使用硬解。`;
   }
   if (decode.state === 'off') return '按策略使用 CPU 解码';
   return `硬解回退 CPU：${decode.reason || '不可用'}`;
@@ -374,6 +374,10 @@ export function hardwareEncodeLabel(hardware?: HardwareCaps | null): string {
 export function checksSummary(checks?: RepairChecks): string[] {
   if (!checks) return [];
   const lines: string[] = [];
+  if (checks.quick === true) {
+    if (!checks.passed) return ['快速校验未通过'];
+    return [`快速校验通过：展示 ${String(checks.presentation_frames ?? '-')} 帧，容器、时间戳和音视频轨道符合计划；未逐帧解码`];
+  }
   const backend = checks.decode_backend;
   if (backend) {
     const fallback = checks.decode_fallback;

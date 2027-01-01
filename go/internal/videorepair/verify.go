@@ -27,44 +27,45 @@ type Candidate struct {
 // Checks is the persisted, path-free verification evidence for one attempt.
 // It binds the source/candidate digests and check_version (325).
 type Checks struct {
-	CheckVersion          int     `json:"check_version"`
-	Passed                bool    `json:"passed"`
-	StructureOK           bool    `json:"structure_ok"`
-	CandidateHasCtts      bool    `json:"candidate_has_ctts"`
-	CttsSamples           int64   `json:"ctts_samples"`
-	CttsHasNonzero        bool    `json:"ctts_has_nonzero"`
-	SourceFrames          int64   `json:"source_frames"`
-	CandidateFrames       int64   `json:"candidate_frames"`
-	EditSkipFrames        int64   `json:"edit_skip_frames,omitempty"`
-	PresentationFrames    int64   `json:"presentation_frames,omitempty"`
-	SourceHasB            bool    `json:"source_has_b"`
-	CandidateHasB         bool    `json:"candidate_has_b"`
-	SourceRegressions     int64   `json:"source_regressions"`
-	CandidateRegressions  int64   `json:"candidate_regressions"`
-	CandidateDuplicates   int64   `json:"candidate_duplicates"`
-	MaxPTSDeviationMs     float64 `json:"max_pts_deviation_ms"`
-	SampleTimelineDrift   float64 `json:"sample_timeline_drift_ticks"`
-	VideoPayloadOK        bool    `json:"video_payload_ok"`
-	SourceAUs             int64   `json:"source_aus"`
-	CandidateAUs          int64   `json:"candidate_aus"`
-	AudioPayloadOK        bool    `json:"audio_payload_ok"`
-	AudioPackets          int64   `json:"audio_packets"`
-	AudioEffectiveSamples int64   `json:"audio_effective_samples"`
-	AudioMaxPTSDeltaTicks int64   `json:"audio_max_pts_delta_ticks"`
-	AudioParamsOK         bool    `json:"audio_params_ok"`
-	AVDriftOK             bool    `json:"av_drift_ok"`
-	VideoStartDeltaMs     float64 `json:"video_start_delta_ms"`
-	VideoEndDeltaMs       float64 `json:"video_end_delta_ms"`
-	AudioStartDeltaMs     float64 `json:"audio_start_delta_ms"`
-	AudioEndDeltaMs       float64 `json:"audio_end_delta_ms"`
-	ContainerDurationMs   float64 `json:"container_duration_ms"`
-	SizeDeltaRatio        float64 `json:"size_delta_ratio"`
-	CandidateSize         int64   `json:"candidate_size"`
-	SourceSize            int64   `json:"source_size"`
-	DecodedFrames         int64   `json:"decoded_frames"`
-	DurationSeconds       float64 `json:"duration_seconds,omitempty"`
-	DecodeBackend         string  `json:"decode_backend,omitempty"`
-	DecodeFallback        string  `json:"decode_fallback,omitempty"`
+	Quick                 bool     `json:"quick,omitempty"`
+	CheckVersion          int      `json:"check_version"`
+	Passed                bool     `json:"passed"`
+	StructureOK           bool     `json:"structure_ok"`
+	CandidateHasCtts      bool     `json:"candidate_has_ctts"`
+	CttsSamples           int64    `json:"ctts_samples"`
+	CttsHasNonzero        bool     `json:"ctts_has_nonzero"`
+	SourceFrames          int64    `json:"source_frames"`
+	CandidateFrames       int64    `json:"candidate_frames"`
+	EditSkipFrames        int64    `json:"edit_skip_frames,omitempty"`
+	PresentationFrames    int64    `json:"presentation_frames,omitempty"`
+	SourceHasB            bool     `json:"source_has_b"`
+	CandidateHasB         bool     `json:"candidate_has_b"`
+	SourceRegressions     int64    `json:"source_regressions"`
+	CandidateRegressions  int64    `json:"candidate_regressions"`
+	CandidateDuplicates   int64    `json:"candidate_duplicates"`
+	MaxPTSDeviationMs     float64  `json:"max_pts_deviation_ms"`
+	SampleTimelineDrift   float64  `json:"sample_timeline_drift_ticks"`
+	VideoPayloadOK        bool     `json:"video_payload_ok"`
+	SourceAUs             int64    `json:"source_aus"`
+	CandidateAUs          int64    `json:"candidate_aus"`
+	AudioPayloadOK        bool     `json:"audio_payload_ok"`
+	AudioPackets          int64    `json:"audio_packets"`
+	AudioEffectiveSamples int64    `json:"audio_effective_samples"`
+	AudioMaxPTSDeltaTicks int64    `json:"audio_max_pts_delta_ticks"`
+	AudioParamsOK         bool     `json:"audio_params_ok"`
+	AVDriftOK             bool     `json:"av_drift_ok"`
+	VideoStartDeltaMs     float64  `json:"video_start_delta_ms"`
+	VideoEndDeltaMs       float64  `json:"video_end_delta_ms"`
+	AudioStartDeltaMs     float64  `json:"audio_start_delta_ms"`
+	AudioEndDeltaMs       float64  `json:"audio_end_delta_ms"`
+	ContainerDurationMs   float64  `json:"container_duration_ms"`
+	SizeDeltaRatio        float64  `json:"size_delta_ratio"`
+	CandidateSize         int64    `json:"candidate_size"`
+	SourceSize            int64    `json:"source_size"`
+	DecodedFrames         int64    `json:"decoded_frames"`
+	DurationSeconds       float64  `json:"duration_seconds,omitempty"`
+	DecodeBackend         string   `json:"decode_backend,omitempty"`
+	DecodeFallback        string   `json:"decode_fallback,omitempty"`
 	Failures              []string `json:"-"`
 }
 
@@ -92,20 +93,20 @@ func (c *Checks) firstError() error {
 }
 
 type frameScan struct {
-	Count            int64
-	BCount           int64
-	Regressions      int64
-	Duplicates       int64
-	DecodeErrors     int64
-	MissingPTS       int64
-	FirstPTS         int64
-	LastPTS          int64
-	LastDuration     int64
-	HasFirst         bool
-	HasLastDuration  bool
+	Count             int64
+	BCount            int64
+	Regressions       int64
+	Duplicates        int64
+	DecodeErrors      int64
+	MissingPTS        int64
+	FirstPTS          int64
+	LastPTS           int64
+	LastDuration      int64
+	HasFirst          bool
+	HasLastDuration   bool
 	MaxDeviationTicks float64
-	MaxDeviationMs   float64
-	MaxDeviationIdx  int64
+	MaxDeviationMs    float64
+	MaxDeviationIdx   int64
 }
 
 func parseFrameLine(line string) (map[string]string, bool) {
@@ -138,9 +139,7 @@ func (r *Runner) scanVideoFrames(ctx context.Context, src *Source, decodeThreads
 }
 
 func (r *Runner) scanVideoFramesOnce(ctx context.Context, src *Source, decodeThreads int, rate Rate, timescale int64, expectedFrames int64) (*frameScan, error) {
-	if decodeThreads < 1 || decodeThreads > 2 {
-		decodeThreads = 1
-	}
+	decodeThreads = decodeThreadCount(decodeThreads)
 	args := []string{"-v", "error", "-protocol_whitelist", "file"}
 	args = append(args,
 		"-f", "mov", "-threads", strconv.Itoa(decodeThreads),
@@ -504,13 +503,20 @@ func scanAUStreams(ctx context.Context, sourceFile *os.File, sourceSize int64, s
 // Any failure returns a classified error and Checks.Passed=false. It never
 // modifies either file.
 func (r *Runner) Verify(ctx context.Context, plan *Plan, source *Source, candidate *Candidate) (*Checks, error) {
-	checks := &Checks{CheckVersion: CurrentCheckVersion, SourceSize: plan.SizeBytes}
+	return r.verify(ctx, plan, source, candidate, nil, false)
+}
+
+// QuickCheck verifies the MP4 sample tables and stream metadata without decoding
+// frames or comparing payloads. For an installed file reuse the locked target fd.
+func (r *Runner) QuickCheck(ctx context.Context, plan *Plan, candidate *Candidate, locked *os.File) (*Checks, error) {
+	return r.verify(ctx, plan, nil, candidate, locked, true)
+}
+
+func (r *Runner) verify(ctx context.Context, plan *Plan, source *Source, candidate *Candidate, locked *os.File, quick bool) (*Checks, error) {
+	checks := &Checks{CheckVersion: CurrentCheckVersion, Quick: quick}
 	start := time.Now()
 	policy := r.Policy()
-	decodeThreads := policy.DecodeThreads
-	if decodeThreads < 1 || decodeThreads > 2 {
-		decodeThreads = 1
-	}
+	decodeThreads := decodeThreadCount(policy.DecodeThreads)
 	fail := func(code Code, format string, args ...any) (*Checks, error) {
 		detail := fmt.Sprintf(format, args...)
 		checks.Passed = false
@@ -518,9 +524,10 @@ func (r *Runner) Verify(ctx context.Context, plan *Plan, source *Source, candida
 		checks.DurationSeconds = time.Since(start).Seconds()
 		return checks, &Error{Code: code, Detail: detail}
 	}
-	if plan == nil || source == nil || candidate == nil {
+	if plan == nil || (!quick && source == nil) || candidate == nil {
 		return fail(CodeInvalidRequest, "验证参数不完整")
 	}
+	checks.SourceSize = plan.SizeBytes
 	if plan.Rate == (Rate{}) || !rateSupported(plan.Rate) || plan.RateDerived != !rateInWhitelist(plan.Rate) {
 		return fail(CodeRateUncertain, "帧率不在支持范围")
 	}
@@ -531,7 +538,19 @@ func (r *Runner) Verify(ctx context.Context, plan *Plan, source *Source, candida
 	checks.EditSkipFrames = plan.EditSkipFrames
 	checks.PresentationFrames = presentationFrames
 	candPath := candidate.Path
-	candInfo, err := os.Stat(candPath)
+	candFile := locked
+	if candFile == nil {
+		info, err := os.Lstat(candPath)
+		if err != nil || !info.Mode().IsRegular() {
+			return fail(CodeSourceChanged, "候选产物不存在或不是普通文件")
+		}
+		candFile, err = os.Open(candPath)
+		if err != nil {
+			return fail(CodeSourceChanged, "无法打开候选文件")
+		}
+		defer candFile.Close()
+	}
+	candInfo, err := candFile.Stat()
 	if err != nil || !candInfo.Mode().IsRegular() || candInfo.Size() <= 0 {
 		return fail(CodeSourceChanged, "候选产物不存在或不是普通文件")
 	}
@@ -550,17 +569,12 @@ func (r *Runner) Verify(ctx context.Context, plan *Plan, source *Source, candida
 	}
 
 	// 1) Candidate structure, timing and 319 verdict.
-	candFile, err := os.Open(candPath)
-	if err != nil {
-		return fail(CodeSourceChanged, "无法打开候选文件")
-	}
-	defer candFile.Close()
 	analysis := videocompat.AnalyzeFile(candFile, ".mp4")
 	if analysis.State != "ok" || analysis.MissingCtts || analysis.Risk {
 		return fail(CodePTSInvalid, "候选重新检测未通过（缺少 ctts 或仍有直放风险）")
 	}
 	checks.CandidateHasCtts = !analysis.MissingCtts && analysis.State == "ok"
-	candMoov, candSize, _, err := parseContainerFileFromReader(candFile, candInfo.Size())
+	candMoov, candSize, top, err := parseContainerFileFromReader(candFile, candInfo.Size())
 	if err != nil {
 		return fail(CodeOf(err), "%s", DetailOf(err))
 	}
@@ -607,7 +621,18 @@ func (r *Runner) Verify(ctx context.Context, plan *Plan, source *Source, candida
 		return fail(CodeOf(tlErr), "%s", DetailOf(tlErr))
 	}
 	checks.SampleTimelineDrift = sampleDriftTicks
-	_ = lastSample
+	if quick {
+		if len(candTracks) != 2 {
+			return fail(CodeUnsupportedTracks, "候选轨道数量与计划不一致")
+		}
+		if err := r.checkFastMetadata(ctx, plan, candFile, candPath, top, candVideo, candAudio, candMovieTS, firstSample, lastSample, checks); err != nil {
+			return fail(CodeOf(err), "%s", DetailOf(err))
+		}
+		checks.StructureOK = true
+		checks.Passed = true
+		checks.DurationSeconds = time.Since(start).Seconds()
+		return checks, nil
+	}
 
 	// 2) Full decode scans (source + candidate).
 	sourceFile, err := os.Open(source.Path)

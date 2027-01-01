@@ -20,7 +20,7 @@ import (
 
 // CurrentCheckVersion binds persisted verification evidence to this rule set
 // (325: job + attempt + source/output digests + check_version).
-const CurrentCheckVersion = 1
+const CurrentCheckVersion = 2
 
 // SourceStat is the identity snapshot used for race detection and DB records.
 // It never carries a path or file name.
@@ -196,7 +196,7 @@ type ffProbe struct {
 }
 
 func (r *Runner) ffprobeJSON(ctx context.Context, src *Source, ignoreEdit, chapters bool) (*ffProbe, error) {
-	args := []string{"-v", "error", "-protocol_whitelist", "file", "-f", "mov"}
+	args := []string{"-v", "error", "-protocol_whitelist", "file", "-threads", strconv.Itoa(decodeThreadCount(r.Policy().DecodeThreads)), "-f", "mov"}
 	if ignoreEdit {
 		args = append(args, "-ignore_editlist", "1")
 	}

@@ -2,6 +2,7 @@ package videorepair
 
 import (
 	"fmt"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -32,8 +33,16 @@ type Policy struct {
 	UpdatedAt                string `json:"updated_at,omitempty"`
 }
 
-// DefaultPolicy returns the 326 defaults: low priority all day, single slot,
-// single decode thread, no fixed CPU/IO caps and no low-load window. The
+// Zero tracks the CPUs visible to this process, independent of the single job slot.
+func decodeThreadCount(n int) int {
+	if n <= 0 {
+		return runtime.NumCPU()
+	}
+	return n
+}
+
+// DefaultPolicy uses low priority all day, single slot,
+// automatic decode threads, no fixed CPU/IO caps and no low-load window. The
 // feature itself and its queue are closed until an admin enables them.
 func DefaultPolicy() Policy {
 	return Policy{
@@ -41,7 +50,7 @@ func DefaultPolicy() Policy {
 		Enabled:                  false,
 		MaxActive:                1,
 		Priority:                 "low",
-		DecodeThreads:            1,
+		DecodeThreads:            0,
 		IOMiBS:                   0,
 		CPUPercent:               0,
 		RSSMiB:                   512,
@@ -74,8 +83,8 @@ func (p Policy) Validate() error {
 	if p.Priority != "low" && p.Priority != "normal" {
 		return failf(CodeInvalidRequest, "优先级只能为 low 或 normal")
 	}
-	if p.DecodeThreads < 1 || p.DecodeThreads > 2 {
-		return failf(CodeInvalidRequest, "解码线程只能为 1 或 2")
+	if p.DecodeThreads < 0 || p.DecodeThreads > 2 {
+		return failf(CodeInvalidRequest, "解码线程只能为自动（0）、1 或 2")
 	}
 	if p.IOMiBS != 0 && !allowedInt(p.IOMiBS, 8, 16, 24, 40, 64) {
 		return failf(CodeInvalidRequest, "I/O 软上限只能为关闭或 8/16/24/40/64 MiB/s")
@@ -112,25 +121,25 @@ func (p Policy) Validate() error {
 // SettingsRequest is the POST /settings body. Pointer fields distinguish
 // omitted values (rejected as unknown/incomplete) where needed.
 type SettingsRequest struct {
-	RequestID                string `json:"request_id"`
-	Version                  int64  `json:"version"`
-	Enabled                  *bool  `json:"enabled,omitempty"`
-	MaxActive                *int   `json:"max_active,omitempty"`
+	RequestID                string  `json:"request_id"`
+	Version                  int64   `json:"version"`
+	Enabled                  *bool   `json:"enabled,omitempty"`
+	MaxActive                *int    `json:"max_active,omitempty"`
 	Priority                 *string `json:"priority,omitempty"`
-	DecodeThreads            *int   `json:"decode_threads,omitempty"`
-	IOMiBS                   *int   `json:"io_mib_s,omitempty"`
-	CPUPercent               *int   `json:"cpu_percent,omitempty"`
-	RSSMiB                   *int   `json:"rss_mib,omitempty"`
-	ReserveGiB               *int   `json:"reserve_gib,omitempty"`
+	DecodeThreads            *int    `json:"decode_threads,omitempty"`
+	IOMiBS                   *int    `json:"io_mib_s,omitempty"`
+	CPUPercent               *int    `json:"cpu_percent,omitempty"`
+	RSSMiB                   *int    `json:"rss_mib,omitempty"`
+	ReserveGiB               *int    `json:"reserve_gib,omitempty"`
 	AdaptiveYield            *bool   `json:"adaptive_yield,omitempty"`
 	HardwareDecode           *string `json:"hardware_decode,omitempty"`
 	HardwareEncode           *string `json:"hardware_encode,omitempty"`
 	ConfirmHardwareEncode    *bool   `json:"confirm_hardware_encode,omitempty"`
-	WindowEnabled            *bool  `json:"window_enabled,omitempty"`
+	WindowEnabled            *bool   `json:"window_enabled,omitempty"`
 	WindowStart              *string `json:"window_start,omitempty"`
 	WindowEnd                *string `json:"window_end,omitempty"`
-	AutoDeleteVerifiedBackup *bool  `json:"auto_delete_verified_backup,omitempty"`
-	RequirePlayback          *bool  `json:"require_playback,omitempty"`
+	AutoDeleteVerifiedBackup *bool   `json:"auto_delete_verified_backup,omitempty"`
+	RequirePlayback          *bool   `json:"require_playback,omitempty"`
 }
 
 // Apply returns the merged policy (caller validates).
@@ -356,12 +365,12 @@ type PressureSample struct {
 
 // YieldController is a pure state machine tested with fake clocks/samples.
 type YieldController struct {
-	cfg       YieldConfig
-	yielding  bool
-	busyRun   int
-	calmRun   int
+	cfg        YieldConfig
+	yielding   bool
+	busyRun    int
+	calmRun    int
 	lastSample time.Time
-	runBudget time.Duration
+	runBudget  time.Duration
 }
 
 func NewYieldController(cfg YieldConfig) *YieldController {

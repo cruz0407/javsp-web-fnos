@@ -78,9 +78,9 @@ export function RepairPolicyPanel({ session, onSaved }: { session: RepairsSessio
             <option value={1}>1 · 串行（默认）</option><option value={0}>0 · 暂停领取</option>
           </select>
         </label>
-        <label>解码线程（仅解码/验证）
+        <label>解码线程（探测及手动清理复核）
           <select value={form.decode_threads} onChange={event => update('decode_threads', Number(event.target.value))}>
-            <option value={1}>1（默认）</option><option value={2}>2</option>
+            <option value={0}>自动 · 全部逻辑核（默认）</option><option value={1}>1</option><option value={2}>2</option>
           </select>
         </label>
         <label>CPU 软上限（可选，默认关闭）
@@ -120,10 +120,10 @@ export function RepairPolicyPanel({ session, onSaved }: { session: RepairsSessio
         </label>
       </div>
       <label className="repair-policy-check"><input type="checkbox" checked={form.adaptive_yield} onChange={event => update('adaptive_yield', event.target.checked)} />自适应让步（PSI 持续忙时短暂让出，至少保留 250ms/秒运行机会）</label>
-      <label className="repair-policy-check"><input type="checkbox" checked={form.auto_delete_verified_backup} onChange={event => update('auto_delete_verified_backup', event.target.checked)} />正式路径全片复验通过并刷新缓存后自动删除本次临时原片备份（关闭则保留待管理员清理）</label>
+      <label className="repair-policy-check"><input type="checkbox" checked={form.auto_delete_verified_backup} onChange={event => update('auto_delete_verified_backup', event.target.checked)} />仅允许全片复验通过后自动删除备份（快速校验不触发，需手动清理）</label>
       <label className="repair-policy-check"><input type="checkbox" checked={form.require_playback} onChange={event => update('require_playback', event.target.checked)} />要求管理员在飞牛确认实际直放（非转码）后才清理备份</label>
       <p className="repair-note">{session.available ? '修复功能由本页管理员开关控制（无需改动 compose/env）；部署端 JAVSP_REPAIR_ENABLED=0 只是可选强制禁用。' : `当前不可用：${session.reason || session.reason_code || '运行环境未就绪'}`}</p>
-      <p className="repair-note">无损重建本身不转码、不依赖硬解。VAAPI 可用时额外执行全片硬解验证，失败回退 CPU；逐帧时间戳仍由 CPU 核验，不保证提速。硬件编码能力：{hardwareEncodeLabel(session.hardware)}（有损硬件重编码需单独确认与独立验收，本版本不开放，保持无损默认）。</p>
+      <p className="repair-note">无损重建本身不转码、不依赖硬解。修复只快速校验结构和时间戳，不逐帧解码。手动清理修复后的备份时才执行全片复核，硬解失败回退 CPU。硬件编码能力：{hardwareEncodeLabel(session.hardware)}（有损硬件重编码需单独确认与独立验收，本版本不开放，保持无损默认）。</p>
       <div className="repair-resource-list">
         <p className="repair-note">{hardwareDecodeLabel(session.hardware)}</p>
         <p className="repair-note">优先级以最近一次工具启动时的读回为准。内存仅采样，不会自动终止任务，也不能防止 OOM。</p>

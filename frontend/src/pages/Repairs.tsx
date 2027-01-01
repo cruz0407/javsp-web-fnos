@@ -17,7 +17,7 @@ export default function Repairs({ admin }: { admin: boolean }) {
   }
   return <div className="repair-page repair-workspace">
     <Header title="转换与修复"
-      description="挑选高风险影片做无损时间戳重建；预检、二次确认、备份与全片复验后替换原片。" />
+      description="挑选高风险影片做无损时间戳重建；预检、二次确认、快速校验并备份后替换原片，保留备份供恢复。" />
     <RepairCenter admin compatSlot={<VideoCompatibilityPanel admin focusFilmId={focusFilmId} />} />
   </div>;
 }

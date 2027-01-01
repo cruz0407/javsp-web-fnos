@@ -10,7 +10,7 @@ func TestDefaultPolicyFollows326(t *testing.T) {
 	if p.Enabled {
 		t.Fatal("feature must default to disabled")
 	}
-	if p.MaxActive != 1 || p.Priority != "low" || p.DecodeThreads != 1 {
+	if p.MaxActive != 1 || p.Priority != "low" || p.DecodeThreads != 0 {
 		t.Fatalf("unexpected default scheduling: %+v", p)
 	}
 	if p.CPUPercent != 0 || p.IOMiBS != 0 {
@@ -32,7 +32,7 @@ func TestPolicyValidationClosedEnums(t *testing.T) {
 	bad := []func(p *Policy){
 		func(p *Policy) { p.MaxActive = 2 },
 		func(p *Policy) { p.Priority = "high" },
-		func(p *Policy) { p.DecodeThreads = 0 },
+		func(p *Policy) { p.DecodeThreads = -1 },
 		func(p *Policy) { p.DecodeThreads = 3 },
 		func(p *Policy) { p.IOMiBS = 32 },
 		func(p *Policy) { p.CPUPercent = 33 },
