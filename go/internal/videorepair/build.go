@@ -29,6 +29,12 @@ func mkvmergeRebuildArgs(rate, outputName, rawName string) []string {
 // It never writes outside workDir, never uses a shell and accepts only the
 // whitelisted rational rate carried by the Plan (never a client string).
 func (r *Runner) Build(ctx context.Context, plan *Plan, source *Source, workDir string, onProgress func(Progress)) (*Candidate, error) {
+	return r.build(ctx, plan, source, workDir, onProgress, func(name string) {
+		_ = os.Remove(filepath.Join(workDir, name))
+	})
+}
+
+func (r *Runner) build(ctx context.Context, plan *Plan, source *Source, workDir string, onProgress func(Progress), removeIntermediate func(string)) (*Candidate, error) {
 	if plan == nil || source == nil {
 		return nil, failf(CodeInvalidRequest, "构建参数不完整")
 	}
@@ -156,8 +162,8 @@ func (r *Runner) Build(ctx context.Context, plan *Plan, source *Source, workDir 
 		return nil, err
 	}
 	// Intermediates are no longer needed once the remux succeeded.
-	_ = os.Remove(rawPath)
-	_ = os.Remove(mkvPath)
+	removeIntermediate("raw.h264")
+	removeIntermediate("rebuilt.mkv")
 	emit("remux", plan.FrameCount, plan.FrameCount, "frame", 100)
 	return &Candidate{Path: candPath, Size: candInfo.Size()}, nil
 }

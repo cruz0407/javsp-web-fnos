@@ -20,13 +20,19 @@ func unsupportedReason() string { return "" }
 // Tests replace the syscall so even legacy Release tests cannot evict pages.
 var advise = unix.Fadvise
 
+// ReleaseFD advises the kernel about a caller-validated, already open file.
+// The caller retains ownership and must keep fd live until the call returns.
+func ReleaseFD(fd int) error {
+	return advise(fd, 0, 0, unix.FADV_DONTNEED)
+}
+
 // fadviseFile is a seam so tests can exercise per-file failure degradation.
 var fadviseFile = func(path string) error {
 	file, err := os.Open(path)
 	if err != nil {
 		return err
 	}
-	fadviseErr := advise(int(file.Fd()), 0, 0, unix.FADV_DONTNEED)
+	fadviseErr := ReleaseFD(int(file.Fd()))
 	closeErr := file.Close()
 	if fadviseErr != nil {
 		return fadviseErr

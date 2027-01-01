@@ -7,11 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
+
+	"javsp-go/internal/filepages"
 
 	"golang.org/x/sys/unix"
 )
@@ -56,6 +59,33 @@ func linuxRootFD(fs *FileSystem) int {
 }
 
 func linuxOps(root string, rootFD int) fsOps {
+	return linuxOpsWithAdvice(root, rootFD, filepages.ReleaseFD)
+}
+
+func linuxOpsWithAdvice(root string, rootFD int, advise func(int) error) fsOps {
+	releasePages := func(fd int) {
+		if err := advise(fd); err != nil {
+			log.Print("videorepair: file page release hint failed")
+		}
+	}
+	// Never follow a pathname outside the anchored work directory or pass a
+	// linked, non-regular or cross-mount file to the advisory syscall.
+	releaseWorkPages := func(work *WorkDir, name string) {
+		fd, err := unix.Openat2(work.dirFD, name, &unix.OpenHow{
+			Flags: candidateFlags, Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_XDEV,
+		})
+		if err != nil {
+			if !errors.Is(err, unix.ENOENT) {
+				log.Print("videorepair: work file page release skipped")
+			}
+			return
+		}
+		defer unix.Close(fd)
+		var st unix.Stat_t
+		if unix.Fstat(fd, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFREG && st.Nlink == 1 {
+			releasePages(fd)
+		}
+	}
 	rootID := func() (string, error) {
 		var st unix.Stat_t
 		if err := unix.Fstat(rootFD, &st); err != nil {
@@ -190,6 +220,7 @@ func linuxOps(root string, rootFD int) fsOps {
 			return
 		}
 		if src.lockHeld && src.fd >= 0 {
+			releasePages(src.fd)
 			_ = unix.Flock(src.fd, unix.LOCK_UN)
 			src.lockHeld = false
 		}
@@ -275,6 +306,7 @@ func linuxOps(root string, rootFD int) fsOps {
 		cleanup := true
 		defer func() {
 			if cleanup {
+				releasePages(dst)
 				_ = unix.Close(dst)
 				_ = unix.Unlinkat(work.dirFD, name, 0)
 			}
@@ -308,10 +340,13 @@ func linuxOps(root string, rootFD int) fsOps {
 		if err := unix.Fsync(dst); err != nil {
 			return "", 0, fsErrno(err)
 		}
+		// Linux consumes the fd even on close error. Never advise or close
+		// that number again: another goroutine may already have reused it.
+		cleanup = false
 		if err := unix.Close(dst); err != nil {
+			_ = unix.Unlinkat(work.dirFD, name, 0)
 			return "", 0, fsErrno(err)
 		}
-		cleanup = false
 		return sha, size, nil
 	}
 	hashWorkFile := func(work *WorkDir, name string, bucket *RateBucket, onBytes func(int64)) (string, int64, error) {
@@ -495,6 +530,7 @@ func linuxOps(root string, rootFD int) fsOps {
 		return prepareWithAttrs(work, src, name, unix.NsecToTimespec(src.Stat.MTimeNS))
 	}
 	deleteBackup := func(work *WorkDir, backupMeta, targetMeta FileMeta) error {
+		releaseWorkPages(work, "original.bak")
 		var st unix.Stat_t
 		if err := unix.Fstatat(work.dirFD, "original.bak", &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 			return failf(CodeBackupFailed, "备份文件不存在")
@@ -520,6 +556,7 @@ func linuxOps(root string, rootFD int) fsOps {
 		return nil
 	}
 	removeWorkFile := func(work *WorkDir, name string) error {
+		releaseWorkPages(work, name)
 		if err := unix.Unlinkat(work.dirFD, name, 0); err != nil && !errors.Is(err, unix.ENOENT) {
 			return fsErrno(err)
 		}
@@ -549,6 +586,8 @@ func linuxOps(root string, rootFD int) fsOps {
 	}
 	closeWorkDir := func(work *WorkDir) {
 		if work.dirFD >= 0 {
+			// Retained backup: drop clean pages only; never unlink here.
+			releaseWorkPages(work, "original.bak")
 			_ = unix.Close(work.dirFD)
 			work.dirFD = -1
 		}

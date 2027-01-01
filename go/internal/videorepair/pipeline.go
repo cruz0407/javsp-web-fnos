@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -110,7 +111,19 @@ func (m *Manager) dispatchJob(parent context.Context, job *JobRecord, mode strin
 }
 
 func (m *Manager) startJob(parent context.Context, job *JobRecord, mode string, release func()) bool {
-	jobID := job.ID
+	return m.startJobTask(parent, job.ID, release, func(runCtx context.Context) {
+		switch mode {
+		case "restore":
+			_, _ = m.restoreJob(runCtx, job, "admin")
+		case "cleanup":
+			_ = m.cleanupJob(runCtx, job)
+		default:
+			m.runJob(runCtx, job)
+		}
+	}, debug.FreeOSMemory)
+}
+
+func (m *Manager) startJobTask(parent context.Context, jobID string, release func(), run func(context.Context), reclaim func()) bool {
 	runCtx, cancel := context.WithCancel(parent)
 	m.mu.Lock()
 	if m.closed || m.busyJobID != "" {
@@ -139,16 +152,12 @@ func (m *Manager) startJob(parent context.Context, job *JobRecord, mode string, 
 			}
 			m.mu.Unlock()
 			m.clearProgress(jobID)
+			// All job frames, tool waits and deferred file cleanups have finished.
+			// Never force a GC inside a stage, under a lock, or on an API goroutine.
+			reclaim()
 			m.wakeWorker()
 		}()
-		switch mode {
-		case "restore":
-			_, _ = m.restoreJob(runCtx, job, "admin")
-		case "cleanup":
-			_ = m.cleanupJob(runCtx, job)
-		default:
-			m.runJob(runCtx, job)
-		}
+		run(runCtx)
 	}()
 	return true
 }
@@ -404,7 +413,9 @@ func (m *Manager) runJob(ctx context.Context, job *JobRecord) {
 		m.mu.Unlock()
 		m.setProgress(jobID, p.Stage, p.Done, p.Total, pct, p.Unit)
 	}
-	candidate, err := m.runner.Build(ctx, plan, src.asSource(), work.Path, progressCb)
+	candidate, err := m.runner.build(ctx, plan, src.asSource(), work.Path, progressCb, func(name string) {
+		_ = m.fs.RemoveWorkFile(work, name)
+	})
 	if err != nil {
 		if ctx.Err() != nil {
 			m.stopBeforeCommit(jobID, "cancel", work, nil)
@@ -1104,6 +1115,7 @@ func (m *Manager) rollbackAfterFailure(ctx context.Context, job *JobRecord, work
 	m.fs.Release(targetSrc)
 	restored, rerr := m.resolveOfficialTarget(ctx, job)
 	if rerr == nil {
+		defer m.fs.Release(restored)
 		sha, _, herr := m.hashLockedSource(ctx, restored, NewRateBucket(m.currentPolicy().IOMiBS, m.clock), nil)
 		if herr != nil || sha != sourceSHA {
 			rerr = failf(CodeRecoveryRequired, "回滚后摘要不符")
@@ -1120,7 +1132,6 @@ func (m *Manager) rollbackAfterFailure(ctx context.Context, job *JobRecord, work
 	_ = m.store.UpdateCommit(jobID, map[string]any{"phase": "rolled_back", "backup_state": "ready"})
 	m.finishJob(jobID, "rolled_back", map[string]any{"error_code": string(CodeAVDrift), "error_detail": detail})
 	m.event(jobID, "", "rollback", "rolled_back", 0, 0)
-	m.fs.Release(restored)
 }
 
 func (m *Manager) currentPolicy() Policy {
