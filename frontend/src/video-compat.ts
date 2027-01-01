@@ -148,3 +148,53 @@ export function compatItemReason(item: VideoCompatItem): string {
   if (item.reason) return item.reason;
   return item.state === 'ok' ? '未发现直放兼容性问题' : compatStateLabel(item);
 }
+
+/** The film record id used for links, posters and repair selection. */
+export function compatItemFilmId(item: VideoCompatItem): string {
+  return item.film_id || item.film_ids?.[0] || '';
+}
+
+/**
+ * The admin workspace and the read-only list only surface the high-risk class
+ * (missing ctts + B frames). Other detection states stay available in the API
+ * snapshot but are never mixed into the film list.
+ */
+export function riskyCompatItems(snapshot?: VideoCompatSnapshot): VideoCompatItem[] {
+  return (snapshot?.items ?? []).filter(item => item.risk);
+}
+
+export type CompatSort = 'risk' | 'title' | 'recent';
+
+export const compatibilitySorts: { key: CompatSort; label: string }[] = [
+  { key: 'risk', label: '默认顺序' },
+  { key: 'title', label: '按标题' },
+  { key: 'recent', label: '最近检测' },
+];
+
+export function compatSearchText(item: VideoCompatItem): string {
+  return [item.title, item.dvdid, item.file_name, compatCodecLabel(item.video_codec), compatStateLabel(item)]
+    .filter(Boolean).join(' ').toLowerCase();
+}
+
+export function filterRiskyCompatItems(items: VideoCompatItem[], query = ''): VideoCompatItem[] {
+  const needle = query.trim().toLowerCase();
+  const risky = items.filter(item => item.risk);
+  if (!needle) return risky;
+  return risky.filter(item => compatSearchText(item).includes(needle));
+}
+
+export function sortCompatItems(items: VideoCompatItem[], sort: CompatSort): VideoCompatItem[] {
+  if (sort === 'title') {
+    return [...items].sort((a, b) => (a.title || a.dvdid || '').localeCompare(b.title || b.dvdid || '', 'zh-CN'));
+  }
+  if (sort === 'recent') {
+    return [...items].sort((a, b) => (b.checked_at || '').localeCompare(a.checked_at || ''));
+  }
+  return items;
+}
+
+/** Short high-risk explanation for cards: avoids repeating the long API label. */
+export function compatRiskSummary(item: VideoCompatItem): string {
+  if (item.risk) return '缺少 ctts 且含 B 帧，直连播放可能抽搐。';
+  return compatItemReason(item);
+}

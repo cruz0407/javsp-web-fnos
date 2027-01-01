@@ -42,7 +42,7 @@ export type LibraryLocation = { pathname: string; search: string; key: string };
  * list the router URL is the film, but this component keeps reading the list
  * entry it last rendered and stays mounted with its loaded pages and DOM.
  */
-export default function Library({ location, active }: { location: LibraryLocation; active: boolean }) {
+export default function Library({ location, active, admin = false }: { location: LibraryLocation; active: boolean; admin?: boolean }) {
   const navigate = useNavigate();
   const params = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const filters = parseLibrary(params);
@@ -236,7 +236,7 @@ export default function Library({ location, active }: { location: LibraryLocatio
     </> : <Header title="影片库">
       {categories}
       <div className="library-heading-actions">
-        {compatData && <Link className={`button compat-entry${compatRisk > 0 ? ' warning' : ''}`} to="/compatibility"
+        {compatData && <Link className={`button compat-entry${compatRisk > 0 ? ' warning' : ''}`} to={admin ? '/repairs' : '/compatibility'}
           aria-label={`播放兼容性${compatRisk > 0 ? `：${compatRisk} 部高风险` : ''}`}>
           <ShieldAlert size={16} aria-hidden />直放兼容性{compatRisk > 0 ? <strong className="compat-count">{compatRisk}</strong> : null}
         </Link>}

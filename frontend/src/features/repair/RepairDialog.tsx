@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Wrench, X } from 'lucide-react';
+import { AlertTriangle, ShieldCheck, Wrench, X } from 'lucide-react';
 import { errorMessage, request } from '../../api';
 import { Button, State } from '../../ui';
 import {
@@ -11,8 +11,9 @@ import './repair.css';
 
 type BatchResponse = { batch_id: string; jobs: { id: string; film_id: string; status: string; code?: string }[] };
 
-export function RepairDialog({ filmIds, onClose, onCreated }: {
+export function RepairDialog({ filmIds, filmLabels, onClose, onCreated }: {
   filmIds: string[];
+  filmLabels?: Record<string, string>;
   onClose: () => void;
   onCreated: (batchId: string) => void;
 }) {
@@ -81,13 +82,15 @@ export function RepairDialog({ filmIds, onClose, onCreated }: {
 
   return <div className="repair-dialog-backdrop" onClick={event => { if (event.target === event.currentTarget && !submitting) onClose(); }}>
     <div className="repair-dialog" role="dialog" aria-modal="true" aria-labelledby="repair-dialog-title">
-      <div className="repair-card-head">
-        <div className="repair-card-title">
-          <h2 id="repair-dialog-title"><Wrench size={17} aria-hidden /> 无损修复确认</h2>
-          <small>仅重建显示时间戳，不重新编码视频；无损修复不改动音频载荷。</small>
+      <header className="repair-dialog-head">
+        <span className="repair-dialog-icon" aria-hidden><Wrench size={18} /></span>
+        <div className="repair-dialog-title">
+          <h2 id="repair-dialog-title">无损修复确认</h2>
+          <p>仅重建显示时间戳，不重新编码视频；无损修复不改动音频载荷。</p>
         </div>
-        <Button autoFocus aria-label="关闭确认框" onClick={() => { if (!submitting) onClose(); }} disabled={submitting}><X size={16} aria-hidden /></Button>
-      </div>
+        <Button className="repair-dialog-close" autoFocus aria-label="关闭确认框"
+          onClick={() => { if (!submitting) onClose(); }} disabled={submitting}><X size={16} aria-hidden /></Button>
+      </header>
 
       {loading && <State mode="loading" title="正在进行修复预检" detail="只做有界本地读取，不会修改或转换视频。" />}
       {!loading && loadError != null && <div className="repair-banner repair-banner-danger" role="alert">
@@ -96,40 +99,44 @@ export function RepairDialog({ filmIds, onClose, onCreated }: {
       </div>}
 
       {preview && <>
-        <section>
-          <h3>可修复与跳过</h3>
-          <div className="repair-chips">
-            <span className="repair-chip repair-chip-ok">可修复 {eligible.length} 个</span>
-            {skipped.length > 0 && <span className="repair-chip repair-chip-warn">跳过 {skipped.length} 个</span>}
-            <span className="repair-chip">{formatBytes(preview.available_bytes)} 可用</span>
-            <span className="repair-chip">需约 {formatBytes(preview.required_bytes)}</span>
-            {preview.retained_bytes > 0 && <span className="repair-chip">已保留备份 {formatBytes(preview.retained_bytes)}</span>}
+        <section className="repair-dialog-summary" aria-label="预检结果">
+          <div className="repair-dialog-stats">
+            <div className="repair-dialog-stat repair-dialog-stat-ok"><span>可修复</span><strong>{eligible.length}</strong></div>
+            {skipped.length > 0 && <div className="repair-dialog-stat repair-dialog-stat-warn"><span>跳过</span><strong>{skipped.length}</strong></div>}
+            <div className="repair-dialog-stat"><span>可用空间</span><strong>{formatBytes(preview.available_bytes)}</strong></div>
+            <div className="repair-dialog-stat"><span>预计峰值</span><strong>{formatBytes(preview.required_bytes)}</strong></div>
+            {preview.retained_bytes > 0 && <div className="repair-dialog-stat"><span>已保留备份</span><strong>{formatBytes(preview.retained_bytes)}</strong></div>}
           </div>
           {spaceShort && <p className="repair-error-text" role="alert"><AlertTriangle size={13} aria-hidden /> 可用空间低于峰值估算，执行前会再次预检；空间不足时任务会暂停批次。</p>}
-          {groups.length > 0 && <ul className="repair-job-list">
-            {groups.map(group => <li key={group.rate} className="repair-job">
-              <div className="repair-job-head"><span className="repair-chip repair-chip-info">帧率 {group.rate}</span>
-                <span className="repair-note">{group.count} 个 · 源文件 {formatBytes(group.bytes)}</span></div>
+          {groups.length > 0 && <ul className="repair-rate-list">
+            {groups.map(group => <li key={group.rate} className="repair-rate-row">
+              <span className="repair-chip repair-chip-info">帧率 {group.rate}</span>
+              <span className="repair-note">{group.count} 个 · 源文件 {formatBytes(group.bytes)}</span>
             </li>)}
           </ul>}
-          {skipped.length > 0 && <ul className="repair-job-list">
+          {skipped.length > 0 && <ul className="repair-job-list repair-skip-list">
             {skipped.map(item => <li key={item.film_id} className="repair-job">
-              <div className="repair-job-head"><strong className="repair-code">{item.film_id}</strong>
-                <span className="repair-chip repair-chip-warn">跳过</span></div>
+              <div className="repair-job-head">
+                <strong className="repair-code">{filmLabels?.[item.film_id] || item.film_id}</strong>
+                <span className="repair-chip repair-chip-warn">跳过</span>
+              </div>
               <p className="repair-note">{item.detail || item.code || '不满足无损修复条件'}</p>
             </li>)}
           </ul>}
         </section>
 
-        <section>
+        <section className="repair-dialog-policy">
           <h3>执行与备份策略</h3>
-          <p className="repair-note">调度：现在排队 · 低优先级（单并发，全天可运行，系统忙时自动让出）；未启用低峰窗口，若管理员启用了窗口则等待窗口内执行。</p>
-          <p className="repair-note">备份位置：原片同卷受保护目录（<code>.javsp-repair/&lt;任务ID&gt;/</code>，权限 0700/0600；不对外提供下载）。</p>
-          <p className="repair-note">{autoDelete ? repairDefaultNotice : repairRetainNotice}</p>
+          <dl className="repair-dialog-facts">
+            <div><dt>调度</dt><dd>现在排队 · 低优先级（单并发；全天可运行，系统忙时自动让出）</dd></div>
+            <div><dt>备份</dt><dd>原片同卷受保护目录（<code>.javsp-repair/&lt;任务ID&gt;/</code>，权限 0700/0600；不对外提供下载）</dd></div>
+          </dl>
+          <p className="repair-dialog-notice">{autoDelete ? repairDefaultNotice : repairRetainNotice}</p>
           {requirePlayback && <p className="repair-note">策略要求修复后由管理员在飞牛确认实际直放（非转码）并通过确认后，才会执行备份删除。</p>}
         </section>
 
-        {eligible.length > 0 ? <section aria-label="确认项">
+        {eligible.length > 0 ? <section className="repair-confirm-box" aria-label="确认项">
+          <h3><ShieldCheck size={15} aria-hidden /> 执行前确认</h3>
           <label className="repair-check">
             <input type="checkbox" checked={stopped} onChange={event => setStopped(event.target.checked)} />
             <span>我已停止该片的播放、下载和整理，并确认当前没有外部写入（确认停播）</span>
@@ -143,15 +150,15 @@ export function RepairDialog({ filmIds, onClose, onCreated }: {
             <span>{repairAutoDeleteConsent}</span>
           </label>}
           {submitError != null && <p className="repair-error-text" role="alert">提交失败：{errorMessage(submitError)}</p>}
-          <div className="repair-actions">
+          <div className="repair-actions repair-dialog-actions">
             <Button className="primary" onClick={submit} disabled={!canSubmit}>
               {submitting ? '正在提交…' : `确认修复 ${eligible.length} 个`}
             </Button>
             <Button onClick={() => { if (!submitting) onClose(); }} disabled={submitting}>取消</Button>
           </div>
-        </section> : <section>
+        </section> : <section className="repair-confirm-box">
           <p className="repair-note">当前选择没有可无损修复的影片；请返回清单检查原因，或取消后重新选择高风险视频。</p>
-          <div className="repair-actions"><Button onClick={onClose}>关闭</Button></div>
+          <div className="repair-actions repair-dialog-actions"><Button onClick={onClose}>关闭</Button></div>
         </section>}
       </>}
     </div>

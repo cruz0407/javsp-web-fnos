@@ -9,9 +9,14 @@ import {
   compatCodecLabel,
   compatItemReason,
   compatMethodLabel,
+  compatItemFilmId,
+  compatRiskSummary,
   compatStateLabel,
   compatTimeLabel,
+  filterRiskyCompatItems,
   matchesCompatFilter,
+  riskyCompatItems,
+  sortCompatItems,
   type VideoCompatItem,
   type VideoCompatSnapshot,
 } from '../src/video-compat.ts';
@@ -104,4 +109,20 @@ test('labels describe codec, method, state and fallback reason', () => {
 
 test('film compatibility path encodes the film id', () => {
   assert.equal(compatibilityFilmPath('media-abc/01'), '/api/library/video-compatibility?film_id=media-abc%2F01');
+});
+
+test('high-risk list only surfaces risky items with search and sort helpers', () => {
+  assert.deepEqual(riskyCompatItems(snapshot).map(item => item.film_id), ['film-risky']);
+  assert.deepEqual(filterRiskyCompatItems(snapshot.items, '').map(item => item.film_id), ['film-risky']);
+  assert.equal(filterRiskyCompatItems(snapshot.items, 'DEMO-001').length, 1);
+  assert.equal(filterRiskyCompatItems(snapshot.items, '正常影片').length, 0);
+  assert.equal(filterRiskyCompatItems(snapshot.items, '风险').length, 1);
+  assert.equal(compatItemFilmId(risky), 'film-risky');
+  assert.equal(compatItemFilmId(item({ film_id: '', film_ids: ['alias-only'] })), 'alias-only');
+  assert.match(compatRiskSummary(risky), /缺少 ctts 且含 B 帧/);
+  const unsorted = [item({ film_id: 'b', title: '乙', checked_at: '2026-01-01T00:00:00Z' }),
+    item({ film_id: 'a', title: '甲', checked_at: '2026-02-01T00:00:00Z' })];
+  assert.deepEqual(sortCompatItems(unsorted, 'risk').map(entry => entry.film_id), ['b', 'a']);
+  assert.deepEqual(sortCompatItems(unsorted, 'recent').map(entry => entry.film_id), ['a', 'b']);
+  assert.deepEqual(sortCompatItems([...unsorted].reverse(), 'title').map(entry => entry.film_id), ['a', 'b']);
 });

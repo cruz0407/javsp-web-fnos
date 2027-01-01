@@ -133,10 +133,24 @@ async function login(page, username, password) {
   await page.getByRole('heading', { name: '影片库', exact: true }).waitFor({ timeout: 10000 });
 }
 
-async function shot(page, name) {
+async function shot(page, name, fullPage = true) {
   if (!output) return;
+  await page.evaluate(async () => {
+    for (const img of document.images) img.loading = 'eager';
+    await Promise.all([...document.images].map(img => img.complete ? Promise.resolve()
+      : new Promise(resolve => {
+        img.addEventListener('load', resolve, { once: true });
+        img.addEventListener('error', resolve, { once: true });
+        setTimeout(resolve, 1500);
+      })));
+  });
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  });
+  await page.waitForTimeout(50);
   await fsp.mkdir(output, { recursive: true });
-  await page.screenshot({ path: path.join(output, `${name}.png`), animations: 'disabled', fullPage: true });
+  await page.screenshot({ path: path.join(output, `${name}.png`), animations: 'disabled', fullPage });
 }
 
 async function assertNoOverflow(page, label) {
@@ -255,7 +269,7 @@ async function main() {
     assert.equal(await adminPage.locator('.sidebar nav a', { hasText: '转换与修复' }).count(), 1);
     await adminPage.goto(`${origin}/next#/compatibility`);
     await adminPage.locator('.compat-item').first().waitFor({ timeout: 15000 });
-    await adminPage.getByText('修复功能未启用（默认关闭，可由管理员开启）').waitFor({ timeout: 10000 });
+    await adminPage.getByText('修复功能未启用（默认关闭，管理员可开启）').waitFor({ timeout: 10000 });
     assert.equal(await adminPage.locator('.compat-item input[type=checkbox]').count(), 0, 'no repair selection before queue enabled');
     assert.equal(await adminPage.getByRole('button', { name: '无损修复' }).count(), 0);
 
@@ -290,9 +304,64 @@ async function main() {
     await assertContrast(adminPage, ['.repair-stat > strong', '.repair-note', '.repair-chip-info'], 'repairs-light');
     await shot(adminPage, 'repairs-policy-light-1440');
 
-    // A) Auto-delete success: repair high-2997 via compatibility multi-select dialog.
+    // Film detail deep link opens the merged workspace with that film preselected.
+    await adminPage.goto(`${origin}/next#/film/repair-risky-main`);
+    await adminPage.locator('.film-compat-alert').waitFor({ timeout: 10000 });
+    await adminPage.locator('.film-compat-alert').getByRole('link', { name: '在转换与修复中查看' }).click();
+    await adminPage.getByRole('heading', { name: '转换与修复', exact: true }).waitFor({ timeout: 10000 });
+    await adminPage.waitForURL(/\/next#\/repairs\?film=repair-risky-main/, { timeout: 10000 });
+    await adminPage.locator('.compat-card-selected').waitFor({ timeout: 10000 });
+    assert.match(await adminPage.locator('.compat-selected-count').innerText(), /已选 1 个/);
+    assert.match(await adminPage.locator('.compat-item[data-selected="true"]').innerText(), /远山待修片/);
+    await adminPage.locator('.compat-item[data-selected="true"] input[type=checkbox]').uncheck();
+    await adminPage.locator('.compat-card-selected').waitFor({ state: 'detached', timeout: 5000 });
+
+    // 333 merged workspace: cover wall is the primary area, selection bar & concise dialog.
     await adminPage.goto(`${origin}/next#/compatibility`);
+    await adminPage.getByRole('heading', { name: '转换与修复', exact: true }).waitFor({ timeout: 10000 });
+    assert.match(adminPage.url(), /#\/repairs/, 'admin compatibility route enters the merged workspace');
     await adminPage.locator('.compat-item').first().waitFor({ timeout: 15000 });
+    await adminPage.getByText('全选高风险').waitFor({ timeout: 10000 });
+    await adminPage.locator('.compat-item[data-film-id="repair-risky-high"]').scrollIntoViewIfNeeded();
+    await adminPage.waitForFunction(() => {
+      const img = document.querySelector('.compat-item[data-film-id="repair-risky-high"] .film-cover img');
+      return Boolean(img && img.complete && img.naturalWidth > 0);
+    }, null, { timeout: 10000 });
+    const mergedCovers = await adminPage.evaluate(() => {
+      const card = document.querySelector('.compat-item[data-film-id="repair-risky-high"]');
+      const img = card?.querySelector('.film-cover img');
+      return { src: img?.getAttribute('src') || '', width: img?.naturalWidth || 0, title: card?.querySelector('.compat-item-title')?.textContent || '' };
+    });
+    assert.match(mergedCovers.src, /\/api\/tasks\/repair-risky-high\/cover\/0/, 'merged wall loads covers through the existing artwork API');
+    assert.ok(mergedCovers.width > 0, 'cover poster rendered');
+    assert.match(mergedCovers.title, /海岸待修片/);
+    await assertContrast(adminPage, ['.compat-item-title a', '.compat-reason', '.compat-code', '.compat-chip-risk', '.compat-status-risk', '.compat-badge-risk'], 'merged-light');
+    await shot(adminPage, 'redesign-merged-light-1440');
+    const preRow = adminPage.locator('.compat-item', { hasText: 'DEMO-701' });
+    await preRow.locator('input[type=checkbox]').check();
+    await adminPage.locator('.compat-card-selected').waitFor({ timeout: 5000 });
+    assert.match(await adminPage.locator('.compat-selected-count').innerText(), /已选 1 个/);
+    assert.match(await adminPage.locator('.compat-item[data-selected="true"]').innerText(), /海岸待修片/);
+    await assertContrast(adminPage, ['.compat-selected-count', '.compat-chip-risk'], 'merged-selected-light');
+    await shot(adminPage, 'redesign-selected-light-1440');
+    await adminPage.getByRole('button', { name: /无损修复所选 \(1\)/ }).click();
+    const previewDialog = adminPage.locator('.repair-dialog');
+    await previewDialog.waitFor({ timeout: 15000 });
+    await previewDialog.getByText(/帧率 2997\/100/).waitFor({ timeout: 20000 });
+    await shot(adminPage, 'redesign-dialog-light-1440', false);
+    await adminPage.setViewportSize({ width: 390, height: 844 });
+    await assertNoOverflow(adminPage, 'dialog-light-390');
+    await shot(adminPage, 'redesign-dialog-light-390', false);
+    await adminPage.setViewportSize({ width: 320, height: 568 });
+    await assertNoOverflow(adminPage, 'dialog-light-320');
+    await shot(adminPage, 'redesign-dialog-light-320', false);
+    await adminPage.setViewportSize({ width: 1440, height: 900 });
+    await previewDialog.getByRole('button', { name: '关闭确认框' }).click();
+    await adminPage.locator('.repair-dialog').waitFor({ state: 'detached', timeout: 5000 });
+    await preRow.locator('input[type=checkbox]').uncheck();
+    await adminPage.locator('.compat-card-selected').waitFor({ state: 'detached', timeout: 5000 });
+
+    // A) Auto-delete success: repair high-2997 via the multi-select dialog.
     await adminPage.getByText('全选高风险').waitFor({ timeout: 10000 });
     const highRow = adminPage.locator('.compat-item', { hasText: 'DEMO-701' });
     await highRow.locator('input[type=checkbox]').check();
@@ -314,7 +383,18 @@ async function main() {
     await adminPage.getByRole('button', { name: '详情' }).first().click();
     await adminPage.getByText(/本次临时原片备份已/).waitFor({ timeout: 10000 });
     assert.equal(await adminPage.getByRole('button', { name: /恢复原片|清理备份/ }).count(), 0, 'deleted backup hides restore/cleanup');
+    const jobRow = adminPage.locator('[data-job-id]').first();
+    assert.match(await jobRow.locator('.repair-job-film').innerText(), /海岸待修片/, 'queue row shows the film title');
+    await jobRow.scrollIntoViewIfNeeded();
+    await adminPage.waitForFunction(() => {
+      const img = document.querySelector('[data-job-id] .film-cover img');
+      return Boolean(img && img.complete && img.naturalWidth > 0);
+    }, null, { timeout: 10000 });
+    const jobCover = await jobRow.locator('.film-cover img').evaluate(img => ({ src: img.getAttribute('src') || '', width: img.naturalWidth || 0 }));
+    assert.match(jobCover.src, /\/api\/tasks\/repair-risky-high\/cover\/0/, 'queue row reuses the film poster');
+    assert.ok(jobCover.width > 0, 'queue row cover image renders');
     await shot(adminPage, 'repairs-success-light-1440');
+    await shot(adminPage, 'redesign-queue-light-1440');
     await pollCompat(adminContext.request, s => s.summary.risky === 2, 'risky count after auto-delete repair');
 
     // B) Retained mode: repair main-30000 via film detail entry; restore; then retained+cleanup.
@@ -331,6 +411,8 @@ async function main() {
     assert.equal(jobB.backup_state, 'ready');
     await adminPage.goto(`${origin}/next#/repairs?batch=${batchB}&tab=backups`);
     await adminPage.locator('[data-job-status="success_retained"]').waitFor({ timeout: 15000 });
+    assert.match(await adminPage.locator('[data-job-status="success_retained"] .repair-job-film').first().innerText(), /远山待修片/);
+    await shot(adminPage, 'redesign-backups-light-1440');
     await adminPage.getByRole('button', { name: '详情' }).first().click();
     // Restore (second confirmation inline).
     await adminPage.getByRole('button', { name: '恢复原片' }).click();
@@ -424,7 +506,12 @@ async function main() {
       return false;
     });
     await oldApiPage.goto(`${origin}/next#/repairs`);
-    await oldApiPage.getByText('当前后端不支持转换与修复').waitFor({ timeout: 10000 });
+        try {
+      await oldApiPage.getByText('当前后端不支持转换与修复').waitFor({ timeout: 10000 });
+    } catch (error) {
+      console.error('old api debug:', (await oldApiPage.locator('main').innerText()).slice(0, 1500), 'url=', oldApiPage.url());
+      throw error;
+    }
     await oldApiPage.goto(`${origin}/next#/compatibility`);
     await oldApiPage.locator('.compat-item').first().waitFor({ timeout: 15000 });
     assert.equal(await oldApiPage.locator('.compat-item input[type=checkbox]').count(), 0, 'old backend hides repair controls');
@@ -534,8 +621,39 @@ async function main() {
       await installRoutes(page, assets, logo);
       await page.goto(`${origin}/next#/repairs`);
       await page.locator('.repair-summary-grid').waitFor({ timeout: 15000 });
+      await page.locator('.compat-item').first().waitFor({ timeout: 15000 });
       await assertNoOverflow(page, `${prefix}-repairs`);
-      await assertContrast(page, ['.repair-stat > strong', '.repair-note', '.repair-chip-info'], `${prefix}-repairs`);
+      await assertContrast(page, [
+        '.repair-stat > strong', '.repair-note', '.repair-chip-info',
+        '.compat-item-title a', '.compat-reason', '.compat-code', '.compat-chip-risk',
+        '.compat-status-risk', '.compat-badge-risk', '.compat-selected-count',
+      ], `${prefix}-repairs`);
+      // Keyboard focus stays visible (global :focus-visible ring, never an underline).
+      await page.keyboard.press('Tab');
+      const focusState = await page.evaluate(() => {
+        const element = document.activeElement;
+        if (!element) return null;
+        const style = getComputedStyle(element);
+        return { tag: element.tagName, outline: style.outlineStyle, width: style.outlineWidth };
+      });
+      assert.ok(focusState && focusState.outline !== 'none' && parseFloat(focusState.width) > 0,
+        `${prefix}: focus outline missing ${JSON.stringify(focusState)}`);
+      if (viewport.width <= 820) {
+        const small = await page.evaluate(() => {
+          const selectors = ['.compat-select', '.compat-card-actions .button', '.compat-select-all', '.repair-toggle',
+            '.repair-toolbar-group .button', '.repair-tabs .button', '.compat-actions .button'];
+          const out = [];
+          for (const selector of selectors) {
+            for (const element of document.querySelectorAll(selector)) {
+              const rect = element.getBoundingClientRect();
+              if (rect.width === 0 && rect.height === 0) continue;
+              if (rect.height < 43.5) out.push({ selector, height: Math.round(rect.height * 10) / 10, text: (element.textContent || '').trim().slice(0, 16) });
+            }
+          }
+          return out;
+        });
+        assert.deepEqual(small, [], `${prefix}: touch targets below 44px: ${JSON.stringify(small)}`);
+      }
       await shot(page, `repairs-${prefix}`);
       await page.goto(`${origin}/next#/compatibility`);
       await page.locator('.compat-item').first().waitFor({ timeout: 15000 });
@@ -543,15 +661,19 @@ async function main() {
       await shot(page, `compatibility-repair-${prefix}`);
       await context.close();
     };
+    await capture({ width: 1440, height: 900 }, 'light', 'light-1440');
     await capture({ width: 1440, height: 900 }, 'dark', 'dark-1440');
+    await capture({ width: 768, height: 1024 }, 'light', 'tablet-light-768');
+    await capture({ width: 768, height: 1024 }, 'dark', 'tablet-dark-768');
     await capture({ width: 390, height: 844 }, 'light', 'mobile-light-390');
     await capture({ width: 390, height: 844 }, 'dark', 'mobile-dark-390');
-    await capture({ width: 320, height: 700 }, 'light', 'mobile-light-320');
+    await capture({ width: 320, height: 568 }, 'light', 'mobile-light-320');
+    await capture({ width: 320, height: 568 }, 'dark', 'mobile-dark-320');
 
     await adminContext.close();
     await operatorContext.close();
     assert.deepEqual(failures, [], 'page errors');
-    console.log('repair center browser check passed: queue toggle, dialog confirmations, auto-delete/retain, cleanup/restore, failure retry, reload batch view, operator denial, old API degrade, states, light/dark/mobile');
+    console.log('repair center browser check passed: merged cover wall, selection/dialog, queue toggle, dialog confirmations, auto-delete/retain, cleanup/restore, failure retry, reload batch view, operator denial, old API degrade, states, focus/touch, light/dark/tablet/mobile');
   } finally {
     await browser.close().catch(() => {});
     await server.stop();

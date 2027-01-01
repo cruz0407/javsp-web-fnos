@@ -178,7 +178,7 @@ export function isActiveJob(job: RepairJob): boolean {
 }
 
 export const actionLabels: Record<string, string> = {
-  pause: '暂停', resume: '回复', cancel: '取消', retry: '重试', restore: '恢复原片', cleanup: '清理备份',
+  pause: '暂停', resume: '恢复', cancel: '取消', retry: '重试', restore: '恢复原片', cleanup: '清理备份',
   confirm_playback: '确认实际直放通过', retry_refresh: '重试刷新',
 };
 

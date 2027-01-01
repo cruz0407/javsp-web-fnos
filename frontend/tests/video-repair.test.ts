@@ -49,6 +49,7 @@ test('formatting and labels are stable', () => {
   assert.equal(statusTone('failed'), 'danger');
   assert.equal(statusTone('success'), 'ok');
   assert.equal(actionLabel('restore'), '恢复原片');
+  assert.equal(actionLabel('resume'), '恢复');
   assert.equal(requiresConfirm('cleanup'), true);
   assert.equal(requiresConfirm('pause'), false);
   assert.equal(batchSummaryLabel('partial'), '部分完成');

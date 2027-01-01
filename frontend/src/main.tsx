@@ -80,7 +80,7 @@ const sessionKey = ['session'];
  * detail URL can change without the list unmounting or refetching; leaving the
  * library/film pair unmounts it and the next entry behaves like a fresh page.
  */
-function LibraryStack() {
+function LibraryStack({ admin }: { admin: boolean }) {
   const location = useLocation();
   const filmDetail = Boolean(useMatch('/film/:id'));
   const libraryPath = location.pathname === '/library';
@@ -103,7 +103,7 @@ function LibraryStack() {
     {list && <div className="library-view" data-paused={filmDetail ? 'true' : undefined}
       inert={filmDetail} aria-hidden={filmDetail || undefined}>
       <Suspense fallback={<State title="正在加载页面" mode="loading" />}>
-        <Library key={list.generation} location={list.location} active={!filmDetail} />
+        <Library key={list.generation} location={list.location} active={!filmDetail} admin={admin} />
       </Suspense>
     </div>}
     <Suspense fallback={<State title="正在加载页面" mode="loading" />}><Outlet /></Suspense>
@@ -184,6 +184,7 @@ function Layout({ user, signOut }: { user: User; signOut: () => void }) {
         : location.pathname.split('/').slice(0, 2).join('/');
   const imageSearch = useApi<ImageSearchSettings>(imageSearchSettingsPath);
   const page = links.find(link => link.to === active)?.name;
+  const pageTitle = location.pathname === '/compatibility' ? '播放兼容性' : page;
   const accessible = navigationLinks(links, user.role, imageSearchNavigationVisible(imageSearch.data, imageSearch.error));
   const lastPath = useRef(location.pathname);
   const logout = useMutation({
@@ -192,8 +193,8 @@ function Layout({ user, signOut }: { user: User; signOut: () => void }) {
   });
 
   useEffect(() => {
-    document.title = `${isFilm ? '影片详情' : isTask ? '整理任务' : page ?? '影片库'} · JavSP WEB`;
-  }, [isFilm, isTask, page]);
+    document.title = `${isFilm ? '影片详情' : isTask ? '整理任务' : pageTitle ?? '影片库'} · JavSP WEB`;
+  }, [isFilm, isTask, pageTitle]);
 
   useLayoutEffect(() => {
     if (lastPath.current === location.pathname) return;
@@ -266,7 +267,7 @@ function App() {
   return <Routes>
     <Route element={<Layout user={session.data} signOut={() => { setExpired(false); signOut(); }} />}>
       <Route index element={<Navigate to="/library" replace />} />
-      <Route element={<LibraryStack />}>
+      <Route element={<LibraryStack admin={session.data.role === 'admin'} />}>
         <Route path="library" element={null} />
         <Route path="film/:id" element={<Film admin={session.data.role === 'admin'} />} />
       </Route>

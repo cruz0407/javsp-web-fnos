@@ -144,6 +144,20 @@ async function login(page, username, password) {
 
 async function shot(page, name) {
   if (!output) return;
+  await page.evaluate(async () => {
+    for (const img of document.images) img.loading = 'eager';
+    await Promise.all([...document.images].map(img => img.complete ? Promise.resolve()
+      : new Promise(resolve => {
+        img.addEventListener('load', resolve, { once: true });
+        img.addEventListener('error', resolve, { once: true });
+        setTimeout(resolve, 1500);
+      })));
+  });
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  });
+  await page.waitForTimeout(50);
   await fsp.mkdir(output, { recursive: true });
   await page.screenshot({ path: path.join(output, `${name}.png`), animations: 'disabled', fullPage: true });
 }
@@ -226,38 +240,53 @@ async function main() {
     await shot(adminPage, 'library-light-1440');
     await assertNoOverflow(adminPage, 'library-light');
 
-    // Open the problem list from the library entry.
+    // Open the merged conversion & repair workspace from the library entry.
     await adminPage.locator('.compat-entry').click();
-    await adminPage.getByRole('heading', { name: '播放兼容性', exact: true }).waitFor();
+    await adminPage.getByRole('heading', { name: '转换与修复', exact: true }).waitFor();
+    assert.match(adminPage.url(), /#\/repairs/, 'admin entry opens the merged workspace');
     await adminPage.locator('.compat-item').first().waitFor();
-    assert.equal(await adminPage.locator('.compat-item').count(), 2);
+    assert.equal(await adminPage.locator('.compat-item').count(), 2, 'only the two high-risk films are listed');
     assert.match(await adminPage.locator('.compat-item-title').first().innerText(), /风险片/);
     assert.match(await adminPage.locator('.compat-item').first().innerText(), /高风险：缺 ctts \+ B 帧/);
     assert.match(await adminPage.locator('.compat-item').first().innerText(), /检测到 B 帧/);
     assert.match(await adminPage.locator('.compat-item').first().innerText(), /DEMO-501\.mp4/);
     assert.equal(await adminPage.locator('.compat-rescan').count(), 1);
-    assert.equal(await adminPage.locator('.compat-stat').count(), 4);
+    assert.equal(await adminPage.locator('.compat-stat').count(), 2);
     assert.match(await adminPage.locator('.compat-summary').innerText(), /已检测视频\s*6/);
     assert.match(await adminPage.locator('.compat-summary').innerText(), /高风险\s*2/);
+    // Cover posters reuse the authenticated artwork endpoint; titles are visible under each poster.
+    const coverState = await adminPage.evaluate(() => {
+      const card = document.querySelector('.compat-item[data-film-id="compat-risky-h264"]');
+      const img = card?.querySelector('.film-cover img');
+      return { src: img?.getAttribute('src') || '', width: img?.naturalWidth || 0, title: card?.querySelector('.compat-item-title')?.textContent || '' };
+    });
+    assert.match(coverState.src, /\/api\/tasks\/compat-risky-h264\/cover\/0/, 'card uses the existing cover artwork endpoint');
+    assert.ok(coverState.width > 0, 'cover image loads in the real browser');
+    assert.match(coverState.title, /风险片/);
+    // The list is scoped to high-risk films only: no other-type tabs or rows.
+    assert.equal(await adminPage.getByRole('button', { name: /仅缺 ctts/ }).count(), 0, 'no missing-ctts-only filter tab');
+    assert.equal(await adminPage.getByRole('button', { name: /跳过与异常/ }).count(), 0, 'no skipped filter tab');
+    assert.equal(await adminPage.getByRole('button', { name: /^全部/ }).count(), 0, 'no all-types filter tab');
+    const wallText = await adminPage.locator('.compat-list').innerText();
+    for (const other of ['DEMO-503', 'DEMO-504', 'DEMO-505', 'DEMO-506']) {
+      assert.ok(!wallText.includes(other), `non-high-risk entry ${other} must not appear in the list`);
+    }
     await assertNoOverflow(adminPage, 'compatibility-light');
     await assertContrast(adminPage, ['.compat-chip-risk', '.compat-item-risk .compat-reason', '.compat-stat-danger > strong'], 'compatibility-light');
     await shot(adminPage, 'compatibility-light-1440');
 
-    // Filters keep the high-risk list separate from missing-ctts-only and skipped items.
-    await adminPage.getByRole('button', { name: /^仅缺 ctts/ }).click();
+    // Search narrows the high-risk wall; list view keeps poster + title; clearing restores both.
+    await adminPage.getByLabel('搜索高风险影片').fill('DEMO-502');
     await adminPage.waitForFunction(() => document.querySelectorAll('.compat-item').length === 1);
-    assert.match(await adminPage.locator('.compat-item').innerText(), /缺 ctts 但无 B 帧/);
-    assert.doesNotMatch(await adminPage.locator('.compat-item').innerText(), /高风险/);
-    await adminPage.getByRole('button', { name: /^跳过与异常/ }).click();
+    assert.match(await adminPage.locator('.compat-item').innerText(), /远山风险片/);
+    await adminPage.getByLabel('搜索高风险影片').fill('');
     await adminPage.waitForFunction(() => document.querySelectorAll('.compat-item').length === 2);
-    const otherText = await adminPage.locator('.compat-list').innerText();
-    assert.match(otherText, /路径不存在/);
-    assert.match(otherText, /已跳过/);
-    await adminPage.getByRole('button', { name: /^全部/ }).click();
-    await adminPage.waitForFunction(() => document.querySelectorAll('.compat-item').length === 6);
-    await shot(adminPage, 'compatibility-all-light-1440');
-    await adminPage.getByRole('button', { name: /^高风险/ }).click();
-    await adminPage.waitForFunction(() => document.querySelectorAll('.compat-item').length === 2);
+    await adminPage.getByRole('button', { name: '列表', exact: true }).click();
+    await adminPage.locator('.compat-list[data-view="list"]').waitFor();
+    assert.equal(await adminPage.locator('.compat-item').count(), 2);
+    await shot(adminPage, 'compatibility-list-light-1440');
+    await adminPage.getByRole('button', { name: '封面', exact: true }).click();
+    await adminPage.locator('.compat-list[data-view="grid"]').waitFor();
 
     // Film detail: high-risk warning with text + icon; missing-ctts-only is not high risk.
     await adminPage.goto(`${origin}/next#/film/compat-risky-h264`);
@@ -313,8 +342,13 @@ async function main() {
       await context.close();
     }
     await capture({ width: 1440, height: 900 }, 'dark', 'dark-1440');
+    await capture({ width: 1440, height: 900 }, 'light', 'light-1440');
+    await capture({ width: 768, height: 1024 }, 'light', 'tablet-light-768');
+    await capture({ width: 768, height: 1024 }, 'dark', 'tablet-dark-768');
     await capture({ width: 390, height: 844 }, 'light', 'mobile-light-390');
     await capture({ width: 390, height: 844 }, 'dark', 'mobile-dark-390');
+    await capture({ width: 320, height: 568 }, 'light', 'mobile-light-320');
+    await capture({ width: 320, height: 568 }, 'dark', 'mobile-dark-320');
 
     // Rescan: repair one risky file, force a rescan and verify the cache/UI update.
     const repaired = path.join(server.dataDir, 'media', 'DEMO-501', 'DEMO-501.mp4');
@@ -351,12 +385,22 @@ async function main() {
     await login(operatorPage, 'compat-viewer', 'viewer-pass');
     await operatorPage.waitForFunction(() => document.querySelector('.compat-entry'), null, { timeout: 15000 });
     await operatorPage.goto(`${origin}/next#/compatibility`);
+    await operatorPage.getByRole('heading', { name: '播放兼容性', exact: true }).waitFor();
     await operatorPage.locator('.compat-item').first().waitFor();
+    assert.equal(await operatorPage.locator('.compat-item').count(), 1, 'operator sees only the remaining high-risk film');
     assert.equal(await operatorPage.locator('.compat-rescan').count(), 0, 'operator must not see rescan');
     assert.match(await operatorPage.locator('.compat-note').first().innerText(), /仅管理员可操作/);
     assert.equal(await operatorPage.locator('.compat-path').count(), 0, 'operator must not see paths');
+    assert.equal(await operatorPage.locator('.compat-item input[type=checkbox]').count(), 0, 'operator has no repair selection');
+    assert.equal(await operatorPage.getByRole('button', { name: /无损修复|修复队列/ }).count(), 0, 'operator has no repair actions');
     assert.doesNotMatch(await operatorPage.locator('.compat-panel').innerText(), /\.mp4/);
+    const operatorWall = await operatorPage.locator('.compat-list').innerText();
+    assert.match(operatorWall, /DEMO-502/);
+    assert.doesNotMatch(operatorWall, /DEMO-503|DEMO-504|DEMO-505|DEMO-506/);
     await shot(operatorPage, 'compatibility-operator-light-1440');
+    await operatorPage.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+    await shot(operatorPage, 'compatibility-operator-dark-1440');
+    await operatorPage.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
 
     // Loading/empty/error/zero-risk states via isolated API overrides.
     async function statePage(handler) {
@@ -424,9 +468,34 @@ async function main() {
     }));
     await zeroRisk.goto(`${origin}/next#/compatibility`);
     await zeroRisk.getByText('未发现高风险视频').waitFor();
-    await zeroRisk.getByRole('button', { name: '查看全部检测结果' }).click();
-    await zeroRisk.waitForFunction(() => document.querySelectorAll('.compat-item').length === 1);
+    assert.match(await zeroRisk.locator('.state').innerText(), /只展示该类型/);
+    await zeroRisk.getByRole('button', { name: '刷新状态' }).click();
+    await zeroRisk.getByText('未发现高风险视频').waitFor();
+    assert.equal(await zeroRisk.locator('.compat-item').count(), 0, 'non-high-risk items are not listed');
     await zeroRisk.close();
+
+    // A risky film without local artwork falls back to the JavSP placeholder, never an unrelated image.
+    const riskyNoCover = {
+      film_id: 'film-no-cover', film_ids: ['film-no-cover'], title: '无封面风险片', dvdid: 'DEMO-901',
+      state: 'ok', reason: '缺少 ctts 且检测到 B 帧', missing_ctts: true, has_b_frames: true, risk: true,
+      risk_label: '直放兼容性：缺 ctts + B 帧，可能抽搐', container: 'mp4', video_codec: 'h264',
+      detect_method: 'slice_scan_b', checked_at: new Date().toISOString(), size: 100, mtime_ns: 1,
+    };
+    const noCover = await statePage(route => route.fulfill({
+      json: {
+        summary: { ...emptySummary, total: 1, checked: 1, risky: 1, b_frames: 1 },
+        scan: { ...emptyScan, total: 1, checked: 1, risky: 1 },
+        generated_at: new Date().toISOString(),
+        items: [riskyNoCover],
+      },
+    }));
+    await noCover.goto(`${origin}/next#/compatibility`);
+    await noCover.locator('.compat-item').waitFor({ timeout: 10000 });
+    await noCover.locator('.compat-item .film-cover-placeholder img[src="/assets/javsp-logo.png"]').waitFor({ timeout: 10000 });
+    assert.match(await noCover.locator('.compat-item .film-cover-placeholder').innerText(), /暂无封面/);
+    assert.equal(await noCover.locator('.compat-item .film-cover-placeholder img').count(), 1, 'only the JavSP mark is shown');
+    await shot(noCover, 'compatibility-placeholder-light-1440');
+    await noCover.close();
 
     // Delayed response verifies the initial loading state.
     const pending = await statePage(async route => {
@@ -436,15 +505,16 @@ async function main() {
       });
     });
     await pending.goto(`${origin}/next#/compatibility`, { waitUntil: 'domcontentloaded' });
-    await pending.locator('.state-loading').waitFor({ timeout: 3000 });
-    assert.match(await pending.locator('.state-loading').innerText(), /正在读取播放兼容性检测结果/);
+    const pendingText = pending.getByText('正在读取播放兼容性检测结果');
+    await pendingText.waitFor({ timeout: 3000 });
+    assert.ok(await pendingText.evaluate(element => Boolean(element.closest('.state-loading'))), 'loading state uses .state-loading');
     await pending.getByText('还没有可检测的视频').waitFor({ timeout: 5000 });
     await pending.close();
 
     await operatorContext.close();
     await adminContext.close();
     assert.deepEqual(failures, [], 'page errors');
-    console.log('video compatibility browser check passed: risk badges, problem list, filters, film detail, rescan, permissions, states, light/dark/mobile');
+    console.log('video compatibility browser check passed: risk badges, high-risk cover wall, search/view, film detail, rescan, operator readonly, states, light/dark/tablet/mobile');
   } finally {
     await browser.close().catch(() => {});
     await server.stop();
