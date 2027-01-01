@@ -76,7 +76,7 @@ func linuxOps(root string, rootFD int) fsOps {
 		if err != nil {
 			return nil, err
 		}
-		openFlags := uint64(unix.O_RDONLY | unix.O_CLOEXEC | unix.O_NOFOLLOW)
+		openFlags := uint64(unix.O_RDONLY | unix.O_CLOEXEC | unix.O_NOFOLLOW | unix.O_NONBLOCK)
 		resolveFlags := uint64(unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_MAGICLINKS | unix.RESOLVE_NO_XDEV)
 		fd, oerr := unix.Openat2(rootFD, clean, &unix.OpenHow{Flags: openFlags, Resolve: resolveFlags})
 		if oerr != nil {
@@ -111,16 +111,15 @@ func linuxOps(root string, rootFD int) fsOps {
 		if st.Mode&(unix.S_ISUID|unix.S_ISGID|unix.S_ISVTX) != 0 {
 			return nil, failf(CodeConflict, "源文件包含特殊权限位，已拒绝")
 		}
-		if sz, xerr := unix.Flistxattr(fd, nil); xerr == nil && sz > 0 {
-			return nil, failf(CodeConflict, "源文件包含扩展属性/ACL，无法无损处理")
-		} else if xerr != nil && xerr != unix.EOPNOTSUPP {
-			return nil, failf(CodeConflict, "无法检查源文件扩展属性")
-		}
 		if err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
 			if errors.Is(err, unix.EWOULDBLOCK) {
 				return nil, failf(CodeConflict, "源文件被占用（flock），已停止")
 			}
 			return nil, failf(CodeConflict, "无法锁定源文件")
+		}
+		attrs, err := readXattrs(fd)
+		if err != nil {
+			return nil, err
 		}
 		dir := filepath.Dir(clean)
 		base := filepath.Base(clean)
@@ -158,7 +157,7 @@ func linuxOps(root string, rootFD int) fsOps {
 		if err := unix.Fstatat(parentFD, base, &at, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 			return nil, failf(CodeSourceChanged, "源文件已变化")
 		}
-		if at.Mode&unix.S_IFMT != unix.S_IFREG || at.Dev != st.Dev || at.Ino != st.Ino {
+		if sourceStatFromUnix(at) != sourceStatFromUnix(st) {
 			return nil, failf(CodeSourceChanged, "源文件身份已变化")
 		}
 		if pst.Dev != st.Dev {
@@ -180,7 +179,7 @@ func linuxOps(root string, rootFD int) fsOps {
 			File: os.NewFile(uintptr(fd), base), Path: filepath.Join(root, clean),
 			DirPath: filepath.Join(root, dir), BaseName: base, Relative: clean,
 			Stat: stat, RootID: func() string { id, _ := rootID(); return id }(),
-			fd: fd, parentFD: parentFD, lockHeld: true,
+			fd: fd, parentFD: parentFD, lockHeld: true, xattrs: attrs,
 		}
 		closeFD = false
 		closeParent = false
@@ -365,41 +364,14 @@ func linuxOps(root string, rootFD int) fsOps {
 		return unix.Fsync(work.dirFD)
 	}
 	prepareCandidate := func(work *WorkDir, src *LockedSource, candName string) error {
-		fd, err := unix.Openat(work.dirFD, candName, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-		if err != nil {
-			return failf(CodeBackupFailed, "无法打开候选产物")
-		}
-		defer unix.Close(fd)
-		var st unix.Stat_t
-		if err := unix.Fstat(fd, &st); err != nil || st.Mode&unix.S_IFMT != unix.S_IFREG || st.Size <= 0 {
-			return failf(CodeBackupFailed, "候选产物不是普通文件")
-		}
-		if sz, xerr := unix.Flistxattr(fd, nil); xerr == nil && sz > 0 {
-			return failf(CodeConflict, "候选产物包含扩展属性，已拒绝")
-		}
-		wantMode := src.Stat.Mode & 0o777
-		if wantMode == 0 {
-			wantMode = 0o644
-		}
-		if err := unix.Fchown(fd, int(src.Stat.UID), int(src.Stat.GID)); err != nil {
-			return failf(CodeConflict, "无法保持原文件属主（不申请额外权限）")
-		}
-		if err := unix.Fchmod(fd, wantMode); err != nil {
-			return fsErrno(err)
-		}
-		now := unix.NsecToTimespec(time.Now().UnixNano())
-		if err := unix.UtimesNanoAt(fd, "", []unix.Timespec{now, now}, unix.AT_EMPTY_PATH); err != nil {
-			return fsErrno(err)
-		}
-		return unix.Fsync(fd)
+		return prepareWithAttrs(work, src, candName, unix.NsecToTimespec(time.Now().UnixNano()))
 	}
 	verifyParent := func(src *LockedSource) error {
 		var at unix.Stat_t
 		if err := unix.Fstatat(src.parentFD, src.BaseName, &at, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 			return failf(CodeSourceChanged, "目标文件已变化")
 		}
-		if at.Dev != uint64(src.Stat.Dev) || at.Ino != uint64(src.Stat.Ino) || at.Size != src.Stat.Size ||
-			at.Mtim.Sec*1e9+at.Mtim.Nsec != src.Stat.MTimeNS {
+		if sourceStatFromUnix(at) != src.Stat {
 			return failf(CodeSourceChanged, "目标文件身份或元数据已变化")
 		}
 		var pst unix.Stat_t
@@ -409,12 +381,26 @@ func linuxOps(root string, rootFD int) fsOps {
 		return nil
 	}
 	atomicReplace := func(work *WorkDir, src *LockedSource, candName string) error {
+		fd, err := unix.Openat(work.dirFD, candName, candidateFlags, 0)
+		if err != nil {
+			return failf(CodeConflict, "无法复核待替换文件")
+		}
+		defer unix.Close(fd)
+		var cst unix.Stat_t
+		if unix.Fstat(fd, &cst) != nil || fileMetaFromUnix(cst) != work.prepared || !matchXattrs(fd, src.xattrs) {
+			return failf(CodeConflict, "待替换文件身份或扩展属性/ACL 已变化")
+		}
+		if !matchXattrs(src.fd, src.xattrs) {
+			return failf(CodeSourceChanged, "源文件扩展属性/ACL 已变化")
+		}
 		if err := verifyParent(src); err != nil {
 			return err
 		}
-		var cst unix.Stat_t
 		if err := unix.Fstatat(work.dirFD, candName, &cst, unix.AT_SYMLINK_NOFOLLOW); err != nil || cst.Mode&unix.S_IFMT != unix.S_IFREG {
 			return failf(CodeBackupFailed, "候选产物状态异常")
+		}
+		if fileMetaFromUnix(cst) != work.prepared {
+			return failf(CodeConflict, "待替换文件已变化")
 		}
 		if cst.Dev != uint64(src.Stat.Dev) {
 			return failf(CodeConflict, "候选产物不在同一文件系统（EXDEV）")
@@ -506,26 +492,7 @@ func linuxOps(root string, rootFD int) fsOps {
 		return unix.Close(dstFD)
 	}
 	applySourceAttrs := func(work *WorkDir, src *LockedSource, name string) error {
-		fd, err := unix.Openat(work.dirFD, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-		if err != nil {
-			return failf(CodeBackupFailed, "无法打开恢复副本")
-		}
-		defer unix.Close(fd)
-		if err := unix.Fchown(fd, int(src.Stat.UID), int(src.Stat.GID)); err != nil {
-			return failf(CodeConflict, "无法恢复原文件属主")
-		}
-		mode := src.Stat.Mode & 0o777
-		if mode == 0 {
-			mode = 0o644
-		}
-		if err := unix.Fchmod(fd, mode); err != nil {
-			return fsErrno(err)
-		}
-		ts := unix.NsecToTimespec(src.Stat.MTimeNS)
-		if err := unix.UtimesNanoAt(fd, "", []unix.Timespec{ts, ts}, unix.AT_EMPTY_PATH); err != nil {
-			return fsErrno(err)
-		}
-		return unix.Fsync(fd)
+		return prepareWithAttrs(work, src, name, unix.NsecToTimespec(src.Stat.MTimeNS))
 	}
 	deleteBackup := func(work *WorkDir, backupMeta, targetMeta FileMeta) error {
 		var st unix.Stat_t

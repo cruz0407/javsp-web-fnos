@@ -1,11 +1,13 @@
 package videorepair
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -689,7 +691,9 @@ func (m *Manager) postReplace(ctx context.Context, job *JobRecord, commit *Commi
 	}
 	defer m.fs.Release(targetSrc)
 	targetMeta, err := m.fs.StatTarget(targetSrc)
-	if err != nil || !sameReplacedIdentity(targetMeta, outputMeta) {
+	if err != nil || !sameReplacedIdentity(targetMeta, outputMeta) ||
+		targetMeta.Mode != outputMeta.Mode || targetMeta.UID != outputMeta.UID || targetMeta.GID != outputMeta.GID ||
+		!maps.EqualFunc(targetSrc.xattrs, work.Source.xattrs, bytes.Equal) {
 		m.finishJob(jobID, "needs_attention", map[string]any{
 			"error_code": string(CodeSourceChanged), "error_detail": "正式路径身份与已安装候选不一致，原片备份仍在",
 		})
