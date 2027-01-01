@@ -83,6 +83,8 @@ type Options struct {
 	Version  string
 	Revision string
 
+	// Now is the injectable clock used for request timestamps and for the
+	// Docker runtime re-probe TTL/backoff scheduling.
 	Now     func() time.Time
 	Client  *http.Client
 	Timeout time.Duration
@@ -99,20 +101,34 @@ type Options struct {
 
 // Service holds the validated configuration and the in-memory request state.
 type Service struct {
-	url    string
-	token  string
-	image  string
-	reason string // why the service is unconfigured (never contains the token)
+	url   string
+	token string
+	image string
 
-	mode          string
-	modeReason    string
-	dockerClient  *DockerClient
-	dockerSocket  string
-	hostname      string
-	dockerTimeout time.Duration
-	dockerSelf    dockerContainer
-	dockerRepo    string
-	dockerNote    string
+	// validationReason is why legacy Watchtower env configuration is invalid
+	// (never contains the token). noLegacyEnv reports a clean environment so
+	// the personal default shows only the one-line Compose socket hint.
+	validationReason string
+	noLegacyEnv      bool
+
+	// Docker mode state is guarded by dockerMu because runtime re-probes can
+	// update it while handlers read Status.
+	dockerMu        sync.RWMutex
+	mode            string
+	modeReason      string
+	dockerClient    *DockerClient
+	dockerSocket    string
+	dockerTransport bool
+	hostname        string
+	dockerTimeout   time.Duration
+	dockerSelf      dockerContainer
+	dockerRepo      string
+	dockerNote      string
+	dockerNextProbe time.Time
+
+	// probeMu singleflights runtime Docker probes so concurrent Status calls
+	// share one bounded probe instead of each dialing the daemon.
+	probeMu sync.Mutex
 
 	version   string
 	revision  string
@@ -178,16 +194,20 @@ func New(opts Options) *Service {
 	}
 	switch {
 	case urlReason != "":
-		s.reason = urlReason
+		s.validationReason = urlReason
 	case tokenReason != "":
-		s.reason = tokenReason
+		s.validationReason = tokenReason
 	case imageReason != "":
-		s.reason = imageReason
+		s.validationReason = imageReason
 	default:
 		s.url = base
 		s.token = token
 		s.image = image
 	}
+	// The personal default no longer asks for Watchtower env vars; show only
+	// the one-line Compose socket mount instruction from a clean environment.
+	// Partially supplied legacy env keeps its validation hint.
+	s.noLegacyEnv = strings.TrimSpace(opts.URL) == "" && strings.TrimSpace(opts.Token) == "" && strings.TrimSpace(opts.Image) == ""
 
 	s.hostname = strings.TrimSpace(opts.Hostname)
 	if s.hostname == "" {
@@ -200,34 +220,29 @@ func New(opts Options) *Service {
 	}
 	if socketPath != "" {
 		s.dockerSocket = socketPath
-		if !socketExists(socketPath) && opts.DockerTransport == nil {
+		s.dockerTransport = opts.DockerTransport != nil
+		if !socketExists(socketPath) && !s.dockerTransport {
 			s.modeReason = DockerSocketHint
 		} else {
 			s.dockerClient = newDockerClient(socketPath, 10*time.Minute, opts.DockerTransport)
-			if ctr, ok := s.probeDocker(s.hostname); ok {
+			if ctr, err := s.probeDocker(s.hostname); err == nil {
 				s.mode = ModeDocker
 				s.dockerSelf = ctr
 				s.dockerRepo = selfImageRepo(ctr)
 				s.dockerNote = selfTargetNote(ctr, s.dockerRepo)
+				s.dockerNextProbe = s.now().Add(dockerProbeSuccessTTL)
 			} else {
-				s.modeReason = DockerUnavailableHint
+				// A daemon that is briefly unavailable at container startup
+				// (for example while the host is still booting) is retried at
+				// runtime; a missing socket still requires a Compose change.
+				s.modeReason = dockerProbeHint(err)
+				s.dockerNextProbe = s.now().Add(dockerProbeFailureBackoff)
+				s.logf("docker probe at startup failed: %s", dockerProbeKind(err))
 			}
 		}
 	}
-	if s.mode == "" {
-		if s.watchtowerConfigured() {
-			s.mode = ModeWatchtower
-		} else if s.modeReason != "" {
-			s.reason = s.modeReason
-		} else if strings.TrimSpace(opts.URL) == "" && strings.TrimSpace(opts.Token) == "" && strings.TrimSpace(opts.Image) == "" {
-			// The personal default no longer asks for Watchtower env vars; show
-			// only the one-line Compose socket mount instruction from a clean
-			// environment. Partially supplied legacy env keeps its validation
-			// hint for the retained 301 tests/operators.
-			s.reason = DockerSocketHint
-		} else if s.reason == "" {
-			s.reason = DockerSocketHint
-		}
+	if s.mode == "" && s.watchtowerConfigured() {
+		s.mode = ModeWatchtower
 	}
 	return s
 }
@@ -309,7 +324,56 @@ func (s *Service) Configured() bool {
 	if s == nil {
 		return false
 	}
+	s.dockerMu.RLock()
+	defer s.dockerMu.RUnlock()
+	return s.configuredLocked()
+}
+
+func (s *Service) configuredLocked() bool {
 	return s.mode == ModeDocker || s.mode == ModeWatchtower
+}
+
+// reasonLocked returns the safe hint for the current unconfigured state.
+// Docker probe failures take precedence, then legacy validation hints, and a
+// clean environment falls back to the one-line Compose socket instruction.
+func (s *Service) reasonLocked() string {
+	if s.modeReason != "" {
+		return s.modeReason
+	}
+	if !s.noLegacyEnv && s.validationReason != "" {
+		return s.validationReason
+	}
+	return DockerSocketHint
+}
+
+// currentReason returns the safe unconfigured hint under the Docker lock.
+func (s *Service) currentReason() string {
+	if s == nil {
+		return DockerSocketHint
+	}
+	s.dockerMu.RLock()
+	defer s.dockerMu.RUnlock()
+	return s.reasonLocked()
+}
+
+type dockerStatusSnapshot struct {
+	mode   string
+	reason string
+	self   dockerContainer
+	repo   string
+	note   string
+}
+
+func (s *Service) dockerSnapshot() dockerStatusSnapshot {
+	s.dockerMu.RLock()
+	defer s.dockerMu.RUnlock()
+	return dockerStatusSnapshot{
+		mode:   s.mode,
+		reason: s.reasonLocked(),
+		self:   s.dockerSelf,
+		repo:   s.dockerRepo,
+		note:   s.dockerNote,
+	}
 }
 
 // Status is the browser-visible snapshot. It never contains the token or the
@@ -333,11 +397,15 @@ type Status struct {
 	Hint            string `json:"hint,omitempty"`
 }
 
-// Status returns the current status snapshot.
+// Status returns the current status snapshot. Reading Status retries a
+// previously failed Docker startup probe once its bounded backoff has elapsed,
+// so a daemon that was briefly unavailable during boot recovers without
+// restarting JavSP.
 func (s *Service) Status() Status {
 	if s == nil {
 		return Status{Configured: false, State: StateIdle, Hint: "升级服务未初始化"}
 	}
+	s.refreshDockerIfNeeded()
 	s.mu.Lock()
 	upgrading := s.busy
 	state := s.state
@@ -347,10 +415,11 @@ func (s *Service) Status() Status {
 	if state == "" {
 		state = StateIdle
 	}
+	snap := s.dockerSnapshot()
 	out := Status{
-		Configured:      s.Configured(),
-		Mode:            s.mode,
-		DockerAvailable: s.mode == ModeDocker,
+		Configured:      snap.mode == ModeDocker || snap.mode == ModeWatchtower,
+		Mode:            snap.mode,
+		DockerAvailable: snap.mode == ModeDocker,
 		Version:         s.version,
 		Revision:        s.revision,
 		StartedAt:       s.startedAt.UTC().Format(time.RFC3339Nano),
@@ -358,21 +427,21 @@ func (s *Service) Status() Status {
 		State:           state,
 		Detail:          detail,
 	}
-	switch s.mode {
+	switch snap.mode {
 	case ModeDocker:
-		repo := s.dockerRepo
+		repo := snap.repo
 		if repo == "" {
 			repo = DefaultImage
 		}
 		out.Image = repo
 		out.ImageTag = "latest"
 		out.TargetImage = repo + ":latest"
-		out.ImageID = s.dockerSelf.Image
-		out.TargetNote = s.dockerNote
+		out.ImageID = snap.self.Image
+		out.TargetNote = snap.note
 	case ModeWatchtower:
 		out.Image = s.image
 	default:
-		out.Hint = s.reason
+		out.Hint = snap.reason
 		if out.Hint == "" {
 			out.Hint = DockerSocketHint
 		}
@@ -388,7 +457,7 @@ func (s *Service) Status() Status {
 // trigger exactly once after the HTTP response has been written.
 func (s *Service) Begin() (func(), error) {
 	if !s.Configured() {
-		reason := s.reason
+		reason := s.currentReason()
 		if reason == "" {
 			reason = "缺少升级组件配置"
 		}

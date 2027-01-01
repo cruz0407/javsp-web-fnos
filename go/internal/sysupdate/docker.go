@@ -41,6 +41,21 @@ const (
 	helperNamePrefix = "javsp-self-updater-"
 	helperScriptPath = "/app/scripts/docker_self_update.py"
 	helperSocketDest = "/var/run/docker.sock"
+
+	// Bounded runtime Docker re-probe policy. Startup still probes once; while
+	// running, Status and update entry points retry only after the failure
+	// backoff, and cache a healthy snapshot for the success TTL.
+	dockerProbeTimeout        = 3 * time.Second
+	dockerProbeSuccessTTL     = 30 * time.Second
+	dockerProbeFailureBackoff = 3 * time.Second
+)
+
+var (
+	// Probe failure classifications used only for choosing a fixed hint and a
+	// safe log label; underlying daemon errors are never exposed to browsers.
+	errDockerSocketMissing     = errors.New("docker socket missing")
+	errDockerDaemonUnavailable = errors.New("docker daemon unavailable")
+	errDockerSelfUnresolved    = errors.New("docker self container unresolved")
 )
 
 var (
@@ -490,24 +505,105 @@ func selfTargetNote(ctr dockerContainer, repo string) string {
 	return ""
 }
 
-func (s *Service) probeDocker(hostname string) (dockerContainer, bool) {
-	if s.dockerClient == nil {
-		return dockerContainer{}, false
+func dockerProbeHint(err error) string {
+	if errors.Is(err, errDockerSocketMissing) {
+		return DockerSocketHint
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	return DockerUnavailableHint
+}
+
+func dockerProbeKind(err error) string {
+	switch {
+	case errors.Is(err, errDockerSocketMissing):
+		return "socket missing"
+	case errors.Is(err, errDockerDaemonUnavailable):
+		return "daemon unavailable"
+	case errors.Is(err, errDockerSelfUnresolved):
+		return "self container unresolved"
+	default:
+		return "unknown"
+	}
+}
+
+func (s *Service) probeDocker(hostname string) (dockerContainer, error) {
+	if s.dockerClient == nil {
+		return dockerContainer{}, errDockerSocketMissing
+	}
+	if !s.dockerTransport && !socketExists(s.dockerSocket) {
+		return dockerContainer{}, errDockerSocketMissing
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), dockerProbeTimeout)
 	defer cancel()
 	if err := s.dockerClient.ping(ctx); err != nil {
-		return dockerContainer{}, false
+		if !s.dockerTransport && !socketExists(s.dockerSocket) {
+			return dockerContainer{}, errDockerSocketMissing
+		}
+		return dockerContainer{}, fmt.Errorf("%w: %v", errDockerDaemonUnavailable, err)
 	}
 	ctr, err := s.dockerClient.resolveSelf(ctx, hostname)
 	if err != nil {
-		return dockerContainer{}, false
+		return dockerContainer{}, fmt.Errorf("%w: %v", errDockerSelfUnresolved, err)
 	}
-	return ctr, true
+	return ctr, nil
 }
 
-// probeDocker is used once during New; the snapshot is only for status. Run
-// always re-identifies the container and re-inspects before doing anything.
+// refreshDockerIfNeeded re-probes Docker on a bounded cadence so a daemon that
+// was briefly unavailable during startup recovers at runtime without a JavSP
+// restart. Concurrent callers share one probe via probeMu; within the success
+// TTL (or failure backoff) no Docker request is made. Time comes from s.now so
+// tests can advance it deterministically.
+func (s *Service) refreshDockerIfNeeded() {
+	if s == nil {
+		return
+	}
+	s.probeMu.Lock()
+	defer s.probeMu.Unlock()
+
+	s.dockerMu.RLock()
+	client := s.dockerClient
+	mode := s.mode
+	next := s.dockerNextProbe
+	s.dockerMu.RUnlock()
+	// A missing socket needs a Compose change, and Watchtower fallback is
+	// already configured; neither should dial Docker repeatedly.
+	if client == nil || mode == ModeWatchtower {
+		return
+	}
+	if !next.IsZero() && s.now().Before(next) {
+		return
+	}
+
+	ctr, err := s.probeDocker(s.hostname)
+	finished := s.now()
+	s.dockerMu.Lock()
+	if err == nil {
+		s.mode = ModeDocker
+		s.modeReason = ""
+		s.dockerSelf = ctr
+		s.dockerRepo = selfImageRepo(ctr)
+		s.dockerNote = selfTargetNote(ctr, s.dockerRepo)
+		s.dockerNextProbe = finished.Add(dockerProbeSuccessTTL)
+	} else {
+		if s.mode == ModeDocker {
+			s.dockerSelf = dockerContainer{}
+			s.dockerRepo = ""
+			s.dockerNote = ""
+			if s.watchtowerConfigured() {
+				s.mode = ModeWatchtower
+			} else {
+				s.mode = ""
+			}
+		}
+		s.modeReason = dockerProbeHint(err)
+		s.dockerNextProbe = finished.Add(dockerProbeFailureBackoff)
+		s.logf("docker probe failed: %s", dockerProbeKind(err))
+	}
+	s.dockerMu.Unlock()
+}
+
+// probeDocker is used at startup and by refreshDockerIfNeeded; the snapshot
+// is only for status. Run always re-identifies the container and re-inspects
+// before doing anything.
 func (s *Service) refreshDockerSelf() (dockerContainer, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -523,7 +619,12 @@ func (s *Service) dockerTarget(ctr dockerContainer) (repo, target string, note s
 }
 
 func (s *Service) isDockerMode() bool {
-	return s != nil && s.mode == ModeDocker
+	if s == nil {
+		return false
+	}
+	s.dockerMu.RLock()
+	defer s.dockerMu.RUnlock()
+	return s.mode == ModeDocker
 }
 
 // Mode reports the active mode ("docker" by default when available, or
@@ -532,6 +633,8 @@ func (s *Service) Mode() string {
 	if s == nil {
 		return ""
 	}
+	s.dockerMu.RLock()
+	defer s.dockerMu.RUnlock()
 	return s.mode
 }
 
@@ -539,8 +642,11 @@ func (s *Service) Mode() string {
 // container, pull the current image repository's latest tag, compare image
 // IDs, and start a one-shot helper container to recreate this container.
 func (s *Service) RunDocker() (DockerRunResult, error) {
+	// Retry a failed startup probe before refusing; the same bounded cadence as
+	// Status applies, so this does not add per-request Docker traffic.
+	s.refreshDockerIfNeeded()
 	if !s.isDockerMode() {
-		reason := s.reason
+		reason := s.currentReason()
 		if reason == "" {
 			reason = DockerSocketHint
 		}
