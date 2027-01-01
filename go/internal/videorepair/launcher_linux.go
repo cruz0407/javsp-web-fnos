@@ -28,7 +28,7 @@ import (
 // delegated cgroup v2 leaf, reads back the observed kernel values through a
 // private handshake pipe and then execs only a whitelisted tool path.
 const (
-	ioprioWhoProcess = 0
+	ioprioWhoProcess = 1 // Linux IOPRIO_WHO_PROCESS (not PRIO_PROCESS)
 	ioprioClassShift = 13
 	ioprioClassIdle  = 3
 	ioprioIdleValue  = ioprioClassIdle << ioprioClassShift
@@ -113,44 +113,10 @@ func runLauncherHelper() int {
 		return 126
 	}
 	hs := Handshake{Errors: map[string]string{}}
-	niceState, ioprioState := CapStateOff, CapStateOff
-	currentNice, getErr := unix.Getpriority(unix.PRIO_PROCESS, 0)
-	if getErr != nil {
-		currentNice = -1
-	}
-	hs.Nice = currentNice
+	hs.NiceState, hs.IOPrioState = CapStateOff, CapStateOff
 	if cfg.LowPriority && cfg.Priority != "normal" {
-		if err := unix.Setpriority(unix.PRIO_PROCESS, 0, 19); err != nil {
-			niceState = CapStateDenied
-			hs.Errors["nice"] = errnoText(err)
-		} else {
-			niceState = CapStateApplied
-		}
-		if observed, err := unix.Getpriority(unix.PRIO_PROCESS, 0); err == nil {
-			hs.Nice = observed
-			if niceState == CapStateApplied && observed != 19 {
-				niceState = CapStateUnverified
-				hs.Errors["nice_readback"] = fmt.Sprintf("nice=%d", observed)
-			}
-		}
-		if err := ioprioSet(ioprioWhoProcess, 0, ioprioIdleValue); err != nil {
-			ioprioState = CapStateDenied
-			hs.Errors["ioprio"] = errnoText(err)
-		} else if observed, err := ioprioGet(ioprioWhoProcess, 0); err != nil {
-			ioprioState = CapStateUnverified
-		} else {
-			hs.IOPrio = observed
-			hs.IOPrioState = ioprioLabel(observed)
-			if observed == ioprioIdleValue {
-				ioprioState = CapStateApplied
-			} else {
-				ioprioState = CapStateUnverified
-				hs.Errors["ioprio_readback"] = ioprioLabel(observed)
-			}
-		}
+		applyPriorities(&hs)
 	}
-	hs.NiceState = niceState
-	hs.IOPrioState = ioprioState
 	if cfg.CgroupDir != "" {
 		if err := joinDelegatedCgroup(cfg.CgroupDir, &hs); err != nil {
 			hs.Errors["cgroup"] = errnoText(err)
@@ -187,13 +153,44 @@ func joinDelegatedCgroup(dir string, hs *Handshake) error {
 	if !filepath.IsAbs(clean) || strings.Contains(clean, "..") {
 		return errors.New("cgroup path not absolute")
 	}
-	info, err := os.Stat(clean)
-	if err != nil || !info.IsDir() {
-		return errors.New("cgroup leaf missing")
+	resolved, err := filepath.EvalSymlinks(clean)
+	if err != nil || resolved != clean || clean == "/sys/fs/cgroup" {
+		return errors.New("需要独立的非符号链接委派叶组")
+	}
+	var fs unix.Statfs_t
+	if err := unix.Statfs(clean, &fs); err != nil || fs.Type != unix.CGROUP2_SUPER_MAGIC {
+		return errors.New("委派目录不是 cgroup v2")
+	}
+	entries, err := os.ReadDir(clean)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			return errors.New("委派目录不是叶组")
+		}
 	}
 	procs := filepath.Join(clean, "cgroup.procs")
-	if err := os.WriteFile(procs, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o644); err != nil {
+	before, err := os.ReadFile(procs)
+	if err != nil {
 		return err
+	}
+	if len(strings.TrimSpace(string(before))) != 0 {
+		return errors.New("委派叶组非空，不加入共享组")
+	}
+	f, err := os.OpenFile(procs, os.O_WRONLY|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return err
+	}
+	pid := strconv.Itoa(os.Getpid())
+	_, err = f.WriteString(pid + "\n")
+	_ = f.Close()
+	if err != nil {
+		return err
+	}
+	after, err := os.ReadFile(procs)
+	if err != nil || strings.TrimSpace(string(after)) != pid {
+		return errors.New("无法核实独立叶组内的工具 PID")
 	}
 	if raw, err := os.ReadFile(filepath.Join(clean, "cpu.weight")); err == nil {
 		hs.CPUWeight = strings.TrimSpace(string(raw))
@@ -208,7 +205,7 @@ func joinDelegatedCgroup(dir string, hs *Handshake) error {
 func errnoText(err error) string {
 	var errno syscall.Errno
 	if errors.As(err, &errno) {
-		return errno.Error()
+		return fmt.Sprintf("%s (%d: %s)", unix.ErrnoName(errno), errno, errno.Error())
 	}
 	return err.Error()
 }
@@ -216,38 +213,36 @@ func errnoText(err error) string {
 // LinuxLauncher starts the internal helper and monitors the child group for
 // PSI-based adaptive yielding and optional soft caps.
 type LinuxLauncher struct {
-	mu            sync.Mutex
-	lastHandshake Handshake
-	hasHandshake  bool
-	psiAvailable  bool
-	psiScope      string
-	yielding      bool
-	waitReason    string
-	softActive    bool
-	closed        bool
+	mu              sync.Mutex
+	lastHandshake   Handshake
+	hasHandshake    bool
+	psiAvailable    bool
+	psiScope        string
+	yielding        bool
+	waitReason      string
+	softActive      bool
+	softCPU, softIO int
+	rssKiB          int64
+	closed          bool
 }
 
 func NewPlatformLauncher() Launcher {
 	l := &LinuxLauncher{}
-	l.psiAvailable, l.psiScope = detectPSI()
+	_, l.psiScope = samplePSI("")
+	l.psiAvailable = l.psiScope != "unavailable"
 	return l
 }
 
-func detectPSI() (bool, string) {
-	if cgroupDir := strings.TrimSpace(os.Getenv("JAVSP_REPAIR_CGROUP_DIR")); cgroupDir != "" &&
-		filepath.IsAbs(cgroupDir) && !strings.Contains(cgroupDir, "..") {
-		if _, err := os.Stat(filepath.Join(cgroupDir, "cpu.pressure")); err == nil {
-			if _, err2 := os.Stat(filepath.Join(cgroupDir, "io.pressure")); err2 == nil {
-				return true, "delegated-cgroup"
-			}
+func samplePSI(joined string) (PressureSample, string) {
+	if joined != "" {
+		if sample := readPSIFiles(filepath.Join(joined, "cpu.pressure"), filepath.Join(joined, "io.pressure")); sample.Valid {
+			return sample, "delegated-cgroup"
 		}
 	}
-	if _, err := os.Stat("/proc/pressure/cpu"); err == nil {
-		if _, err2 := os.Stat("/proc/pressure/io"); err2 == nil {
-			return true, "system"
-		}
+	if sample := readPSIFiles("/proc/pressure/cpu", "/proc/pressure/io"); sample.Valid {
+		return sample, "system"
 	}
-	return false, "unavailable"
+	return PressureSample{}, "unavailable"
 }
 
 func readPSIFiles(cpuPath, ioPath string) PressureSample {
@@ -288,11 +283,7 @@ func (l *LinuxLauncher) Start(ctx context.Context, spec ExecSpec) (*ExecProc, er
 	if err != nil {
 		return nil, failf(CodeToolUnavailable, "无法定位内部启动器")
 	}
-	cgroupDir := ""
-	if value := strings.TrimSpace(os.Getenv("JAVSP_REPAIR_CGROUP_DIR")); value != "" &&
-		filepath.IsAbs(value) && !strings.Contains(value, "..") {
-		cgroupDir = value
-	}
+	cgroupDir := strings.TrimSpace(os.Getenv("JAVSP_REPAIR_CGROUP_DIR"))
 	readEnd, writeEnd, err := os.Pipe()
 	if err != nil {
 		return nil, failf(CodeToolUnavailable, "无法创建握手管道")
@@ -347,7 +338,7 @@ func (l *LinuxLauncher) Start(ctx context.Context, spec ExecSpec) (*ExecProc, er
 		_ = readEnd.Close()
 		var hs Handshake
 		if err := json.Unmarshal(bytes.TrimSpace(raw), &hs); err != nil {
-			hs = Handshake{NiceState: CapStateUnverified, IOPrioState: CapStateUnverified}
+			hs = Handshake{Errors: map[string]string{"handshake": "invalid"}}
 		}
 		handshakeCh <- hs
 	}()
@@ -355,22 +346,20 @@ func (l *LinuxLauncher) Start(ctx context.Context, spec ExecSpec) (*ExecProc, er
 	select {
 	case handshake = <-handshakeCh:
 	case <-time.After(5 * time.Second):
-		handshake = Handshake{NiceState: CapStateUnverified, IOPrioState: CapStateUnverified}
+		handshake = Handshake{Errors: map[string]string{"handshake": "timeout"}}
 	case <-ctx.Done():
 	}
 	pid := cmd.Process.Pid
 	l.mu.Lock()
 	l.lastHandshake = handshake
 	l.hasHandshake = true
+	l.softActive = false
+	l.softCPU, l.softIO = spec.Policy.CPUPercent, spec.Policy.IOMiBS
 	l.mu.Unlock()
 
 	stopMonitor := make(chan struct{})
 	monitorDone := make(chan struct{})
-	if spec.LowPriority && spec.Policy.Priority != "normal" {
-		go l.monitor(pid, spec.Policy, stopMonitor, monitorDone)
-	} else {
-		close(monitorDone)
-	}
+	go l.monitor(pid, spec.Policy, handshake.Cgroup, stopMonitor, monitorDone)
 	cont := func() { _ = syscall.Kill(-pid, syscall.SIGCONT) }
 	proc := &ExecProc{
 		Stdout:    stdout,
@@ -406,21 +395,8 @@ func (l *LinuxLauncher) Start(ctx context.Context, spec ExecSpec) (*ExecProc, er
 	return proc, nil
 }
 
-func (l *LinuxLauncher) cgroupPressurePaths() (string, string) {
-	dir := strings.TrimSpace(os.Getenv("JAVSP_REPAIR_CGROUP_DIR"))
-	if dir != "" && filepath.IsAbs(dir) && !strings.Contains(dir, "..") {
-		cpu := filepath.Join(dir, "cpu.pressure")
-		ioPath := filepath.Join(dir, "io.pressure")
-		if _, err := os.Stat(cpu); err == nil {
-			return cpu, ioPath
-		}
-	}
-	return "/proc/pressure/cpu", "/proc/pressure/io"
-}
-
-func (l *LinuxLauncher) monitor(pid int, policy Policy, stop <-chan struct{}, done chan<- struct{}) {
+func (l *LinuxLauncher) monitor(pid int, policy Policy, joined string, stop <-chan struct{}, done chan<- struct{}) {
 	defer close(done)
-	psiCPU, psiIO := l.cgroupPressurePaths()
 	yield := NewYieldController(DefaultYieldConfig())
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
@@ -453,14 +429,11 @@ func (l *LinuxLauncher) monitor(pid int, policy Policy, stop <-chan struct{}, do
 			stopped = false
 		}
 	}
+	// Resume from this monitor only; no delayed signals after a PID is reaped.
+	var softUntil time.Time
 	softPulse := func() {
-		if stopped {
-			return
-		}
+		softUntil = time.Now().Add(150 * time.Millisecond)
 		stopGroup()
-		time.AfterFunc(150*time.Millisecond, func() {
-			_ = syscall.Kill(-pid, syscall.SIGCONT)
-		})
 	}
 	for {
 		select {
@@ -469,12 +442,16 @@ func (l *LinuxLauncher) monitor(pid int, policy Policy, stop <-chan struct{}, do
 			closeGroupCont(pid)
 			return
 		case now := <-psiTick.C:
-			if !policy.AdaptiveYield {
+			if policy.Priority != "low" || !policy.AdaptiveYield {
 				setYield(false, "")
 				continue
 			}
-			sample := readPSIFiles(psiCPU, psiIO)
+			sample, scope := samplePSI(joined)
+			l.mu.Lock()
+			l.psiAvailable, l.psiScope = sample.Valid, scope
+			l.mu.Unlock()
 			if !sample.Valid {
+				yield = NewYieldController(DefaultYieldConfig())
 				setYield(false, "压力信号不可用，已关闭自适应让步")
 				continue
 			}
@@ -485,6 +462,13 @@ func (l *LinuxLauncher) monitor(pid int, policy Policy, stop <-chan struct{}, do
 				setYield(false, "")
 			}
 		case <-softTick.C:
+			rss := readRSSKiB(pid)
+			l.mu.Lock()
+			l.rssKiB = rss
+			l.mu.Unlock()
+			if policy.Priority != "low" || (policy.CPUPercent == 0 && policy.IOMiBS == 0) {
+				continue
+			}
 			now := time.Now()
 			elapsed := now.Sub(lastSample).Seconds()
 			lastSample = now
@@ -492,14 +476,14 @@ func (l *LinuxLauncher) monitor(pid int, policy Policy, stop <-chan struct{}, do
 				continue
 			}
 			cpuTicks, ioBytes, ok := readProcUsage(pid)
+			l.mu.Lock()
+			l.softActive = ok
+			l.mu.Unlock()
 			if ok {
 				deltaCPU := float64(cpuTicks - lastCPU)
 				deltaIO := ioBytes - lastIO
 				lastCPU = cpuTicks
 				lastIO = ioBytes
-				l.mu.Lock()
-				l.softActive = policy.CPUPercent > 0 || policy.IOMiBS > 0
-				l.mu.Unlock()
 				if !yield.Yielding() {
 					if policy.CPUPercent > 0 {
 						allowed := float64(policy.CPUPercent) / 100.0 * elapsed * 100.0
@@ -525,7 +509,7 @@ func (l *LinuxLauncher) monitor(pid int, policy Policy, stop <-chan struct{}, do
 					contGroup()
 				}
 				cycle++
-			} else if stopped {
+			} else if stopped && !time.Now().Before(softUntil) {
 				contGroup()
 				cycle = 0
 			}
@@ -579,34 +563,14 @@ func (l *LinuxLauncher) Capabilities(policy Policy) ResourceCapabilities {
 	psiScope := l.psiScope
 	yielding := l.yielding
 	waitReason := l.waitReason
-	softActive := l.softActive
+	softActive := l.softActive && policy.Priority == "low" && l.softCPU == policy.CPUPercent && l.softIO == policy.IOMiBS
+	rss := l.rssKiB
 	l.mu.Unlock()
 
 	caps := ResourceCapabilities{Yielding: yielding, WaitReason: waitReason}
 	lowRequested := policy.Priority == "low"
-	if lowRequested {
-		caps.Priority = CapabilityItem{Requested: "low（nice 19 / ionice idle）", State: CapStateUnverified, Observed: "尚未运行后台任务"}
-		if hasHS {
-			if hs.NiceState == CapStateApplied {
-				caps.Priority = CapabilityItem{Requested: "low（nice 19 / ionice idle）", Observed: fmt.Sprintf("nice=%d ioprio=%s", hs.Nice, ioprioLabel(hs.IOPrio)), State: CapStateApplied}
-			} else {
-				caps.Priority = CapabilityItem{Requested: "low（nice 19 / ionice idle）", Observed: fmt.Sprintf("nice=%d ioprio=%s", hs.Nice, ioprioLabel(hs.IOPrio)), State: capOrDefault(hs.NiceState, CapStateDenied), Reason: "调度优先级未能完全设置，详见 nice/io 项"}
-			}
-		}
-		caps.Nice = capFromHandshake(hs.NiceState, "19", fmt.Sprintf("%d", hs.Nice), "setpriority 被拒绝或不可用")
-		caps.IOPriority = capFromHandshake(hs.IOPrioState, "idle (class 3)", ioprioLabel(hs.IOPrio), "ioprio_set 被拒绝或内核不支持")
-	} else {
-		caps.Priority = CapabilityItem{Requested: "normal", Observed: "默认优先级", State: CapStateOff, Reason: "管理员选择 normal，不主动降权"}
-		caps.Nice = CapabilityItem{Requested: "off", Observed: fmt.Sprintf("%d", hs.Nice), State: CapStateOff}
-		caps.IOPriority = CapabilityItem{Requested: "off", Observed: "unchanged", State: CapStateOff}
-	}
-	if hs.Cgroup != "" {
-		caps.Cgroup = CapabilityItem{Requested: "delegated cgroup v2 leaf", Observed: fmt.Sprintf("cpu.weight=%s io.weight=%s", hs.CPUWeight, hs.IOWeight), State: CapStateApplied}
-	} else if strings.TrimSpace(os.Getenv("JAVSP_REPAIR_CGROUP_DIR")) != "" {
-		caps.Cgroup = CapabilityItem{Requested: "delegated cgroup v2 leaf", Observed: "none", State: CapStateDenied, Reason: hs.Errors["cgroup"]}
-	} else {
-		caps.Cgroup = CapabilityItem{Requested: "off", Observed: "none", State: CapStateOff, Reason: "部署端未提供委派叶组；不改动容器级 cgroup"}
-	}
+	reportPriorities(&caps, hs, lowRequested, hasHS)
+	caps.Cgroup = reportCgroup(hs, hasHS)
 	if !policy.AdaptiveYield {
 		caps.AdaptiveYield = CapabilityItem{Requested: "off", Observed: "off", State: CapStateOff, Reason: "管理员关闭主动让步"}
 	} else if !psiOK {
@@ -617,7 +581,7 @@ func (l *LinuxLauncher) Capabilities(policy Policy) ResourceCapabilities {
 		caps.AdaptiveYield = CapabilityItem{Requested: "on", Observed: psiScope, State: CapStateApplied}
 	}
 	if policy.CPUPercent == 0 {
-		caps.CPU = capOff("off", "默认不固定 CPU 封顶（依赖 nice 让出）")
+		caps.CPU = capOff("off", "未设 CPU 上限；低优先级下按可用的 nice 与 PSI 让步")
 	} else {
 		state := CapStateUnverified
 		if softActive {
@@ -626,7 +590,7 @@ func (l *LinuxLauncher) Capabilities(policy Policy) ResourceCapabilities {
 		caps.CPU = CapabilityItem{Requested: fmt.Sprintf("%d%%", policy.CPUPercent), Observed: "proc CPU ticks/250ms", State: state, Reason: "软目标，按 /proc 采样短时 STOP/CONT；不是硬限"}
 	}
 	if policy.IOMiBS == 0 {
-		caps.IO = capOff("off", "默认不固定 I/O 封顶（依赖 ionice idle 与系统空闲）")
+		caps.IO = capOff("off", "未设 I/O 上限；低优先级下按可用的 ionice 与 PSI 让步")
 	} else {
 		state := CapStateUnverified
 		if softActive {
@@ -634,40 +598,24 @@ func (l *LinuxLauncher) Capabilities(policy Policy) ResourceCapabilities {
 		}
 		caps.IO = CapabilityItem{Requested: fmt.Sprintf("%d MiB/s", policy.IOMiBS), Observed: "proc rchar+wchar/250ms", State: state, Reason: "逻辑读写软目标，缓存/回写/网络存储不服从；不是物理盘硬限"}
 	}
-	caps.RSS = CapabilityItem{Requested: fmt.Sprintf("%d MiB", policy.RSSMiB), Observed: "monitor-only", State: CapStateUnverified, Reason: "仅采样监控，不是防 OOM 硬限"}
-	switch {
-	case lowRequested && hasHS && hs.NiceState == CapStateApplied && hs.IOPrioState == CapStateApplied:
-		caps.Summary = "低优先级 · 全天可运行，系统忙时自动让出"
-		if caps.AdaptiveYield.State == CapStateApplied {
-			caps.Summary += "（PSI 让步已启用）"
+	for _, item := range []*CapabilityItem{&caps.CPU, &caps.IO} {
+		if item.State == CapStateUnverified {
+			item.Observed = "尚无有效 /proc 样本"
+			if !lowRequested {
+				item.State = CapStateOff
+				item.Observed = "off"
+				item.Reason = "normal 优先级下不执行软限速"
+			}
 		}
-	case lowRequested && hasHS:
-		caps.Summary = "低优先级部分降级：nice/ionice 未能全部生效，详见各项"
-	default:
-		caps.Summary = "低优先级 · 全天可运行"
+	}
+	caps.RSS = reportRSS(policy.RSSMiB, rss)
+	if caps.AdaptiveYield.State == CapStateApplied {
+		caps.Summary += "（PSI 让步已启用）"
 	}
 	if yielding {
 		caps.WaitReason = "正为其他应用让出资源"
 	}
 	return caps
-}
-
-func capOrDefault(state, fallback string) string {
-	if state == "" {
-		return fallback
-	}
-	return state
-}
-
-func capFromHandshake(state, requested, observed, reason string) CapabilityItem {
-	if state == "" {
-		state = CapStateUnverified
-	}
-	item := CapabilityItem{Requested: requested, Observed: observed, State: state}
-	if state != CapStateApplied {
-		item.Reason = reason
-	}
-	return item
 }
 
 func (l *LinuxLauncher) Close() {

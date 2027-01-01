@@ -272,9 +272,9 @@ func (r *Runner) Run(ctx context.Context, spec RunSpec) (RunResult, error) {
 	var lastActivity atomic.Int64
 	lastActivity.Store(time.Now().UnixNano())
 
-	stdoutDone := make(chan error, 1)
+	stdoutDone := make(chan struct{})
 	go func() {
-		defer func() { stdoutDone <- nil }()
+		defer close(stdoutDone)
 		if proc.Stdout == nil {
 			return
 		}
@@ -293,7 +293,7 @@ func (r *Runner) Run(ctx context.Context, spec RunSpec) (RunResult, error) {
 						continue
 					}
 					if cbErr := spec.OnLine(trimmed); cbErr != nil {
-						_ = cbErr
+						_ = proc.Stdout.Close()
 						break
 					}
 				}
@@ -342,7 +342,13 @@ func (r *Runner) Run(ctx context.Context, spec RunSpec) (RunResult, error) {
 	}()
 
 	waitCh := make(chan error, 1)
-	go func() { waitCh <- proc.Wait() }()
+	// Cmd.Wait closes StdoutPipe/StderrPipe. Drain both first so short-lived
+	// tools cannot lose probe JSON, final progress=end or decoder errors.
+	go func() {
+		<-stdoutDone
+		<-stderrDone
+		waitCh <- proc.Wait()
+	}()
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
 	var waitErr error
@@ -375,8 +381,6 @@ func (r *Runner) Run(ctx context.Context, spec RunSpec) (RunResult, error) {
 			}
 		}
 	}
-	<-stdoutDone
-	<-stderrDone
 	result.Duration = time.Since(start)
 	result.Stderr = stderrTail
 	if spec.Capture {

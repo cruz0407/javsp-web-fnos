@@ -57,7 +57,7 @@ async function buildBundle() {
   const viteEntry = require.resolve('vite', { paths: [path.join(root, 'frontend')] });
   const { build } = await import(pathToFileURL(viteEntry).href);
   const bundle = await build({ root: path.join(root, 'frontend'), logLevel: 'error', build: { write: false } });
-  return new Map(bundle.output.map(file => ['/assets/next/' + file.fileName, file]));
+  return new Map(bundle.output.map(file => [`/assets/next/${file.fileName}`, file]));
 }
 
 async function startBackend() {
@@ -428,8 +428,8 @@ async function main() {
       if (url.pathname === repairsPath) {
         await route.fulfill({ json: {
           available: true, policy: { version: 2, enabled: true, max_active: 1, priority: 'low', decode_threads: 1, io_mib_s: 0, cpu_percent: 0, rss_mib: 512, reserve_gib: 5, adaptive_yield: true, hardware_decode: 'auto', hardware_encode: 'off', window_enabled: false, window_start: '01:00', window_end: '06:00', auto_delete_verified_backup: true, require_playback: true },
-          resources: { priority: { requested: 'low', observed: 'nice=19', state: 'applied' }, nice: { requested: '19', observed: '19', state: 'applied' }, io_priority: { requested: 'idle', observed: 'idle', state: 'applied' }, cgroup: { requested: 'off', observed: 'none', state: 'off' }, adaptive_yield: { requested: 'on', observed: 'system', state: 'applied' }, cpu_cap: { requested: 'off', observed: 'off', state: 'off' }, io_cap: { requested: 'off', observed: 'off', state: 'off' }, rss_watch: { requested: '512 MiB', observed: 'monitor-only', state: 'unverified' }, summary: '低优先级 · 全天可运行', yielding: true, wait_reason: '正为其他应用让出资源' },
-          hardware: { decode: { requested: 'auto', available: false, backend: 'cpu', state: 'unsupported', reason: '未发现 /dev/dri/renderD*', h264: false, hevc_main8: false, hevc_main10: false, av1: false }, encode: { requested: 'off', available: false, enabled: false, state: 'unsupported', reason: '未发现 VAAPI 渲染设备' } },
+          resources: { priority: { requested: 'low', observed: 'nice=19', state: 'applied' }, nice: { requested: '19', observed: '19', state: 'applied' }, io_priority: { requested: 'idle', observed: 'idle', state: 'applied' }, cgroup: { requested: 'off', observed: 'none', state: 'off' }, adaptive_yield: { requested: 'on', observed: 'system', state: 'applied' }, cpu_cap: { requested: 'off', observed: 'off', state: 'off' }, io_cap: { requested: 'off', observed: 'off', state: 'off' }, rss_watch: { requested: '512 MiB', observed: '最近 RSS 525.4 MiB', state: 'applied', over_limit: true, reason: '超过监控线；仅监控工具主进程，不是防 OOM 硬限' }, summary: '低优先级 · 全天可运行', yielding: true, wait_reason: '正为其他应用让出资源' },
+          hardware: { decode: { requested: 'auto', available: true, backend: 'vaapi', state: 'available', h264: true, hevc_main8: true, hevc_main10: false, av1: false }, encode: { requested: 'off', available: false, enabled: false, state: 'unsupported', reason: '未发现 VAAPI 渲染设备' } },
           queue: { active: 1, busy_job_id: 'j_playback', counts: { awaiting_playback: 1, cleanup_failed: 1 }, wait_reason: '正为其他应用让出资源', window: '全天', enabled: true, free_bytes: 5 * 1024 ** 3, retained_bytes: 8192, recovery_notices: [] },
           batches: [{ id: 'b_partial', created_at: new Date().toISOString(), order_mode: 'selected', schedule: 'now', paused: false, cancel_requested: false, version: 1, counts: { awaiting_playback: 1, cleanup_failed: 1 }, summary: 'partial' }],
           jobs: [syntheticPlayback, syntheticJob], next_cursor: '',
@@ -454,11 +454,25 @@ async function main() {
     assert.match(await statePage.locator('.repair-summary-grid').innerText(), /正为其他应用让出资源|低优先级/);
     await assertNoOverflow(statePage, 'repairs-states-1440');
     await shot(statePage, 'repairs-states-light-1440');
+    await statePage.locator('details.repair-policy summary').click();
+    const panel = statePage.locator('details.repair-policy');
+    assert.match(await panel.innerText(), /HEVC Main10 未确认/);
+    assert.match(await panel.innerText(), /已采样/);
+    assert.match(await panel.innerText(), /超过监控线/);
+    assert.equal(await panel.locator('.repair-resource-row').count(), 7);
+    for (const [width, theme] of [[1440, 'light'], [1440, 'dark'], [390, 'dark'], [320, 'light']]) {
+      await statePage.setViewportSize({ width, height: 900 });
+      await statePage.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+      await assertNoOverflow(statePage, `capabilities-${theme}-${width}`);
+      const list = panel.locator('.repair-resource-list');
+      await list.evaluate(el => el.scrollIntoView({ block: 'center' }));
+      if (output) await list.screenshot({ path: path.join(output, `capabilities-${theme}-${width}.png`), animations: 'disabled' });
+    }
     await statePage.close();
 
     // G) Light/dark/mobile screenshots on the real repairs page (neutral fixtures).
     const storage = await adminContext.storageState();
-    async function capture(viewport, colorScheme, prefix) {
+    const capture = async (viewport, colorScheme, prefix) => {
       const context = await browser.newContext({ storageState: storage, viewport, colorScheme, reducedMotion: 'reduce', serviceWorkers: 'block' });
       const page = await context.newPage();
       page.on('pageerror', error => failures.push(error.message));
@@ -473,7 +487,7 @@ async function main() {
       await assertNoOverflow(page, `${prefix}-compatibility`);
       await shot(page, `compatibility-repair-${prefix}`);
       await context.close();
-    }
+    };
     await capture({ width: 1440, height: 900 }, 'dark', 'dark-1440');
     await capture({ width: 390, height: 844 }, 'light', 'mobile-light-390');
     await capture({ width: 390, height: 844 }, 'dark', 'mobile-dark-390');

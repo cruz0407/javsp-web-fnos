@@ -248,6 +248,7 @@ type CapabilityItem struct {
 	Observed  string `json:"observed"`
 	State     string `json:"state"`
 	Reason    string `json:"reason,omitempty"`
+	OverLimit bool   `json:"over_limit,omitempty"`
 }
 
 const (
@@ -289,7 +290,7 @@ func StubCapabilities(policy Policy) ResourceCapabilities {
 		AdaptiveYield: CapabilityItem{Requested: boolLabel(policy.AdaptiveYield), Observed: "off", State: CapStateUnsupported, Reason: "需要 Linux PSI 压力信号"},
 		CPU:           capItemForCap(policy.CPUPercent, "CPU 软上限仅在 Linux 低优先启动器可用时生效"),
 		IO:            capItemForCap(policy.IOMiBS, "I/O 软上限仅在 Linux 低优先启动器可用时生效"),
-		RSS:           CapabilityItem{Requested: fmt.Sprintf("%d MiB", policy.RSSMiB), Observed: "monitor-only", State: CapStateUnverified, Reason: "仅采样监控，不是防 OOM 硬限"},
+		RSS:           CapabilityItem{Requested: fmt.Sprintf("%d MiB", policy.RSSMiB), Observed: "无样本", State: CapStateUnsupported, Reason: "需要 Linux /proc RSS 采样；不是防 OOM 硬限"},
 		Summary:       "当前平台未启用低优先调度（仅只读引擎测试可用；写入替换不可用）",
 	}
 }

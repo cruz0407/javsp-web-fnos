@@ -108,14 +108,21 @@ export function RepairPolicyPanel({ session, onSaved }: { session: RepairsSessio
       <label className="repair-policy-check"><input type="checkbox" checked={form.adaptive_yield} onChange={event => update('adaptive_yield', event.target.checked)} />自适应让步（PSI 持续忙时短暂让出，至少保留 250ms/秒运行机会）</label>
       <label className="repair-policy-check"><input type="checkbox" checked={form.auto_delete_verified_backup} onChange={event => update('auto_delete_verified_backup', event.target.checked)} />正式路径全片复验通过并刷新缓存后自动删除本次临时原片备份（关闭则保留待管理员清理）</label>
       <label className="repair-policy-check"><input type="checkbox" checked={form.require_playback} onChange={event => update('require_playback', event.target.checked)} />要求管理员在飞牛确认实际直放（非转码）后才清理备份</label>
-      <p className="repair-note">无损重建本身不转码、不依赖硬解；硬解仅用于全片验证解码（失败自动回退 CPU，验证阈值不变）。硬件编码能力：{hardwareEncodeLabel(session.hardware)}（有损硬件重编码需单独确认与独立验收，本版本不开放，保持无损默认）。</p>
-      <p className="repair-note">{hardwareDecodeLabel(session.hardware)}</p>
+      <p className="repair-note">无损重建本身不转码、不依赖硬解。VAAPI 可用时额外执行全片硬解验证，失败回退 CPU；逐帧时间戳仍由 CPU 核验，不保证提速。硬件编码能力：{hardwareEncodeLabel(session.hardware)}（有损硬件重编码需单独确认与独立验收，本版本不开放，保持无损默认）。</p>
       <div className="repair-resource-list">
-        {resourceLines(resources).map(({ label, item }) => <div key={label} className="repair-resource-row">
-          <strong>{label}</strong>
-          <span className={`repair-chip repair-chip-${capabilityTone(item.state) === 'ok' ? 'ok' : capabilityTone(item.state) === 'warn' ? 'warn' : 'muted'}`}>{capabilityStateLabel(item.state)}</span>
-          <span>请求：{item.requested}；观测：{item.observed}{item.reason ? `；${item.reason}` : ''}</span>
-        </div>)}
+        <p className="repair-note">{hardwareDecodeLabel(session.hardware)}</p>
+        <p className="repair-note">优先级以最近一次工具启动时的读回为准。内存仅采样，不会自动终止任务，也不能防止 OOM。</p>
+        {resourceLines(resources).map(({ label, item }) => {
+          const sampled = item === resources?.rss_watch && item.state === 'applied';
+          const tone = item.over_limit ? 'warn' : capabilityTone(item.state);
+          const stateLabel = item.observed === '待运行' ? '待运行' : capabilityStateLabel(item.state);
+          const status = sampled ? '已采样' : stateLabel;
+          return <div key={label} className="repair-resource-row">
+            <strong>{label}</strong>
+            <span className={`repair-chip repair-chip-${tone}`}>{status}</span>
+            <span>请求：{item.requested}；观测：{item.observed}{item.reason ? `；${item.reason}` : ''}</span>
+          </div>;
+        })}
       </div>
       {resources?.yielding && <p className="repair-banner">当前正为其他应用让出资源（yielding）；普通让步不是暂停，不会清理中间件。</p>}
       {error != null && <p className="repair-error-text" role="alert">保存失败：{errorMessage(error)}</p>}

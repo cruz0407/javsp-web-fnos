@@ -98,6 +98,28 @@ func TestHardwareDetectionMG580MatrixNotHardcoded(t *testing.T) {
 	}
 }
 
+func TestHardwareRequiresSameDeviceVLD(t *testing.T) {
+	env := fakeHWEnv([]string{"/dev/dri/renderD129"}, "vaapi\n", "", "VAProfileH264High: VAEntrypointEncSlice\nVAProfileHEVCMain10: VAEntrypointEncSliceLP\nVAProfileAV1Profile0: VAEntrypointVLD\n", true, nil)
+	got := detectHardwareWith(context.Background(), env, DefaultPolicy()).Decode
+	if got.Available || got.H264 || got.HEVCMain10 || !got.AV1 {
+		t.Fatalf("encode-only false positive: %+v", got)
+	}
+	run := env.Run
+	env.Run = func(ctx context.Context, name string, args ...string) (string, string, error) {
+		if name == "vainfo" {
+			if strings.Join(args, " ") != "--display drm --device /dev/dri/renderD129" {
+				t.Fatal("must not probe default display")
+			}
+			return "", "private path", exec.ErrNotFound
+		}
+		return run(ctx, name, args...)
+	}
+	got = detectHardwareWith(context.Background(), env, DefaultPolicy()).Decode
+	if got.Available || !strings.Contains(got.Reason, "DRM") || strings.Contains(got.Reason, "private") {
+		t.Fatalf("bad error: %+v", got)
+	}
+}
+
 func TestHardwareDetectionFallbacks(t *testing.T) {
 	policy := DefaultPolicy()
 	cases := []struct {
@@ -108,7 +130,7 @@ func TestHardwareDetectionFallbacks(t *testing.T) {
 		{"no-device", fakeHWEnv(nil, "vaapi\n", encodersWithVAAPI, hd530LikeVainfo, true, nil), "未发现 /dev/dri/renderD"},
 		{"no-vaapi-hwaccel", fakeHWEnv([]string{"/dev/dri/renderD128"}, "cuda\n", encodersWithVAAPI, hd530LikeVainfo, true, nil), "未报告 vaapi"},
 		{"missing-vainfo", fakeHWEnv([]string{"/dev/dri/renderD128"}, "vaapi\n", encodersWithVAAPI, "", false, nil), "vainfo"},
-		{"vainfo-no-h264", fakeHWEnv([]string{"/dev/dri/renderD128"}, "vaapi\n", encodersWithVAAPI, "VAProfileHEVCMain : VAEntrypointVLD\n", true, nil), "缺少 vainfo 的 H.264 profile 证据"},
+		{"vainfo-no-h264", fakeHWEnv([]string{"/dev/dri/renderD128"}, "vaapi\n", encodersWithVAAPI, "VAProfileHEVCMain : VAEntrypointVLD\n", true, nil), "H.264 VLD"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

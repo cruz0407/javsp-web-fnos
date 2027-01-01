@@ -102,7 +102,8 @@ test('resource and hardware capability presentation never pretends limits', () =
     encode: { requested: 'off', available: true, enabled: false, backends: ['h264_vaapi'], state: 'available' },
   };
   assert.match(hardwareDecodeLabel(hwAvailable), /VAAPI 硬解可用/);
-  assert.match(hardwareDecodeLabel(hwAvailable), /HEVC Main10 不支持/);
+  assert.match(hardwareDecodeLabel(hwAvailable), /HEVC Main10 未确认/);
+  assert.match(hardwareDecodeLabel(hwAvailable), /实际后端/);
   assert.match(hardwareEncodeLabel(hwAvailable), /有损转换模式本版本未开放/);
   assert.equal(waitReasonText(session), '');
   assert.deepEqual(checksSummary({ passed: true, decode_backend: 'cpu', source_frames: 10, candidate_frames: 10 }).length, 3);

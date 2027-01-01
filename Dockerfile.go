@@ -102,7 +102,7 @@ COPY scripts/mkvtoolnix.lock scripts/build-mkvmerge.sh /usr/share/doc/mkvtoolnix
 # packages come from the builder's ldd/dpkg-query manifest.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        ca-certificates ffmpeg fonts-noto-cjk intel-media-va-driver libseccomp2 \
+        ca-certificates ffmpeg fonts-noto-cjk intel-media-va-driver vainfo libseccomp2 \
         $(cat /tmp/mkvmerge-runtime-packages.txt) \
         -o "Dpkg::Options::=--path-exclude=/usr/share/doc/*" \
         -o "Dpkg::Options::=--path-include=/usr/share/doc/*/copyright" \
@@ -112,6 +112,7 @@ RUN apt-get update \
     && rm -f /tmp/mkvmerge-runtime-packages.txt \
     && mkvmerge --version | head -n1 | grep -F "v104.0" \
     && ffmpeg -version >/dev/null && ffprobe -version >/dev/null \
+    && command -v vainfo >/dev/null \
     && ! ldd "$(command -v mkvmerge)" | grep -q "not found" \
     && update-ca-certificates \
     && rm -rf /var/lib/apt/lists/*

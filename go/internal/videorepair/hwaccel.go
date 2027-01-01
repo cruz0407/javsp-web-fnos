@@ -140,14 +140,16 @@ func detectHardwareWith(ctx context.Context, env hwProbeEnv, policy Policy) HWCa
 			if caps.Decode.H264 {
 				caps.Decode.Available = true
 				caps.Decode.Backend = "vaapi"
-				caps.Decode.State = CapStateApplied
+				caps.Decode.State = CapStateAvailable
 				caps.Decode.Note = "全片验证解码优先尝试 VAAPI；失败或异常自动回退 CPU 并保持同一验证阈值"
 				if !caps.Decode.HEVCMain8 || !caps.Decode.HEVCMain10 || !caps.Decode.AV1 {
 					caps.Decode.Note += "（当前视频为 H.264 8-bit；HEVC/AV1 仅按探测矩阵记录，不硬编码设备假设）"
 				}
 			} else {
 				caps.Decode.State = CapStateUnverified
-				caps.Decode.Reason = "缺少 vainfo 的 H.264 profile 证据，保守回退 CPU 解码"
+				if caps.Decode.Reason == "" {
+					caps.Decode.Reason = "该设备未报告 H.264 VLD 解码入口，使用 CPU 解码"
+				}
 			}
 		}
 	}
@@ -180,27 +182,22 @@ func containsToken(output, token string) bool {
 func probeProfiles(ctx context.Context, env hwProbeEnv, device string, caps *HWCaps) {
 	vainfoPath, lookErr := env.LookPath("vainfo")
 	if lookErr != nil || vainfoPath == "" {
-		caps.Decode.Note = "vainfo 不可用，无法核对 VAAPI profile 矩阵（不假定硬件能力）"
+		caps.Decode.Reason = "未找到 vainfo，无法确认设备解码能力，使用 CPU 解码"
 		return
 	}
 	out, _, err := env.Run(ctx, "vainfo", "--display", "drm", "--device", device)
 	if err != nil || strings.TrimSpace(out) == "" {
-		out, _, err = env.Run(ctx, "vainfo")
-	}
-	if err != nil || strings.TrimSpace(out) == "" {
-		caps.Decode.Note = "vainfo 执行失败，无法核对 VAAPI profile 矩阵"
+		// Never borrow capabilities from an unrelated default display.
+		caps.Decode.Reason = "vainfo 无法读取该 DRM 设备，请检查设备权限和 VAAPI 驱动；使用 CPU 解码"
 		return
 	}
 	profiles := map[string]bool{}
 	for _, line := range strings.Split(out, "\n") {
-		text := strings.TrimSpace(line)
-		idx := strings.Index(text, "VAProfile")
-		if idx < 0 {
-			continue
+		profile, entry, ok := strings.Cut(line, ":")
+		name := strings.TrimSpace(profile)
+		if ok && strings.HasPrefix(name, "VAProfile") && strings.TrimSpace(entry) == "VAEntrypointVLD" {
+			profiles[name] = true
 		}
-		name := strings.Fields(text[idx:])[0]
-		name = strings.TrimSuffix(name, ":")
-		profiles[name] = true
 	}
 	list := make([]string, 0, len(profiles))
 	for name := range profiles {

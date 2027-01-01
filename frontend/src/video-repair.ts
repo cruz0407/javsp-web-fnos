@@ -28,7 +28,7 @@ export type RepairPolicy = {
 };
 
 export type CapabilityItem = {
-  requested: string; observed: string; state: string; reason?: string;
+  requested: string; observed: string; state: string; reason?: string; over_limit?: boolean;
 };
 
 export type RepairResources = {
@@ -256,8 +256,9 @@ export function hardwareDecodeLabel(hardware?: HardwareCaps | null): string {
   const decode = hardware?.decode;
   if (!decode) return '硬解能力未探测';
   if (decode.available) {
-    return `VAAPI 硬解可用（${decode.device || decode.backend}；H.264 ${decode.h264 ? '支持' : '未确认'}，HEVC Main8 ${decode.hevc_main8 ? '支持' : '未确认'}，HEVC Main10 ${decode.hevc_main10 ? '支持' : '不支持'}，AV1 ${decode.av1 ? '支持' : '不支持'}）`;
+    return `VAAPI 硬解可用（${decode.device || decode.backend}；H.264 ${decode.h264 ? '支持' : '未确认'}，HEVC Main8 ${decode.hevc_main8 ? '支持' : '未确认'}，HEVC Main10 ${decode.hevc_main10 ? '支持' : '未确认'}，AV1 ${decode.av1 ? '支持' : '未确认'}）。实际后端以全片验证结果为准。`;
   }
+  if (decode.state === 'off') return '按策略使用 CPU 解码';
   return `硬解回退 CPU：${decode.reason || '不可用'}`;
 }
 

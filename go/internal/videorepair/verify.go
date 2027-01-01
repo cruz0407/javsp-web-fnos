@@ -118,32 +118,27 @@ func parseFrameLine(line string) (map[string]string, bool) {
 // and succeeds with the same frame count/no decode errors, it is reported as
 // the actual backend; any failure falls back to CPU with the same thresholds.
 func (r *Runner) scanVideoFrames(ctx context.Context, src *Source, decodeThreads int, rate Rate, timescale int64, choice DecodeChoice, expectedFrames int64) (*frameScan, string, string, error) {
+	backend, reason := "cpu", choice.FallbackReason
 	if choice.Backend == "vaapi" && choice.Device != "" {
-		scan, err := r.scanVideoFramesOnce(ctx, src, decodeThreads, rate, timescale,
-			[]string{"-hwaccel", "vaapi", "-hwaccel_device", choice.Device}, expectedFrames)
-		if err == nil {
-			return scan, "vaapi", "", nil
+		if err := r.verifyVAAPI(ctx, src, decodeThreads, choice.Device, expectedFrames); err == nil {
+			backend = "vaapi"
+		} else if CodeOf(err) != CodeDecodeError {
+			return nil, "", "", err // cancellation, stall or launcher failure
+		} else {
+			reason = DetailOf(err) + "，已回退 CPU 解码"
 		}
-		reason := "VAAPI 解码失败，已回退 CPU 解码"
-		if d := DetailOf(err); d != "" && d != "处理失败" {
-			reason += "（" + d + "）"
-		}
-		cpuScan, cpuErr := r.scanVideoFramesOnce(ctx, src, decodeThreads, rate, timescale, nil, expectedFrames)
-		if cpuErr != nil {
-			return cpuScan, "cpu", reason, cpuErr
-		}
-		return cpuScan, "cpu", reason, nil
 	}
-	scan, err := r.scanVideoFramesOnce(ctx, src, decodeThreads, rate, timescale, nil, expectedFrames)
-	return scan, "cpu", choice.FallbackReason, err
+	// ffprobe has no -hwaccel option. Its original decoded-frame timing and
+	// error checks remain mandatory, even after a successful hardware pass.
+	scan, err := r.scanVideoFramesOnce(ctx, src, decodeThreads, rate, timescale, expectedFrames)
+	return scan, backend, reason, err
 }
 
-func (r *Runner) scanVideoFramesOnce(ctx context.Context, src *Source, decodeThreads int, rate Rate, timescale int64, hwArgs []string, expectedFrames int64) (*frameScan, error) {
+func (r *Runner) scanVideoFramesOnce(ctx context.Context, src *Source, decodeThreads int, rate Rate, timescale int64, expectedFrames int64) (*frameScan, error) {
 	if decodeThreads < 1 || decodeThreads > 2 {
 		decodeThreads = 1
 	}
 	args := []string{"-v", "error", "-protocol_whitelist", "file"}
-	args = append(args, hwArgs...)
 	args = append(args,
 		"-f", "mov", "-threads", strconv.Itoa(decodeThreads),
 		"-select_streams", "v:0", "-show_frames",
@@ -671,6 +666,8 @@ func (r *Runner) Verify(ctx context.Context, plan *Plan, source *Source, candida
 		checks.DecodeBackend = "vaapi"
 	} else if candBackend == "vaapi" {
 		checks.DecodeBackend = "vaapi(candidate)+cpu(source)"
+	} else if srcBackend == "vaapi" {
+		checks.DecodeBackend = "cpu(candidate)+vaapi(source)"
 	} else {
 		checks.DecodeBackend = "cpu"
 	}
