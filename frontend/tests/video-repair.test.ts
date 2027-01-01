@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import {
   actionLabel, activeJobs, backupJobs, batchSummaryLabel, capacityLabel, checksSummary,
   eligibleItems, formatBytes, formatDuration, groupPreviewByRate, hardwareDecodeLabel,
-  hardwareEncodeLabel, historyJobs, isActiveJob, newRequestId, queueJobs, repairDefaultNotice,
-  repairRetainNotice, requiresConfirm, resourceLines, skippedItems, stageLabel, statusLabel,
-  statusTone, waitReasonText,
+  deploymentGateLabel, hardwareEncodeLabel, historyJobs, isActiveJob, newRequestId, queueJobs,
+  repairDefaultNotice, repairDeploymentSummary, repairRetainNotice, repairRootSourceLabel,
+  requiresConfirm, resourceLines, skippedItems, stageLabel, statusLabel, statusTone, waitReasonText,
   type RepairJob, type RepairPreview, type RepairsSession,
 } from '../src/video-repair.ts';
 
@@ -106,4 +106,21 @@ test('resource and hardware capability presentation never pretends limits', () =
   assert.match(hardwareEncodeLabel(hwAvailable), /有损转换模式本版本未开放/);
   assert.equal(waitReasonText(session), '');
   assert.deepEqual(checksSummary({ passed: true, decode_backend: 'cpu', source_frames: 10, candidate_frames: 10 }).length, 3);
+});
+
+test('327 deployment status labels distinguish UI control, explicit allow and kill switch', () => {
+  assert.match(deploymentGateLabel('auto'), /管理员中心控制/);
+  assert.match(deploymentGateLabel(undefined), /管理员中心控制/);
+  assert.match(deploymentGateLabel('enabled'), /显式允许/);
+  assert.match(deploymentGateLabel('disabled'), /强制禁用/);
+  assert.match(repairRootSourceLabel('media_dir'), /自动推导（媒体目录）/);
+  assert.match(repairRootSourceLabel('indexed'), /自动推导（已索引视频）/);
+  assert.match(repairRootSourceLabel('env'), /部署端指定/);
+  assert.match(repairRootSourceLabel('none'), /未找到/);
+  const summary = repairDeploymentSummary({
+    deployment: { gate: 'auto', root_source: 'media_dir' },
+    resources: {}, hardware: {}, policy: {}, queue: {},
+  } as unknown as RepairsSession);
+  assert.match(summary, /管理员中心控制/);
+  assert.match(summary, /自动推导（媒体目录）/);
 });

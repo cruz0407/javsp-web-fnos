@@ -6,9 +6,9 @@ import { bumpRecords, client, useApi } from '../../query';
 import { Button, Failure, State } from '../../ui';
 import {
   actionLabel, activeJobs, backupJobs, batchSummaryLabel,
-  checksSummary, formatBytes, formatDuration, formatTime, hardwareDecodeLabel,
+  checksSummary, deploymentGateLabel, formatBytes, formatDuration, formatTime, hardwareDecodeLabel,
   historyJobs, jobIsRefreshing, newRequestId, queueJobs, repairActionsPath,
-  repairJobPath, repairSettingsPath, repairsPath, requiresConfirm,
+  repairDeploymentSummary, repairJobPath, repairRootSourceLabel, repairSettingsPath, repairsPath, requiresConfirm,
   stageLabel, statusLabel, statusTone, type RepairJob, type RepairJobDetail,
   type RepairBatch, type RepairsSession, waitReasonText,
 } from '../../video-repair';
@@ -264,17 +264,30 @@ export function RepairCenter({ admin }: { admin: boolean }) {
   return <div className="repair-center">
     {actionError != null && <div className="repair-banner repair-banner-danger" role="alert">操作失败：{errorMessage(actionError)}
       <div className="repair-actions"><Button onClick={() => setError(null)}>关闭提示</Button></div></div>}
-    {!data.available && <div className="repair-banner repair-banner-danger" role="alert">
+    {!data.available && data.reason_code === 'DEPLOYMENT_DISABLED' && <div className="repair-banner repair-banner-danger" role="alert" data-repair-state="deployment-disabled">
+      <strong>修复功能已被部署端强制禁用（DEPLOYMENT_DISABLED）</strong>
+      <span>{data.reason || '部署端设置了 JAVSP_REPAIR_ENABLED=0；移除该强制禁用设置后，可由管理员在此开启，无需修改镜像或重新部署。'}</span>
+    </div>}
+    {!data.available && data.reason_code !== 'DEPLOYMENT_DISABLED' && <div className="repair-banner repair-banner-danger" role="alert" data-repair-state="unavailable">
       <strong>修复功能当前不可用（{data.reason_code || 'UNAVAILABLE'}）</strong>
       <span>{data.reason || '运行环境未就绪；历史、恢复告警仍保留，禁止开启新任务。'}</span>
+    </div>}
+    {data.available && !data.policy.enabled && <div className="repair-banner repair-banner-info" role="status" data-repair-state="disabled">
+      <strong>修复功能未启用（默认关闭，管理员可开启）</strong>
+      <span>无需修改部署参数：管理员在本页打开“修复队列总开关”即可启用；开启后仍需预检、二次确认、备份与全片验证。普通用户无入口。</span>
+    </div>}
+    {data.available && data.policy.enabled && <div className="repair-banner repair-banner-info" role="status" data-repair-state="enabled">
+      <strong>修复功能已启用</strong>
+      <span>队列按当前策略（低优先级、单并发）领取任务；暂停领取只会阻止领取新任务，当前片完成当前阶段后停止。</span>
     </div>}
     {data.queue.recovery_notices?.map(notice => <div key={notice} className="repair-banner" role="status">{notice}</div>)}
 
     <div className="repair-toolbar">
       <div className="repair-toolbar-group">
         <label className="repair-toggle">
-          <input type="checkbox" checked={data.policy.enabled} onChange={() => void queueSwitch()} disabled={busy || !data.available} />
-          <span>修复队列总开关（{data.policy.enabled ? '已开启' : '默认关闭'}）</span>
+          <input type="checkbox" checked={data.policy.enabled} onChange={() => void queueSwitch()} disabled={busy || !data.available}
+            aria-label="修复队列总开关" />
+          <span>修复队列总开关（{data.policy.enabled ? '已开启' : data.available ? '未启用 · 管理员可开启' : '不可用'}）</span>
         </label>
         <Button onClick={() => void pauseClaim(data.policy.max_active === 0 ? 'resume' : 'pause')} disabled={busy || !data.available}>
           {data.policy.max_active === 0 ? '恢复领取' : '暂停领取'}
@@ -282,6 +295,10 @@ export function RepairCenter({ admin }: { admin: boolean }) {
         <Button onClick={() => void refetchSession()}><RefreshCw size={14} aria-hidden /> 刷新</Button>
       </div>
       <div className="repair-chips">
+        <span className="repair-chip repair-chip-muted" data-deployment-gate={data.deployment?.gate || 'auto'}
+          title={repairDeploymentSummary(data)}>
+          功能开关：{deploymentGateLabel(data.deployment?.gate)} · 根目录：{repairRootSourceLabel(data.deployment?.root_source)}
+        </span>
         <span className="repair-chip repair-chip-info">低优先级 · 全天可运行（{data.policy.window_enabled ? `窗口 ${data.policy.window_start}–${data.policy.window_end}` : '未启用低峰窗口'}）</span>
         {resources?.yielding && <span className="repair-chip repair-chip-warn">正为其他应用让出资源</span>}
         {data.queue.wait_reason && <span className="repair-chip repair-chip-muted">等待原因：{data.queue.wait_reason}</span>}
@@ -313,7 +330,7 @@ export function RepairCenter({ admin }: { admin: boolean }) {
     {tab === 'backups' && <p className="repair-note">备份页只显示仍保留的受保护原片副本；“清理备份”会重走全片复核与身份检查后删除指定 original.bak；“恢复原片”会把当前文件原子换回并刷新兼容性。已删除项不提供恢复/清理。</p>}
 
     {batches.length === 0 && orphanJobs.length === 0 ? <State title={tab === 'history' ? '暂无历史任务' : tab === 'backups' ? '暂无保留的备份' : '暂无修复任务'}
-      detail={data.policy.enabled ? '在播放兼容性清单或影片详情中选择高风险视频即可发起无损修复。' : '修复队列默认关闭：请先开启总开关，再从兼容性清单选择高风险视频。'}>
+      detail={data.policy.enabled ? '在播放兼容性清单或影片详情中选择高风险视频即可发起无损修复。' : data.available ? '修复功能未启用（默认关闭）：请管理员先开启本页“修复队列总开关”，再从兼容性清单选择高风险视频。' : '修复功能当前不可用；请先按上方提示处理部署/根目录/工具问题。'}>
       <Link className="button" to="/compatibility">前往播放兼容性清单</Link>
     </State> : <>
       {batches.map(batch => <BatchCard key={batch.id} batch={batch} session={data}

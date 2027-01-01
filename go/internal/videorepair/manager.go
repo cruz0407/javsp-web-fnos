@@ -19,9 +19,19 @@ import (
 // layer supplies film lookup/refresh callbacks; the manager never accepts paths
 // or commands from HTTP clients.
 type Deps struct {
-	DataDir      string
-	Root         string // JAVSP_REPAIR_ROOT (explicit writable media root)
-	Enabled      bool   // JAVSP_REPAIR_ENABLED=1 (deployment gate)
+	DataDir string
+	Root    string // explicit trusted deployment root (JAVSP_REPAIR_ROOT)
+	// DeployGate is the optional deployment switch parsed from
+	// JAVSP_REPAIR_ENABLED: auto (unset, UI policy controls), enabled ("1")
+	// or disabled ("0", kill switch). It never starts work by itself.
+	DeployGate DeployGate
+	// MediaDirs are trusted server-side media root candidates (configured
+	// JAVSP_FNOS_MEDIA_DIRS / fnos media_dirs / an existing /video mount).
+	// They are never accepted from web requests.
+	MediaDirs []string
+	// IndexedPaths returns trusted indexed local video paths, used only when
+	// no configured media directory is available, to derive a common root.
+	IndexedPaths func() []string
 	Tools        ToolPaths
 	ToolsStatus  *ToolsStatus // test override; nil => real CheckTools
 	Clock        func() time.Time
@@ -61,8 +71,9 @@ type Manager struct {
 	fs         *FileSystem
 	store      *Store
 	storeErr   error
-	envEnabled bool
+	deployGate DeployGate
 	root       string
+	rootSource string
 	tools      ToolsStatus
 	clock      func() time.Time
 
@@ -71,16 +82,16 @@ type Manager struct {
 	wg     sync.WaitGroup
 	wake   chan struct{}
 
-	mu         sync.Mutex
-	closed     bool
-	busyJobID  string
-	runCancel  context.CancelFunc
-	progress   map[string]*JobProgress
-	previews   map[string]*PreviewRecord
-	recovery   []string
-	verifyFail int
+	mu           sync.Mutex
+	closed       bool
+	busyJobID    string
+	runCancel    context.CancelFunc
+	progress     map[string]*JobProgress
+	previews     map[string]*PreviewRecord
+	recovery     []string
+	verifyFail   int
 	refreshRetry map[string]time.Time
-	lastPolicy Policy
+	lastPolicy   Policy
 }
 
 // NewManager constructs the service, opens the store and prepares the
@@ -89,8 +100,10 @@ func NewManager(deps Deps) *Manager {
 	if deps.Clock == nil {
 		deps.Clock = time.Now
 	}
+	gate := normalizeDeployGate(deps.DeployGate)
+	rootFS, root, rootSource := resolveRootFS(deps)
 	m := &Manager{
-		deps: deps, envEnabled: deps.Enabled, root: strings.TrimSpace(deps.Root),
+		deps: deps, deployGate: gate, root: root, rootSource: rootSource,
 		clock: deps.Clock, wake: make(chan struct{}, 1),
 		progress: map[string]*JobProgress{}, previews: map[string]*PreviewRecord{},
 		refreshRetry: map[string]time.Time{},
@@ -101,7 +114,7 @@ func NewManager(deps Deps) *Manager {
 	}
 	m.runner = NewRunner(deps.Tools, NewPlatformLauncher())
 	m.runner.SetPolicy(DefaultPolicy())
-	m.fs, _ = NewFileSystem(m.root)
+	m.fs = rootFS
 	m.store, m.storeErr = OpenStore(deps.DataDir)
 	if m.store != nil {
 		if policy, err := m.store.Policy(); err == nil {
@@ -120,10 +133,12 @@ func (m *Manager) Start(ctx context.Context) {
 		m.tools = ToolsStatus{Available: false, ReasonCode: CodeStoreUnavailable, Reason: "修复数据库不可用"}
 		return
 	}
-	if !m.envEnabled {
-		// Deployment gate closed: never spawn tools or touch media. Still
-		// inspect unfinished commits so the admin sees a warning.
-		m.tools = ToolsStatus{Available: false, ReasonCode: CodeDisabled, Reason: "修复功能未启用（部署端 JAVSP_REPAIR_ENABLED=0）"}
+	if m.deployGate == DeployGateForceOff {
+		// Explicit deployment kill switch (JAVSP_REPAIR_ENABLED=0): never spawn
+		// tools or touch media. Still inspect unfinished commits so the admin
+		// sees a warning.
+		m.tools = ToolsStatus{Available: false, ReasonCode: CodeDeploymentDisabled,
+			Reason: "修复功能已被部署端强制禁用（JAVSP_REPAIR_ENABLED=0）"}
 		m.inspectPendingWithoutWrites()
 		m.wg.Add(1)
 		go m.workerLoop()
@@ -150,7 +165,7 @@ func (m *Manager) inspectPendingWithoutWrites() {
 		return
 	}
 	m.mu.Lock()
-	m.recovery = append(m.recovery, fmt.Sprintf("修复功能已关闭，但检测到 %d 个未完成提交记录；已停止自动写入，请管理员开启或人工处理", len(pending)))
+	m.recovery = append(m.recovery, fmt.Sprintf("修复功能已关闭或未启用，但检测到 %d 个未完成提交记录；已停止自动写入，请管理员开启或人工处理", len(pending)))
 	m.mu.Unlock()
 }
 
@@ -191,8 +206,8 @@ func (m *Manager) wakeWorker() {
 
 // Availability explains whether new repair work is possible right now.
 func (m *Manager) Availability() (bool, Code, string) {
-	if !m.envEnabled {
-		return false, CodeDisabled, "修复功能未启用（部署端 JAVSP_REPAIR_ENABLED=0）"
+	if m.deployGate == DeployGateForceOff {
+		return false, CodeDeploymentDisabled, "修复功能已被部署端强制禁用（部署环境变量 JAVSP_REPAIR_ENABLED=0）；如需启用请移除该强制禁用设置"
 	}
 	if m.store == nil || m.storeErr != nil {
 		return false, CodeStoreUnavailable, "修复数据库不可用，需人工恢复"
@@ -203,10 +218,13 @@ func (m *Manager) Availability() (bool, Code, string) {
 		}
 		return false, CodeToolUnavailable, "修复工具链未就绪"
 	}
+	if m.fs == nil {
+		return false, CodeRootUnavailable, "未找到可用的媒体根目录"
+	}
 	if ok, reason, _ := m.fs.Available(); !ok {
-		code := CodePlatformUnsupported
-		if m.fs.Platform() == "unconfigured" || m.fs.Platform() == "stub" {
-			code = CodeRootOrPlatform(m.fs.Platform())
+		code := m.fs.code
+		if code == "" {
+			code = rootUnavailableCode(m.fs)
 		}
 		if reason == "" {
 			reason = "修复根目录或平台不可用"
@@ -214,6 +232,12 @@ func (m *Manager) Availability() (bool, Code, string) {
 		return false, code, reason
 	}
 	return true, "", ""
+}
+
+// Deployment returns the non-sensitive deployment status for the admin UI:
+// the env gate mode and the root source classification (never the path).
+func (m *Manager) Deployment() map[string]any {
+	return map[string]any{"gate": string(m.deployGate), "root_source": m.rootSource}
 }
 
 func CodeRootOrPlatform(kind string) Code {
@@ -337,38 +361,38 @@ type PreviewItem struct {
 }
 
 type previewEntry struct {
-	FilmID       string
-	Relative     string
-	RootID       string
-	SourceKey    string
-	Stat         SourceStat
-	FPSNum       int64
-	FPSDen       int64
-	SizeBytes    int64
-	RateText     string
-	Eligible     bool
-	OriginalIdx  int
-	Code         string
-	Detail       string
+	FilmID      string
+	Relative    string
+	RootID      string
+	SourceKey   string
+	Stat        SourceStat
+	FPSNum      int64
+	FPSDen      int64
+	SizeBytes   int64
+	RateText    string
+	Eligible    bool
+	OriginalIdx int
+	Code        string
+	Detail      string
 }
 
 // PreviewRecord is an in-memory 5-minute preview bound to the admin, selection,
 // order, policy and file identities (restart invalidates it).
 type PreviewRecord struct {
-	ID               string
-	ActorID          string
-	FilmIDs          []string
-	Order            string
-	PolicyVersion    int64
-	AutoDelete       bool
-	RequirePlayback  bool
-	Items            []PreviewItem
-	Entries          []previewEntry
-	RequiredBytes    int64
-	AvailableBytes   int64
-	RetainedBytes    int64
-	IdentityHash     string
-	ExpiresAt        time.Time
+	ID              string
+	ActorID         string
+	FilmIDs         []string
+	Order           string
+	PolicyVersion   int64
+	AutoDelete      bool
+	RequirePlayback bool
+	Items           []PreviewItem
+	Entries         []previewEntry
+	RequiredBytes   int64
+	AvailableBytes  int64
+	RetainedBytes   int64
+	IdentityHash    string
+	ExpiresAt       time.Time
 }
 
 // PreviewRequest is POST /preview.
@@ -813,31 +837,31 @@ type JobProgress struct {
 
 // JobView is the API projection of a job (no paths/tags/raw output).
 type JobView struct {
-	ID               string   `json:"id"`
-	BatchID          string   `json:"batch_id"`
-	FilmID           string   `json:"film_id"`
-	Version          int64    `json:"version"`
-	Status           string   `json:"status"`
-	Stage            string   `json:"stage"`
-	StageDone        int64    `json:"stage_done"`
-	StageTotal       int64    `json:"stage_total"`
-	StagePct         int      `json:"stage_pct"`
-	OverallPct       int      `json:"overall_pct"`
-	Rate             string   `json:"rate,omitempty"`
+	ID               string     `json:"id"`
+	BatchID          string     `json:"batch_id"`
+	FilmID           string     `json:"film_id"`
+	Version          int64      `json:"version"`
+	Status           string     `json:"status"`
+	Stage            string     `json:"stage"`
+	StageDone        int64      `json:"stage_done"`
+	StageTotal       int64      `json:"stage_total"`
+	StagePct         int        `json:"stage_pct"`
+	OverallPct       int        `json:"overall_pct"`
+	Rate             string     `json:"rate,omitempty"`
 	Speed            *SpeedView `json:"speed"`
-	ETASeconds       *int64   `json:"eta_seconds"`
-	Attempt          int      `json:"attempt"`
-	RetryOf          string   `json:"retry_of,omitempty"`
-	Code             string   `json:"code"`
-	Detail           string   `json:"detail,omitempty"`
-	BackupState      string   `json:"backup_state"`
-	BackupBytes      int64    `json:"backup_bytes,omitempty"`
-	AllowedActions   []string `json:"allowed_actions"`
-	AwaitingPlayback bool     `json:"awaiting_playback,omitempty"`
-	CreatedAt        string   `json:"created_at,omitempty"`
-	StartedAt        string   `json:"started_at,omitempty"`
-	UpdatedAt        string   `json:"updated_at,omitempty"`
-	FinishedAt       string   `json:"finished_at,omitempty"`
+	ETASeconds       *int64     `json:"eta_seconds"`
+	Attempt          int        `json:"attempt"`
+	RetryOf          string     `json:"retry_of,omitempty"`
+	Code             string     `json:"code"`
+	Detail           string     `json:"detail,omitempty"`
+	BackupState      string     `json:"backup_state"`
+	BackupBytes      int64      `json:"backup_bytes,omitempty"`
+	AllowedActions   []string   `json:"allowed_actions"`
+	AwaitingPlayback bool       `json:"awaiting_playback,omitempty"`
+	CreatedAt        string     `json:"created_at,omitempty"`
+	StartedAt        string     `json:"started_at,omitempty"`
+	UpdatedAt        string     `json:"updated_at,omitempty"`
+	FinishedAt       string     `json:"finished_at,omitempty"`
 }
 
 // SpeedView is the EWMA speed display.
@@ -848,12 +872,12 @@ type SpeedView struct {
 
 // JobDetail is GET /job.
 type JobDetail struct {
-	Job            JobView      `json:"job"`
-	Events         []EventRecord `json:"events"`
+	Job            JobView        `json:"job"`
+	Events         []EventRecord  `json:"events"`
 	Checks         map[string]any `json:"checks"`
 	Backup         map[string]any `json:"backup"`
-	AllowedActions []string     `json:"allowed_actions"`
-	Hardware       HWCaps       `json:"hardware,omitempty"`
+	AllowedActions []string       `json:"allowed_actions"`
+	Hardware       HWCaps         `json:"hardware,omitempty"`
 }
 
 var stageWeights = []struct {
@@ -1021,7 +1045,7 @@ func (m *Manager) jobView(job *JobRecord) JobView {
 		Attempt: job.Attempt, RetryOf: job.RetryOf, Code: job.ErrorCode, Detail: job.ErrorDetail,
 		BackupState: backupStateOf(commit), AllowedActions: allowedActions(job, commit, policy),
 		AwaitingPlayback: job.AwaitingPlayback,
-		CreatedAt: job.CreatedAt, StartedAt: job.StartedAt, UpdatedAt: job.UpdatedAt, FinishedAt: job.FinishedAt,
+		CreatedAt:        job.CreatedAt, StartedAt: job.StartedAt, UpdatedAt: job.UpdatedAt, FinishedAt: job.FinishedAt,
 	}
 	if job.FPSNum > 0 && job.FPSDen > 0 {
 		view.Rate = fmt.Sprintf("%d/%d", job.FPSNum, job.FPSDen)
@@ -1133,7 +1157,8 @@ func (m *Manager) Snapshot(ctx context.Context, actorID, batchID, status, cursor
 	}
 	return map[string]any{
 		"available": available, "reason_code": string(code), "reason": reason,
-		"policy": policy, "resources": m.Resources(), "hardware": m.Hardware(),
+		"deployment": m.Deployment(),
+		"policy":     policy, "resources": m.Resources(), "hardware": m.Hardware(),
 		"queue": queue, "batches": batchViews, "jobs": jobViews, "next_cursor": next,
 	}, nil
 }
@@ -1371,7 +1396,7 @@ func (m *Manager) actionJob(ctx context.Context, actorID string, req ActionReque
 		if uerr != nil {
 			return nil, uerr
 		}
-		return map[string]any{"ok": true, "job": m.jobView(updated), "note": "当前片完成当前阶段后暂停并释放" }, nil
+		return map[string]any{"ok": true, "job": m.jobView(updated), "note": "当前片完成当前阶段后暂停并释放"}, nil
 	case "resume":
 		updated, uerr := m.store.UpdateJobCAS(job.ID, job.Version, map[string]any{"status": "queued", "pause_requested": 0})
 		if uerr != nil {

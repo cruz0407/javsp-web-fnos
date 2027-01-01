@@ -80,8 +80,12 @@ async function startBackend() {
       { cwd: path.join(root, 'go'), encoding: 'utf8' });
     if (built.status !== 0) throw new Error(`go build failed: ${built.stderr || built.stdout}`);
   }
+  // 327: no repair-specific env is required. The feature switch is the admin
+  // UI policy (default off) and the root is auto-derived from the trusted
+  // configured media directory (JAVSP_FNOS_MEDIA_DIRS, as in the fnos compose).
   const env = { ...process.env, JAVSP_WEB_HOST: '127.0.0.1', JAVSP_WEB_PORT: String(port),
-    JAVSP_REPAIR_ENABLED: '1', JAVSP_REPAIR_ROOT: mediaRoot, JAVSP_REPAIR_TEST_SANDBOX: '1' };
+    JAVSP_REPAIR_ENABLED: '', JAVSP_REPAIR_ROOT: '',
+    JAVSP_FNOS_MEDIA_DIRS: mediaRoot, JAVSP_REPAIR_TEST_SANDBOX: '1' };
   const child = spawn(goBin, ['--data-dir', dataDir, '--web-dir', path.join(root, 'javsp_web/web'),
     '--vendor-dir', path.join(root, 'vendor/JavSP'), '--novnc-dir', novnc, '--python', python,
     '--no-scheduler', '--no-task-workers'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -251,16 +255,28 @@ async function main() {
     assert.equal(await adminPage.locator('.sidebar nav a', { hasText: '转换与修复' }).count(), 1);
     await adminPage.goto(`${origin}/next#/compatibility`);
     await adminPage.locator('.compat-item').first().waitFor({ timeout: 15000 });
-    await adminPage.getByText('修复队列默认关闭').waitFor({ timeout: 10000 });
+    await adminPage.getByText('修复功能未启用（默认关闭，可由管理员开启）').waitFor({ timeout: 10000 });
     assert.equal(await adminPage.locator('.compat-item input[type=checkbox]').count(), 0, 'no repair selection before queue enabled');
     assert.equal(await adminPage.getByRole('button', { name: '无损修复' }).count(), 0);
 
     // Repairs page: default off policy, enable queue via UI switch, resource/hardware panels visible.
     await adminPage.locator('.sidebar nav a', { hasText: '转换与修复' }).click();
     await adminPage.getByRole('heading', { name: '转换与修复', exact: true }).waitFor({ timeout: 10000 });
-    await adminPage.getByText('修复队列总开关（默认关闭）').waitFor({ timeout: 10000 });
+    // 327: no env required; default state is clearly "not enabled, admin can enable".
+    await adminPage.locator('[data-repair-state="disabled"]').waitFor({ timeout: 10000 });
+    const defaultBanner = await adminPage.locator('[data-repair-state="disabled"]').innerText();
+    assert.match(defaultBanner, /修复功能未启用（默认关闭，管理员可开启）/);
+    assert.match(defaultBanner, /无需修改部署参数/);
+    assert.doesNotMatch(defaultBanner, /JAVSP_REPAIR_ENABLED=0/, 'default-off must not blame deployment env');
+    await adminPage.getByText('修复队列总开关（未启用 · 管理员可开启）').waitFor({ timeout: 10000 });
+    assert.equal(await adminPage.locator('[data-deployment-gate]').getAttribute('data-deployment-gate'), 'auto');
+    assert.match(await adminPage.locator('[data-deployment-gate]').innerText(), /由管理员中心控制/);
+    assert.match(await adminPage.locator('[data-deployment-gate]').innerText(), /自动推导（媒体目录）/);
+    assertNoOverflow(adminPage, 'repairs-default-disabled-1440');
+    await shot(adminPage, 'repairs-default-disabled-light-1440');
     await adminPage.locator('.repair-toggle input[type=checkbox]').first().click();
     try {
+      await adminPage.locator('[data-repair-state="enabled"]').waitFor({ timeout: 10000 });
       await adminPage.getByText('修复队列总开关（已开启）').waitFor({ timeout: 10000 });
     } catch (error) {
       console.error('queue toggle failed; page text:', (await adminPage.locator('main').innerText()).slice(0, 1200));
@@ -367,7 +383,8 @@ async function main() {
     // Stop the retry job if still queued/running to leave a clean state for screenshots.
     await pollRepairs(adminContext.request, r => r.jobs.some(j => j.id === retryJob.id && ['failed', 'success', 'skipped'].includes(j.status)), 'retry settled', 30000).catch(() => null);
 
-    // D) Operator: no repair entry, direct visit denied, no repairs API requests.
+    // D) Operator: no repair entry, direct visit denied, no repairs API requests,
+    // and ordinary users cannot flip the policy switch API.
     const created = await adminContext.request.post(`${origin}/api/users`, {
       data: { username: 'repair-viewer', password: 'viewer-pass', password_confirm: 'viewer-pass', role: 'operator' },
     });
@@ -387,6 +404,12 @@ async function main() {
     await operatorPage.getByText('需要管理员权限').waitFor({ timeout: 10000 });
     await operatorPage.waitForTimeout(300);
     assert.equal(operatorRepairRequests.length, 0, `operator must not request repair data: ${operatorRepairRequests.join(',')}`);
+    const operatorRoot = await (await adminContext.request.get(`${origin}${repairsPath}`)).json();
+    const operatorEnable = await operatorContext.request.post(`${origin}${repairsPath}/settings`, {
+      data: { request_id: `operator-enable-${Date.now()}`, version: operatorRoot.policy.version, enabled: false },
+      headers: { Origin: origin },
+    });
+    assert.equal(operatorEnable.status(), 403, 'ordinary user must not change the repair switch');
     await shot(operatorPage, 'repairs-operator-denied-1440');
 
     // E) Old API degrade: 404 on repairs root hides repair entry / shows unsupported card, 319 intact.
@@ -455,6 +478,38 @@ async function main() {
     await assertNoOverflow(statePage, 'repairs-states-1440');
     await shot(statePage, 'repairs-states-light-1440');
     await statePage.close();
+
+    // F2) Explicit deployment kill switch (JAVSP_REPAIR_ENABLED=0) state must
+    // render clearly and keep the admin switch disabled.
+    const disabledPage = await adminContext.newPage();
+    disabledPage.on('pageerror', error => failures.push(error.message));
+    await installRoutes(disabledPage, assets, logo, async (route, url) => {
+      if (url.pathname === repairsPath) {
+        await route.fulfill({ json: {
+          available: false, reason_code: 'DEPLOYMENT_DISABLED',
+          reason: '修复功能已被部署端强制禁用（部署环境变量 JAVSP_REPAIR_ENABLED=0）；如需启用请移除该强制禁用设置',
+          deployment: { gate: 'disabled', root_source: 'media_dir' },
+          policy: { version: 2, enabled: false, max_active: 1, priority: 'low', decode_threads: 1, io_mib_s: 0, cpu_percent: 0, rss_mib: 512, reserve_gib: 5, adaptive_yield: true, hardware_decode: 'auto', hardware_encode: 'off', window_enabled: false, window_start: '01:00', window_end: '06:00', auto_delete_verified_backup: true, require_playback: false },
+          resources: { priority: { requested: 'low', observed: 'nice=19', state: 'applied' }, nice: { requested: '19', observed: '19', state: 'applied' }, io_priority: { requested: 'idle', observed: 'idle', state: 'applied' }, cgroup: { requested: 'off', observed: 'none', state: 'off' }, adaptive_yield: { requested: 'on', observed: 'system', state: 'applied' }, cpu_cap: { requested: 'off', observed: 'off', state: 'off' }, io_cap: { requested: 'off', observed: 'off', state: 'off' }, rss_watch: { requested: '512 MiB', observed: 'monitor-only', state: 'unverified' }, summary: '低优先级 · 全天可运行', yielding: false },
+          hardware: { decode: { requested: 'auto', available: false, backend: 'cpu', state: 'unsupported', reason: '未发现 /dev/dri/renderD*', h264: false, hevc_main8: false, hevc_main10: false, av1: false }, encode: { requested: 'off', available: false, enabled: false, state: 'unsupported', reason: '未发现 VAAPI 渲染设备' } },
+          queue: { active: 0, counts: {}, wait_reason: '修复功能已被部署端强制禁用（部署环境变量 JAVSP_REPAIR_ENABLED=0）；如需启用请移除该强制禁用设置', window: '全天可运行', enabled: false, free_bytes: 0, retained_bytes: 0, recovery_notices: [] },
+          batches: [], jobs: [], next_cursor: '',
+        } });
+        return true;
+      }
+      return false;
+    });
+    await disabledPage.goto(`${origin}/next#/repairs`);
+    await disabledPage.locator('[data-repair-state="deployment-disabled"]').waitFor({ timeout: 10000 });
+    const disabledBanner = await disabledPage.locator('[data-repair-state="deployment-disabled"]').innerText();
+    assert.match(disabledBanner, /修复功能已被部署端强制禁用（DEPLOYMENT_DISABLED）/);
+    assert.match(disabledBanner, /JAVSP_REPAIR_ENABLED=0/);
+    assert.equal(await disabledPage.locator('.repair-toggle input[type=checkbox]').isDisabled(), true, 'kill switch disables the admin toggle');
+    assert.match(await disabledPage.locator('[data-deployment-gate]').innerText(), /强制禁用/);
+    assertNoOverflow(disabledPage, 'repairs-deployment-disabled-1440');
+    await assertContrast(disabledPage, ['.repair-banner-danger strong', '.repair-banner-danger span', '.repair-chip-muted'], 'repairs-deployment-disabled');
+    await shot(disabledPage, 'repairs-deployment-disabled-light-1440');
+    await disabledPage.close();
 
     // G) Light/dark/mobile screenshots on the real repairs page (neutral fixtures).
     const storage = await adminContext.storageState();

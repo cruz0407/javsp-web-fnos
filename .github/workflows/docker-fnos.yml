@@ -335,7 +335,9 @@ jobs:
           assert env.get("JAVSP_WEB_DATA_DIR") == "/app/data", env
           assert env.get("JAVSP_WEB_PORT") == "8090", env
           assert env.get("JAVSP_BROWSER_BRIDGE_PORT") == "8095", env
-          assert env.get("JAVSP_REPAIR_ENABLED") == "0", env
+          # 327: image no longer forces JAVSP_REPAIR_ENABLED=0 / JAVSP_REPAIR_ROOT=;
+          # the admin UI policy controls the feature, optional env stays opt-in.
+          assert not env.get("JAVSP_REPAIR_ENABLED"), env
           assert not env.get("JAVSP_REPAIR_ROOT"), env
           labels = config.get("Labels") or {}
           revision = labels.get("org.opencontainers.image.revision")

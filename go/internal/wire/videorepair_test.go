@@ -74,7 +74,7 @@ func decodeRepairBody(t *testing.T, payload []byte) map[string]any {
 }
 
 func TestVideoRepairAPIPermissionsCSRFAndClosedDefault(t *testing.T) {
-	// Default deployment env: ENABLED unset/0 and ROOT empty -> feature closed.
+	// Explicit deployment kill switch: JAVSP_REPAIR_ENABLED=0 -> forced off.
 	t.Setenv("JAVSP_REPAIR_ENABLED", "0")
 	t.Setenv("JAVSP_REPAIR_ROOT", "")
 	app := newTestApp(t)
@@ -102,8 +102,9 @@ func TestVideoRepairAPIPermissionsCSRFAndClosedDefault(t *testing.T) {
 		}
 	}
 
-	// Admin GET root while disabled: available=false, DISABLED, read-only,
-	// no-store headers and still returns policy/batches/jobs fields.
+	// Admin GET root under explicit kill switch: available=false,
+	// DEPLOYMENT_DISABLED, read-only, no-store headers and still returns
+	// policy/batches/jobs/deployment fields.
 	resp, payload := admin.do(t, "GET", "/api/library/video-repairs", nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("admin GET root = %d %s", resp.StatusCode, payload)
@@ -112,8 +113,11 @@ func TestVideoRepairAPIPermissionsCSRFAndClosedDefault(t *testing.T) {
 		t.Fatalf("GET root Cache-Control = %q", got)
 	}
 	root := decodeRepairBody(t, payload)
-	if root["available"] != false || root["reason_code"] != "DISABLED" {
-		t.Fatalf("closed feature root = %v", root["available"])
+	if root["available"] != false || root["reason_code"] != "DEPLOYMENT_DISABLED" {
+		t.Fatalf("kill-switch feature root = %v %v", root["available"], root["reason_code"])
+	}
+	if dep, _ := root["deployment"].(map[string]any); dep == nil || dep["gate"] != "disabled" {
+		t.Fatalf("deployment status missing/wrong: %v", root["deployment"])
 	}
 	policy, _ := root["policy"].(map[string]any)
 	if policy["enabled"] != false || policy["priority"] != "low" || policy["hardware_encode"] != "off" {
@@ -124,11 +128,11 @@ func TestVideoRepairAPIPermissionsCSRFAndClosedDefault(t *testing.T) {
 			t.Fatalf("GET root missing %s", key)
 		}
 	}
-	// POST preview while disabled -> 409 DISABLED with Origin.
+	// POST preview under kill switch -> 409 DEPLOYMENT_DISABLED with Origin.
 	resp, payload = repairDo(t, admin, "POST", "/api/library/video-repairs/preview",
 		map[string]any{"film_ids": []string{"f"}, "order": "selected"}, repairSameOriginHeaders(server.URL))
-	if resp.StatusCode != http.StatusConflict || !strings.Contains(string(payload), "DISABLED") {
-		t.Fatalf("preview closed = %d %s", resp.StatusCode, payload)
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(string(payload), "DEPLOYMENT_DISABLED") {
+		t.Fatalf("preview under kill switch = %d %s", resp.StatusCode, payload)
 	}
 
 	// CSRF / content contract: missing Origin, null, cross-site, wrong content
@@ -220,6 +224,69 @@ func TestVideoRepairAPIPermissionsCSRFAndClosedDefault(t *testing.T) {
 	}
 }
 
+func TestVideoRepairDefaultNoEnvUsesAdminPolicyAndAutoRoot(t *testing.T) {
+	// 327: no JAVSP_REPAIR_ENABLED / JAVSP_REPAIR_ROOT in the deployment env.
+	// The trusted media directory (JAVSP_FNOS_MEDIA_DIRS) is the auto root and
+	// the admin UI policy controls the feature (default off, toggleable on).
+	t.Setenv("JAVSP_REPAIR_ENABLED", "")
+	t.Setenv("JAVSP_REPAIR_ROOT", "")
+	t.Setenv("JAVSP_REPAIR_TEST_SANDBOX", "1")
+	mediaDir := t.TempDir()
+	t.Setenv("JAVSP_FNOS_MEDIA_DIRS", mediaDir)
+	app := newTestApp(t)
+	server := httptest.NewServer(app.Handler)
+	defer server.Close()
+	admin := login(t, server.URL)
+
+	resp, payload := admin.do(t, "GET", "/api/library/video-repairs", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("admin GET root = %d %s", resp.StatusCode, payload)
+	}
+	root := decodeRepairBody(t, payload)
+	if root["reason_code"] == "DEPLOYMENT_DISABLED" || root["reason_code"] == "DISABLED" {
+		t.Fatalf("default env must not force DISABLED: %v", root)
+	}
+	if root["available"] != true {
+		// Real tools may be absent on a dev host; the root/gate must still be
+		// resolved so only a concrete tool/platform reason remains.
+		if code := root["reason_code"]; code != "TOOLS_UNAVAILABLE" && code != "PLATFORM_UNSUPPORTED" {
+			t.Fatalf("unexpected default availability = %v %s", code, root["reason"])
+		}
+	}
+	dep, _ := root["deployment"].(map[string]any)
+	if dep == nil || dep["gate"] != "auto" || dep["root_source"] != "media_dir" {
+		t.Fatalf("deployment = %v", root["deployment"])
+	}
+	policy, _ := root["policy"].(map[string]any)
+	if policy["enabled"] != false {
+		t.Fatalf("policy must default off: %v", policy)
+	}
+	// Admin switches policy.enabled through the same UI settings endpoint.
+	resp, payload = repairDo(t, admin, "POST", "/api/library/video-repairs/settings", map[string]any{
+		"request_id": "req-settings-auto-1", "version": policy["version"], "enabled": true,
+	}, repairSameOriginHeaders(server.URL))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("settings enable without env = %d %s", resp.StatusCode, payload)
+	}
+	settingsOut := decodeRepairBody(t, payload)
+	if outPolicy, _ := settingsOut["policy"].(map[string]any); outPolicy["enabled"] != true {
+		t.Fatalf("settings did not enable policy: %v", settingsOut)
+	}
+	// GET reflects the persisted enabled policy.
+	resp, payload = admin.do(t, "GET", "/api/library/video-repairs", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("admin GET root after enable = %d %s", resp.StatusCode, payload)
+	}
+	after := decodeRepairBody(t, payload)
+	if p, _ := after["policy"].(map[string]any); p["enabled"] != true {
+		t.Fatalf("policy not persisted: %v", p)
+	}
+	// No repair root path is ever leaked.
+	if strings.Contains(string(payload), mediaDir) {
+		t.Fatalf("repair API leaked media root path: %s", payload)
+	}
+}
+
 func newRepairIntegrationApp(t *testing.T, fixtureDir string) (*App, *httptest.Server, string, string) {
 	t.Helper()
 	root := filepath.Join(t.TempDir(), "media")
@@ -231,8 +298,11 @@ func newRepairIntegrationApp(t *testing.T, fixtureDir string) (*App, *httptest.S
 		t.Fatal(err)
 	}
 	t.Setenv("JAVSP_REPAIR_TEST_SANDBOX", "1")
-	t.Setenv("JAVSP_REPAIR_ENABLED", "1")
-	t.Setenv("JAVSP_REPAIR_ROOT", root)
+	// 327: no repair-specific env required; the trusted media dir is the auto
+	// root and the admin UI policy enables the queue.
+	t.Setenv("JAVSP_REPAIR_ENABLED", "")
+	t.Setenv("JAVSP_REPAIR_ROOT", "")
+	t.Setenv("JAVSP_FNOS_MEDIA_DIRS", root)
 	dataDir := t.TempDir()
 	app, err := New(Options{
 		DataDir: dataDir, WebDir: t.TempDir(), VendorDir: t.TempDir(), NoVncDir: t.TempDir(),

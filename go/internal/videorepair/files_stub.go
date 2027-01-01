@@ -21,12 +21,13 @@ import (
 // Linux-only and reported as such.
 func newPlatformFS(root string) (*FileSystem, error) {
 	if strings.TrimSpace(os.Getenv("JAVSP_REPAIR_TEST_SANDBOX")) != "1" {
-		return &FileSystem{rootPath: root, kind: "stub", available: false,
+		return &FileSystem{rootPath: root, kind: "stub", available: false, code: CodePlatformUnsupported,
 			reason: "当前平台不支持同盘原子替换（Linux 专属 fd 锚定），仅可只读探测/验证"}, nil
 	}
 	info, err := os.Stat(root)
 	if err != nil || !info.IsDir() {
-		return &FileSystem{rootPath: root, kind: "test-sandbox", available: false, reason: "测试沙箱根目录不可用"}, nil
+		return &FileSystem{rootPath: root, kind: "test-sandbox", available: false, code: CodeRootUnavailable,
+			reason: "修复根目录不存在或不是目录"}, nil
 	}
 	fs := &FileSystem{rootPath: root, kind: "test-sandbox", available: true,
 		reason: "测试沙箱（仅隔离临时根，非生产替换）"}

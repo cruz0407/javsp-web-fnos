@@ -19,16 +19,26 @@ import (
 )
 
 // initVideoRepair wires the guarded ctts repair manager after the index and
-// compatibility cache exist. The deployment env gates the feature closed by
-// default: JAVSP_REPAIR_ENABLED=0 and an empty JAVSP_REPAIR_ROOT disable all
-// writes; the web layer can never choose the root.
+// compatibility cache exist. The feature is enabled/disabled by the admin in
+// the conversion & repair center (policy.enabled defaults false); the
+// deployment env is only an optional override:
+//
+//	JAVSP_REPAIR_ENABLED unset -> admin UI policy controls the queue
+//	JAVSP_REPAIR_ENABLED=1     -> deployment gate explicitly allowed (policy still required)
+//	JAVSP_REPAIR_ENABLED=0     -> deployment kill switch (always disabled)
+//
+// The repair root comes from trusted server-side sources only (explicit
+// JAVSP_REPAIR_ROOT, configured media directories such as
+// JAVSP_FNOS_MEDIA_DIRS / an existing /video mount, or a root derived from
+// indexed local videos); the web layer can never choose or change the root.
 func (a *App) initVideoRepair() {
-	enabled := strings.TrimSpace(os.Getenv("JAVSP_REPAIR_ENABLED")) == "1"
-	root := strings.TrimSpace(os.Getenv("JAVSP_REPAIR_ROOT"))
+	mediaDirs := a.repairMediaDirCandidates()
 	manager := videorepair.NewManager(videorepair.Deps{
 		DataDir:       a.Options.DataDir,
-		Root:          root,
-		Enabled:       enabled,
+		Root:          strings.TrimSpace(os.Getenv("JAVSP_REPAIR_ROOT")),
+		DeployGate:    videorepair.ParseDeployGate(os.Getenv("JAVSP_REPAIR_ENABLED")),
+		MediaDirs:     mediaDirs,
+		IndexedPaths:  a.repairIndexedVideoPaths,
 		Tools:         videorepair.ResolveToolPaths(),
 		ResolveFilm:   a.repairResolveFilm,
 		RefreshTarget: a.repairRefreshTarget,
@@ -41,6 +51,77 @@ func (a *App) initVideoRepair() {
 	// work, finish/abort the critical section, close the repair DB, then close
 	// VideoCompat and the task stores.
 	a.closers = append(a.closers, manager.Close)
+}
+
+// repairMediaDirCandidates returns trusted server-side media root candidates:
+// JAVSP_FNOS_MEDIA_DIRS (and persisted fnos media_dirs via mediaRoots) plus an
+// existing /video mount. The web layer never supplies these values.
+func (a *App) repairMediaDirCandidates() []string {
+	candidates := make([]string, 0, 6)
+	seen := map[string]bool{}
+	add := func(dir string) {
+		dir = strings.TrimSpace(dir)
+		if dir == "" || seen[dir] {
+			return
+		}
+		seen[dir] = true
+		candidates = append(candidates, dir)
+	}
+	if raw := strings.TrimSpace(os.Getenv("JAVSP_FNOS_MEDIA_DIRS")); raw != "" {
+		for _, dir := range splitMediaDirList(raw) {
+			add(dir)
+		}
+	}
+	for _, dir := range a.mediaRoots() {
+		add(dir)
+	}
+	add("/video")
+	return candidates
+}
+
+// splitMediaDirList splits a deployment media directory list while keeping
+// Windows drive letters ("C:\media") intact. Deployment config normally uses
+// ":" (fnos bridge convention); ";" and newlines are accepted too.
+func splitMediaDirList(raw string) []string {
+	out := make([]string, 0, 2)
+	start := 0
+	flush := func(end int) {
+		if item := strings.TrimSpace(raw[start:end]); item != "" {
+			out = append(out, item)
+		}
+		start = end + 1
+	}
+	for i := 0; i < len(raw); i++ {
+		switch raw[i] {
+		case ';', '\n':
+			flush(i)
+		case ':':
+			if i == start+1 && isASCIIAlpha(raw[start]) && i+1 < len(raw) && (raw[i+1] == '\\' || raw[i+1] == '/') {
+				continue
+			}
+			flush(i)
+		}
+	}
+	flush(len(raw))
+	return out
+}
+
+func isASCIIAlpha(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+// repairIndexedVideoPaths returns already-indexed local video paths used to
+// derive a common repair root when no configured media directory is usable.
+func (a *App) repairIndexedVideoPaths() []string {
+	targets, err := a.videoCompatTargets(context.Background())
+	if err != nil {
+		return nil
+	}
+	paths := make([]string, 0, len(targets))
+	for _, target := range targets {
+		paths = append(paths, target.Path)
+	}
+	return paths
 }
 
 // repairResolveFilm maps one film_id to exactly one indexed local video. Media
@@ -147,7 +228,8 @@ func repairCodeStatus(code videorepair.Code) int {
 	case videorepair.CodeInvalidRequest:
 		return http.StatusBadRequest
 	case videorepair.CodeStalePreview, videorepair.CodeConflict, videorepair.CodeActiveJob,
-		videorepair.CodeBusy, videorepair.CodeCommitLocked, videorepair.CodeDisabled:
+		videorepair.CodeBusy, videorepair.CodeCommitLocked, videorepair.CodeDisabled,
+		videorepair.CodeDeploymentDisabled:
 		return http.StatusConflict
 	case videorepair.CodeNotFound:
 		return http.StatusNotFound

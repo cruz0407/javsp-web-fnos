@@ -406,11 +406,18 @@ class GoRepairImageContract(unittest.TestCase):
         self.assertNotIn('curl', runtime)
         self.assertNotIn('wget', runtime)
 
-    def test_go_dockerfile_repair_defaults_are_closed(self) -> None:
+    def test_go_dockerfile_repair_defaults_are_ui_controlled(self) -> None:
         text = GO_DOCKERFILE.read_text(encoding='utf-8')
-        self.assertIn('JAVSP_REPAIR_ENABLED=0 JAVSP_REPAIR_ROOT=', text)
-        self.assertNotRegex(text, r'JAVSP_REPAIR_ROOT=/\S+')
         runtime = text[text.index('AS runtime'):]
+        # 327: the image must not force the repair feature closed via env; the
+        # admin UI policy controls it and the root is derived from trusted
+        # media mounts (optional JAVSP_REPAIR_ENABLED=0/1 and JAVSP_REPAIR_ROOT
+        # remain operator overrides only).
+        env_lines = [line for line in _go_dockerfile_logical_lines()
+                     if line.split(None, 1)[0].upper() == 'ENV']
+        for line in env_lines:
+            self.assertNotIn('JAVSP_REPAIR_ENABLED', line)
+            self.assertNotIn('JAVSP_REPAIR_ROOT', line)
         self.assertIn('COPY --from=mkv-build /out/COPYING.mkvtoolnix '
                       '/usr/share/doc/mkvtoolnix/COPYING', runtime)
         self.assertIn('/usr/share/doc/mkvtoolnix/MKVTOOLNIX-SOURCE-OFFER.txt', runtime)
@@ -802,7 +809,8 @@ esac
         workflow = DOCKER_WORKFLOW.read_text(encoding='utf-8')
         self.assertIn('mkvmerge --version | head -n1 | grep -F "v104.0"', workflow)
         self.assertIn('repair_runtime_probe.sh --seconds 1', workflow)
-        self.assertIn('assert env.get("JAVSP_REPAIR_ENABLED") == "0", env', workflow)
+        self.assertIn('assert not env.get("JAVSP_REPAIR_ENABLED"), env', workflow)
+        self.assertIn('assert not env.get("JAVSP_REPAIR_ROOT"), env', workflow)
         self.assertIn('AS mkv-build', workflow)
         if REPAIR_FIXTURE.exists():
             source = REPAIR_FIXTURE.read_text(encoding='utf-8')

@@ -218,7 +218,7 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
           <span>建议转码或修复 ctts 后再直连播放。</span>
         </div>
         {repairEnabled && <Button className="primary" onClick={() => setRepairDialog(true)}>无损修复</Button>}
-        {repairAvailable && !repairEnabled && <Link className="button" to="/repairs">修复队列未开启 · 去开启</Link>}
+        {repairAvailable && !repairEnabled && <Link className="button" to="/repairs">修复未启用 · 管理员去开启</Link>}
         <Link className="button" to="/compatibility">查看问题视频清单</Link>
       </div>}
       {detailError ? <div className="film-detail-alert" role="alert">
@@ -350,7 +350,7 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
               </div>)}
               <div className="film-management-actions">
                 {repairEnabled && riskyCompat && <Button className="primary" onClick={() => setRepairDialog(true)}>无损修复</Button>}
-                {repairAvailable && !repairEnabled && riskyCompat && <Link className="button" to="/repairs">修复队列未开启 · 去开启</Link>}
+                {repairAvailable && !repairEnabled && riskyCompat && <Link className="button" to="/repairs">修复未启用 · 管理员去开启</Link>}
                 {admin && repairsStatus.isSuccess && repairsStatus.data && !repairsStatus.data.available &&
                   <span className="film-note">修复功能不可用：{repairsStatus.data.reason || repairsStatus.data.reason_code}</span>}
                 <Link className="button" to="/compatibility">查看问题视频清单</Link>
