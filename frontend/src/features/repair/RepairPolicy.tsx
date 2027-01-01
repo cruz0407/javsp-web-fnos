@@ -3,7 +3,7 @@ import { errorMessage, request } from '../../api';
 import { Button } from '../../ui';
 import {
   capabilityStateLabel, capabilityTone, hardwareDecodeLabel, hardwareEncodeLabel,
-  newRequestId, repairSettingsPath, resourceLines, type RepairPolicy as RepairPolicyValue,
+  newRequestId, repairSettingsPath, resourceLines, yieldDetail, yieldLabel, type RepairPolicy as RepairPolicyValue,
   type RepairsSession,
 } from '../../video-repair';
 import './repair.css';
@@ -119,7 +119,7 @@ export function RepairPolicyPanel({ session, onSaved }: { session: RepairsSessio
           <input type="text" value={form.window_end} placeholder="06:00" onChange={event => update('window_end', event.target.value)} disabled={!form.window_enabled} />
         </label>
       </div>
-      <label className="repair-policy-check"><input type="checkbox" checked={form.adaptive_yield} onChange={event => update('adaptive_yield', event.target.checked)} />自适应让步（PSI 持续忙时短暂让出，至少保留 250ms/秒运行机会）</label>
+      <label className="repair-policy-check"><input type="checkbox" checked={form.adaptive_yield} onChange={event => update('adaptive_yield', event.target.checked)} />自适应让步（仅当其他应用确实存在 CPU/磁盘 I/O 压力时短暂让出，自身读写与空闲不误报；至少保留 250ms/秒运行机会）</label>
       <label className="repair-policy-check"><input type="checkbox" checked={form.auto_delete_verified_backup} onChange={event => update('auto_delete_verified_backup', event.target.checked)} />仅允许全片复验通过后自动删除备份（快速校验不触发，需手动清理）</label>
       <label className="repair-policy-check"><input type="checkbox" checked={form.require_playback} onChange={event => update('require_playback', event.target.checked)} />要求管理员在飞牛确认实际直放（非转码）后才清理备份</label>
       <p className="repair-note">{session.available ? '修复功能由本页管理员开关控制（无需改动 compose/env）；部署端 JAVSP_REPAIR_ENABLED=0 只是可选强制禁用。' : `当前不可用：${session.reason || session.reason_code || '运行环境未就绪'}`}</p>
@@ -139,7 +139,8 @@ export function RepairPolicyPanel({ session, onSaved }: { session: RepairsSessio
           </div>;
         })}
       </div>
-      {resources?.yielding && <p className="repair-banner">当前正为其他应用让出资源（yielding）；普通让步不是暂停，不会清理中间件。</p>}
+      {resources?.yield && <p className={resources.yielding ? 'repair-banner' : 'repair-note'}>{yieldLabel(resources)}。普通让步不是暂停，不会清理中间件。</p>}
+      {yieldDetail(resources) && <p className="repair-note">{yieldDetail(resources)}</p>}
       {error != null && <p className="repair-error-text" role="alert">保存失败：{errorMessage(error)}</p>}
       {notice && <p className="repair-note" role="status">{notice}</p>}
       <div className="repair-actions">

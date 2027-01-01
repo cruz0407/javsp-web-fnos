@@ -13,7 +13,7 @@ import {
   historyJobs, jobIsRefreshing, newRequestId, queueJobs, repairActionsPath, repairClearConfirmText, repairClearPath,
   repairClearSummary, repairDeploymentSummary, repairJobPath, repairRootSourceLabel, repairSettingsPath, repairsPath,
   requiresConfirm, stageLabel, statusLabel, statusTone, type RepairClearResult, type RepairJob, type RepairJobDetail,
-  type RepairBatch, type RepairsSession, waitReasonText,
+  type RepairBatch, type RepairsSession, waitReasonText, yieldDetail, yieldLabel,
 } from '../../video-repair';
 import { RepairPolicyPanel } from './RepairPolicy';
 import './repair.css';
@@ -414,7 +414,8 @@ export function RepairCenter({ admin, compatSlot }: { admin: boolean; compatSlot
             功能开关：{deploymentGateLabel(data.deployment?.gate)} · 根目录：{repairRootSourceLabel(data.deployment?.root_source)}
           </span>
           <span className="repair-chip repair-chip-info">低优先级 · 全天可运行（{data.policy.window_enabled ? `窗口 ${data.policy.window_start}–${data.policy.window_end}` : '未启用低峰窗口'}）</span>
-          {resources?.yielding && <span className="repair-chip repair-chip-warn">正为其他应用让出资源</span>}
+          {resources?.yielding && <span className="repair-chip repair-chip-warn" title={yieldDetail(resources)}>{yieldLabel(resources)}</span>}
+          {resources && !resources.yielding && resources.yield?.reason === 'idle' && <span className="repair-chip repair-chip-muted" title={yieldDetail(resources)}>让步检测：空闲正常</span>}
           {data.queue.wait_reason && <span className="repair-chip repair-chip-muted">等待原因：{data.queue.wait_reason}</span>}
         </div>
       </div>
