@@ -197,11 +197,35 @@ export function requiresConfirm(action: string): boolean {
   return action === 'restore' || action === 'cleanup' || action === 'confirm_playback' || action === 'cancel';
 }
 
+// 340: one-screen dialog copy. Short header line + one outcome line per policy;
+// technical scheduling/backup details live in a collapsed <details> row.
 export const repairDefaultNotice =
-  '将重建视频时间戳，不重新编码。替换后会再次全片检查；全部通过即自动删除临时原片备份，之后无法在 JavSP 恢复。复验未通过则保留备份。检查可能比转换更久，期间会占用磁盘。请先停止播放、下载和整理；完成后可能需要刷新飞牛影视。';
+  '成功后全片验证通过才会自动删除临时原片备份（无法在 JavSP 恢复），失败则保留原片备份。';
 export const repairRetainNotice =
-  '将重建视频时间戳，不重新编码。替换后会再次全片检查；保留模式会保留原片备份并占用同卷空间，可稍后手动清理或恢复。检查可能比转换更久，期间会占用磁盘。请先停止播放、下载和整理；完成后可能需要刷新飞牛影视。';
-export const repairAutoDeleteConsent = '我了解复验通过后将永久移除本次原片备份（无法在 JavSP 恢复）';
+  '修复成功或失败都会保留原片备份（占用同卷空间，可稍后手动清理或恢复）。';
+export const repairAutoDeleteConsent =
+  '我已停止该片的播放、下载和整理；了解修复失败会保留原片备份，成功后全片验证通过才自动删除临时备份（无法在 JavSP 恢复）。';
+export const repairRetainConsent =
+  '我已停止该片的播放、下载和整理；了解修复失败会保留原片备份，本模式成功后也保留备份并占用同卷空间。';
+
+export function repairConsentText(autoDelete: boolean): string {
+  return autoDelete ? repairAutoDeleteConsent : repairRetainConsent;
+}
+
+// 340: the dialog shows ONE checkbox, but the backend contract still requires
+// three independent confirmation booleans. Map the single confirmation to all
+// three; retain mode keeps confirm_auto_delete=false to match preview.AutoDelete.
+export type RepairConfirmationFields = {
+  confirm_backup: boolean; confirm_stopped: boolean; confirm_auto_delete: boolean;
+};
+export function repairConfirmationFields(confirmed: boolean, autoDelete: boolean): RepairConfirmationFields {
+  const checked = confirmed === true;
+  return {
+    confirm_backup: checked,
+    confirm_stopped: checked,
+    confirm_auto_delete: autoDelete ? checked : false,
+  };
+}
 
 export function groupPreviewByRate(items: RepairPreviewItem[]): { rate: string; count: number; bytes: number }[] {
   const groups = new Map<string, { rate: string; count: number; bytes: number }>();
@@ -214,6 +238,69 @@ export function groupPreviewByRate(items: RepairPreviewItem[]): { rate: string; 
     groups.set(key, existing);
   }
   return [...groups.values()].sort((a, b) => a.rate.localeCompare(b.rate));
+}
+
+export function eligibleBytes(items: RepairPreviewItem[]): number {
+  return items.reduce((sum, item) => item.eligible ? sum + (item.size_bytes || 0) : sum, 0);
+}
+
+export type RepairRateInfo = {
+  key: string; fpsText: string; approximate: boolean; rate: string;
+};
+
+function formatFpsText(fps: number): string {
+  const rounded = Math.round(fps * 100) / 100;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2);
+}
+
+// Exact repair frames still use the backend rational (e.g. 2997/100 or the
+// derived near-CFR 258993600000/8641839451); the dialog only displays a
+// human-readable fps value and marks derived rates as approximate.
+export function rateFpsInfo(rate?: string): RepairRateInfo {
+  const raw = (rate || '').trim();
+  const match = /^(\d+)\s*\/\s*(\d+)$/.exec(raw);
+  if (match) {
+    const num = Number(match[1]);
+    const den = Number(match[2]);
+    if (Number.isFinite(num) && Number.isFinite(den) && num > 0 && den > 0) {
+      const fpsText = formatFpsText(num / den);
+            const exact = (num === 2997 && den === 100) || (num === 30000 && den === 1001);
+      return { key: fpsText, fpsText, approximate: !exact, rate: raw };
+    }
+  }
+  return { key: 'unknown', fpsText: '未确认', approximate: false, rate: raw };
+}
+
+export function rateFpsLabel(rate?: string): string {
+  const info = rateFpsInfo(rate);
+  return info.key === 'unknown' ? '未确认' : `${info.approximate ? '≈' : ''}${info.fpsText} fps`;
+}
+
+export type RepairRateDisplayGroup = {
+  key: string; label: string; count: number; bytes: number; approximate: boolean; rates: string[]; fps: number;
+};
+
+// Display-only grouping: exact rates stay intact in groupPreviewByRate and in
+// the backend; this merges groups that render to the same fps value (e.g.
+// 2997/100, 30000/1001 and the derived near-CFR rate all show ≈29.97 fps).
+export function groupPreviewRatesByDisplay(items: RepairPreviewItem[]): RepairRateDisplayGroup[] {
+  const groups = new Map<string, RepairRateDisplayGroup>();
+  for (const exact of groupPreviewByRate(items)) {
+    const info = rateFpsInfo(exact.rate);
+    const fps = info.key === 'unknown' ? 0 : Number(info.key);
+    const existing = groups.get(info.key) || {
+      key: info.key, label: '', count: 0, bytes: 0, approximate: false, rates: [], fps,
+    };
+    existing.count += exact.count;
+    existing.bytes += exact.bytes;
+    if (info.approximate) existing.approximate = true;
+    if (exact.rate) existing.rates.push(exact.rate);
+    existing.label = info.key === 'unknown'
+      ? '未确认'
+      : `${existing.approximate ? '≈' : ''}${info.fpsText} fps`;
+    groups.set(info.key, existing);
+  }
+  return [...groups.values()].sort((a, b) => b.fps - a.fps || a.label.localeCompare(b.label));
 }
 
 export function eligibleItems(preview?: RepairPreview | null): RepairPreviewItem[] {

@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   actionLabel, activeJobs, backupJobs, batchSummaryLabel, capacityLabel, checksSummary,
-  eligibleItems, formatBytes, formatDuration, groupPreviewByRate, hardwareDecodeLabel,
-  deploymentGateLabel, hardwareEncodeLabel, historyJobs, isActiveJob, newRequestId, queueJobs,
-  repairDefaultNotice, repairDeploymentSummary, repairRetainNotice, repairRootSourceLabel,
-  requiresConfirm, resourceLines, skippedItems, stageLabel, statusLabel, statusTone, waitReasonText,
-  type RepairJob, type RepairPreview, type RepairsSession,
+  eligibleBytes, eligibleItems, formatBytes, formatDuration, groupPreviewByRate,
+  groupPreviewRatesByDisplay, hardwareDecodeLabel, deploymentGateLabel, hardwareEncodeLabel,
+  historyJobs, isActiveJob, newRequestId, queueJobs, rateFpsLabel, repairConfirmationFields,
+  repairConsentText, repairDefaultNotice, repairDeploymentSummary, repairRetainNotice,
+  repairRootSourceLabel, requiresConfirm, resourceLines, skippedItems, stageLabel, statusLabel,
+  statusTone, waitReasonText, type RepairJob, type RepairPreview, type RepairsSession,
 } from '../src/video-repair.ts';
 
 const preview: RepairPreview = {
@@ -32,9 +33,65 @@ test('preview helpers separate eligible/skipped and group by exact rate', () => 
 test('dialog notices and consent wording reflect 325 auto-delete vs retain', () => {
   assert.match(repairDefaultNotice, /自动删除临时原片备份/);
   assert.match(repairDefaultNotice, /无法在 JavSP 恢复/);
-  assert.match(repairDefaultNotice, /停止播放/);
+  assert.match(repairDefaultNotice, /失败则保留原片备份/);
   assert.match(repairRetainNotice, /保留原片备份/);
   assert.doesNotMatch(repairRetainNotice, /自动删除/);
+  // 340: one single consent checkbox text must still cover stop + failure backup + policy.
+  for (const autoDelete of [true, false]) {
+    const consent = repairConsentText(autoDelete);
+    assert.match(consent, /停止该片的播放、下载和整理/);
+    assert.match(consent, /修复失败会保留原片备份/);
+  }
+  assert.match(repairConsentText(true), /成功后全片验证通过才自动删除临时备份/);
+  assert.match(repairConsentText(true), /无法在 JavSP 恢复/);
+  assert.match(repairConsentText(false), /本模式成功后也保留备份/);
+});
+
+test('340: display fps is human readable, merged by rounded value, and keeps exact group helper', () => {
+  assert.equal(rateFpsLabel('2997/100'), '29.97 fps');
+  assert.equal(rateFpsLabel('30000/1001'), '29.97 fps');
+  const derived = rateFpsLabel('258993600000/8641839451');
+  assert.equal(derived, '≈29.97 fps');
+  assert.doesNotMatch(derived, /258993600000|8641839451|\//);
+  assert.equal(rateFpsLabel(''), '未确认');
+  assert.equal(rateFpsLabel('0/0'), '未确认');
+  assert.equal(rateFpsLabel('not-a-rate'), '未确认');
+
+  const mixed: RepairPreview = {
+    ...preview,
+    items: [
+      { film_id: 'a', eligible: true, rate: '2997/100', size_bytes: 1000 },
+      { film_id: 'b', eligible: true, rate: '30000/1001', size_bytes: 2000 },
+      { film_id: 'c', eligible: true, rate: '258993600000/8641839451', size_bytes: 3000 },
+      { film_id: 'd', eligible: true, rate: '258993600000/8641839451', size_bytes: 4000 },
+      { film_id: 'e', eligible: false, code: 'EDIT_UNSAFE', size_bytes: 500 },
+    ],
+  };
+  // Backend grouping stays exact (three distinct rationals, never merged).
+  assert.deepEqual(groupPreviewByRate(mixed.items).map(g => [g.rate, g.count]), [
+    ['258993600000/8641839451', 2], ['2997/100', 1], ['30000/1001', 1],
+  ]);
+  // Display grouping merges by rendered fps and marks the derived rate approximate.
+  const display = groupPreviewRatesByDisplay(mixed.items);
+  assert.equal(display.length, 1);
+  assert.equal(display[0].label, '≈29.97 fps');
+  assert.equal(display[0].count, 4);
+  assert.deepEqual(display[0].rates, ['258993600000/8641839451', '2997/100', '30000/1001']);
+  assert.equal(eligibleBytes(mixed.items), 10_000);
+});
+
+test('340: one confirmation maps to all three backend booleans without weakening gates', () => {
+  assert.deepEqual(repairConfirmationFields(true, true), {
+    confirm_backup: true, confirm_stopped: true, confirm_auto_delete: true,
+  });
+  assert.deepEqual(repairConfirmationFields(true, false), {
+    confirm_backup: true, confirm_stopped: true, confirm_auto_delete: false,
+  });
+  for (const autoDelete of [true, false]) {
+    assert.deepEqual(repairConfirmationFields(false, autoDelete), {
+      confirm_backup: false, confirm_stopped: false, confirm_auto_delete: false,
+    });
+  }
 });
 
 test('formatting and labels are stable', () => {

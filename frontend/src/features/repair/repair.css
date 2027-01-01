@@ -143,13 +143,14 @@
 }
 .repair-confirm-inline > span { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
 
-/* Dialog: concise but keeps every required notice and confirmation. */
+/* Dialog (340): one screen of key facts + one confirmation checkbox.
+   No stat cards, no nested policy card, no raw rational frame rates. */
 .repair-dialog-backdrop {
   position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 16px;
   background: rgba(8, 12, 24, 0.58);
 }
 .repair-dialog {
-  width: min(660px, 100%); max-height: min(90dvh, 840px); overflow: auto; display: grid; gap: 12px;
+  width: min(620px, 100%); max-height: min(90dvh, 840px); overflow: auto; display: grid; gap: 10px;
   padding: 18px; background: var(--surface); color: var(--ink);
   border: 1px solid var(--line); border-radius: var(--radius-dialog); box-shadow: var(--shadow-pop);
 }
@@ -160,34 +161,37 @@
 }
 .repair-dialog-title { display: grid; gap: 3px; min-width: 0; }
 .repair-dialog-title h2 { margin: 0; font-size: 18px; line-height: 1.25; }
-.repair-dialog-title p { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.repair-dialog-title p { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
 .repair-dialog-close { min-width: 36px; min-height: 36px; padding: 0; }
 .repair-dialog h3 { margin: 0; font-size: 13px; color: var(--ink); font-weight: 650; display: flex; align-items: center; gap: 5px; }
 .repair-dialog h3 svg { color: var(--accent); }
 .repair-dialog section { display: grid; gap: 8px; min-width: 0; }
-.repair-dialog-summary { padding: 11px 12px; border: 1px solid var(--hairline); border-radius: var(--radius-control); background: var(--rail); }
-.repair-dialog-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
-.repair-dialog-stat {
-  display: grid; gap: 1px; min-width: 0; padding: 7px 9px;
-  background: var(--surface); border: 1px solid var(--hairline); border-radius: 9px;
+.repair-dialog-summary-line {
+  margin: 0; color: var(--ink); font-size: 13px; line-height: 1.5;
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
 }
-.repair-dialog-stat span { color: var(--muted); font-size: 11px; }
-.repair-dialog-stat strong { color: var(--ink); font-size: 15px; line-height: 1.25; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.repair-dialog-stat-ok strong { color: var(--success); }
-.repair-dialog-stat-warn strong { color: var(--warn); }
-.repair-rate-list { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
-.repair-rate-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
-.repair-skip-list { margin-top: 2px; }
-.repair-dialog-policy { padding: 11px 12px; border: 1px solid var(--hairline); border-radius: var(--radius-control); background: var(--surface); }
-.repair-dialog-facts { display: grid; gap: 4px; margin: 0; }
-.repair-dialog-facts > div { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 6px; align-items: baseline; font-size: 12px; line-height: 1.5; }
-.repair-dialog-facts dt { color: var(--label3); }
-.repair-dialog-facts dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
-.repair-dialog-facts code { font-size: 11.5px; }
-.repair-dialog-notice {
-  margin: 0; padding: 8px 10px; color: var(--ink); font-size: 12px; line-height: 1.6;
-  background: var(--surface-2); border: 1px solid var(--hairline); border-radius: 9px; overflow-wrap: anywhere;
+.repair-dialog-space { display: flex; align-items: flex-start; gap: 5px; }
+.repair-dialog-space svg { flex: none; margin-top: 2px; }
+.repair-rate-list { display: flex; flex-wrap: wrap; gap: 5px 10px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.repair-rate-row { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.repair-rate-row .repair-chip { font-variant-numeric: tabular-nums; }
+.repair-skip-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.repair-skip-row {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; min-width: 0;
+  padding: 4px 0; border-top: 1px solid var(--hairline);
 }
+.repair-skip-row:first-child { border-top: 0; padding-top: 0; }
+.repair-dialog-notice { margin: 0; color: var(--ink); font-size: 12.5px; line-height: 1.55; overflow-wrap: anywhere; }
+.repair-dialog-more { min-width: 0; }
+.repair-dialog-more > summary {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 32px; cursor: pointer;
+  color: var(--muted); font-size: 12px; list-style: none; overflow-wrap: anywhere;
+}
+.repair-dialog-more > summary::-webkit-details-marker { display: none; }
+.repair-dialog-more > summary::before { content: '▸'; flex: none; color: var(--label3); font-size: 12px; }
+.repair-dialog-more[open] > summary::before { content: '▾'; }
+.repair-dialog-more p { margin: 2px 0 0; color: var(--muted); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+.repair-dialog-more code { font-size: 11.5px; }
 .repair-confirm-box {
   padding: 11px 12px; border: 1px solid var(--line); border-radius: var(--radius-control);
   background: var(--surface); gap: 4px;
@@ -229,7 +233,6 @@
   .repair-dialog-backdrop { padding: 8px; }
   .repair-dialog { padding: 13px; gap: 10px; max-height: calc(100dvh - 16px); }
   .repair-dialog-actions .button { flex: 1 1 auto; }
-  .repair-dialog-facts > div { grid-template-columns: minmax(0, 1fr); gap: 1px; }
 }
 @media (max-width: 430px) {
   .repair-stat > span { font-size: 10.5px; }
@@ -238,7 +241,7 @@
   .repair-chips .repair-chip { font-size: 10.5px; padding: 2px 7px; }
 }
 @media (max-width: 820px), (pointer: coarse) {
-  .repair-toggle, .repair-policy-check, .repair-dialog .repair-check, .repair-policy > summary { min-height: var(--touch); }
+  .repair-toggle, .repair-policy-check, .repair-dialog .repair-check, .repair-dialog-more > summary, .repair-policy > summary { min-height: var(--touch); }
   .repair-toolbar-group .button, .repair-actions .button, .repair-job-expand, .repair-tabs .button, .repair-dialog-actions .button,
   .repair-dialog-close, .repair-policy > summary .button { min-height: var(--touch); }
   .repair-policy-grid select, .repair-policy-grid input { min-height: var(--touch); }
@@ -249,5 +252,5 @@
   .repair-dialog-backdrop { background: var(--canvas); }
 }
 @media (prefers-contrast: more) {
-  .repair-card, .repair-job, .repair-banner, .repair-dialog, .repair-dialog-summary, .repair-dialog-policy, .repair-confirm-box { border-color: var(--line-control); }
+  .repair-card, .repair-job, .repair-banner, .repair-dialog, .repair-confirm-box { border-color: var(--line-control); }
 }

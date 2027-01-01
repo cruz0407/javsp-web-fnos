@@ -158,6 +158,40 @@ async function assertNoOverflow(page, label) {
   assert.ok(sizes.scrollWidth <= sizes.innerWidth + 1, `${label}: horizontal overflow ${JSON.stringify(sizes)}`);
 }
 
+async function assertDialogNoOverflow(page, label) {
+  const audit = await page.locator('.repair-dialog').evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    const overflow = [];
+    for (const node of el.querySelectorAll('*')) {
+      const style = getComputedStyle(node);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      const box = node.getBoundingClientRect();
+      if (box.width === 0 && box.height === 0) continue;
+      if (box.right > rect.right + 1 || box.left < rect.left - 1) {
+        overflow.push({ tag: node.tagName, cls: node.className, left: Math.round(box.left), right: Math.round(box.right) });
+      }
+    }
+    const small = [];
+    if (window.innerWidth <= 820) {
+      for (const node of el.querySelectorAll('.repair-check, .repair-dialog-more > summary, .repair-dialog-actions .button, .repair-dialog-close')) {
+        const box = node.getBoundingClientRect();
+        if (box.width === 0 && box.height === 0) continue;
+        if (box.height < 43.5) small.push({ cls: node.className, height: Math.round(box.height * 10) / 10 });
+      }
+    }
+    return {
+      scrollWidth: el.scrollWidth, clientWidth: el.clientWidth,
+      rect: { left: Math.round(rect.left), right: Math.round(rect.right), top: Math.round(rect.top), bottom: Math.round(rect.bottom) },
+      innerWidth: window.innerWidth, innerHeight: window.innerHeight,
+      overflow, small,
+    };
+  });
+  assert.ok(audit.scrollWidth <= audit.clientWidth + 1, `${label}: dialog horizontal overflow ${JSON.stringify(audit)}`);
+  assert.ok(audit.rect.left >= 0 && audit.rect.right <= audit.innerWidth + 1, `${label}: dialog outside viewport ${JSON.stringify(audit)}`);
+  assert.deepEqual(audit.overflow, [], `${label}: child overflows dialog horizontally ${JSON.stringify(audit.overflow)}`);
+  assert.deepEqual(audit.small, [], `${label}: dialog touch targets below 44px ${JSON.stringify(audit.small)}`);
+}
+
 async function assertContrast(page, selectors, label) {
   const values = await page.evaluate(list => list.map(selector => {
     const element = document.querySelector(selector);
@@ -228,13 +262,21 @@ async function confirmDialog(page, { autoDelete }) {
   const dialog = page.locator('.repair-dialog');
   const submit = dialog.getByRole('button', { name: /确认修复 \d+ 个/ });
   await submit.waitFor({ timeout: 20000 });
-  assert.equal(await submit.isDisabled(), true, 'submit must stay disabled until confirmations are checked');
+  assert.equal(await submit.isDisabled(), true, 'submit must stay disabled until the single confirmation is checked');
   const checks = dialog.locator('input[type=checkbox]');
-  const count = await checks.count();
-  assert.equal(count, autoDelete ? 3 : 2, `expected ${autoDelete ? 3 : 2} confirmation checkboxes`);
-  for (let i = 0; i < count; i++) await checks.nth(i).check();
+  assert.equal(await checks.count(), 1, '340: dialog must show exactly one consolidated confirmation checkbox');
+  assert.equal(await checks.first().isChecked(), false, '340: confirmation must not be pre-checked');
+  await checks.first().check();
   assert.equal(await submit.isDisabled(), false);
-  await submit.click();
+  const [batchRequest] = await Promise.all([
+    page.waitForRequest(req => req.method() === 'POST' && req.url().includes('/api/library/video-repairs/batches'), { timeout: 15000 }),
+    submit.click(),
+  ]);
+  const batchPayload = batchRequest.postDataJSON();
+  assert.equal(batchPayload.confirm_backup, true, '340: single confirmation must map confirm_backup=true');
+  assert.equal(batchPayload.confirm_stopped, true, '340: single confirmation must map confirm_stopped=true');
+  assert.equal(batchPayload.confirm_auto_delete, Boolean(autoDelete),
+    '340: single confirmation must map confirm_auto_delete to preview auto-delete policy (false in retain mode)');
   await page.waitForURL(/\/next#\/repairs\?batch=/, { timeout: 15000 });
   const batchId = new URL(page.url().replace('#/', '')).searchParams.get('batch');
   assert.ok(batchId, 'batch query parameter must be present for reload restore');
@@ -347,13 +389,38 @@ async function main() {
     await adminPage.getByRole('button', { name: /无损修复所选 \(1\)/ }).click();
     const previewDialog = adminPage.locator('.repair-dialog');
     await previewDialog.waitFor({ timeout: 15000 });
-    await previewDialog.getByText(/帧率 2997\/100/).waitFor({ timeout: 20000 });
+    await previewDialog.locator('.repair-dialog-summary-line').waitFor({ timeout: 20000 });
+    const previewText = await previewDialog.innerText();
+    assert.match(previewText, /可修复 1 个/);
+    assert.match(previewText, /29\.97 fps/);
+    assert.doesNotMatch(previewText, /2997\/100/, '340: default dialog must not expose raw rational frame rate');
+    assert.match(previewText, /不重新编码/);
+    assert.equal(await previewDialog.locator('.repair-dialog-stat, .repair-dialog-policy').count(), 0,
+      '340: no stat cards or verbose policy panel in the default dialog');
+    assert.equal(await previewDialog.locator('input[type=checkbox]').count(), 1, '340: exactly one confirmation checkbox');
+    assert.equal(await previewDialog.locator('details.repair-dialog-more').getAttribute('open'), null,
+      '340: backup/schedule technical details are collapsed by default');
+    assert.doesNotMatch(previewText, /0700\/0600|原片同卷受保护目录/);
+    await previewDialog.locator('details.repair-dialog-more > summary').click();
+    assert.match(await previewDialog.locator('details.repair-dialog-more').innerText(), /原片同卷受保护目录/);
+    assert.match(await previewDialog.locator('details.repair-dialog-more').innerText(), /0700\/0600/);
+    await previewDialog.locator('details.repair-dialog-more > summary').click();
+    await assertContrast(adminPage, ['.repair-dialog-title p', '.repair-dialog-summary-line', '.repair-dialog-notice', '.repair-dialog .repair-check span'], 'dialog-light');
     await shot(adminPage, 'redesign-dialog-light-1440', false);
+    await adminPage.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+    await assertContrast(adminPage, ['.repair-dialog-title p', '.repair-dialog-summary-line', '.repair-dialog-notice', '.repair-dialog .repair-check span'], 'dialog-dark');
+    await shot(adminPage, 'redesign-dialog-dark-1440', false);
     await adminPage.setViewportSize({ width: 390, height: 844 });
+    await assertNoOverflow(adminPage, 'dialog-dark-390');
+    await assertDialogNoOverflow(adminPage, 'dialog-dark-390');
+    await shot(adminPage, 'redesign-dialog-dark-390', false);
+    await adminPage.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
     await assertNoOverflow(adminPage, 'dialog-light-390');
+    await assertDialogNoOverflow(adminPage, 'dialog-light-390');
     await shot(adminPage, 'redesign-dialog-light-390', false);
     await adminPage.setViewportSize({ width: 320, height: 568 });
     await assertNoOverflow(adminPage, 'dialog-light-320');
+    await assertDialogNoOverflow(adminPage, 'dialog-light-320');
     await shot(adminPage, 'redesign-dialog-light-320', false);
     await adminPage.setViewportSize({ width: 1440, height: 900 });
     await previewDialog.getByRole('button', { name: '关闭确认框' }).click();
@@ -368,11 +435,21 @@ async function main() {
     await adminPage.getByRole('button', { name: /无损修复所选 \(1\)/ }).click();
     const dialogA = adminPage.locator('.repair-dialog');
     await dialogA.waitFor({ timeout: 10000 });
-    await dialogA.getByText(/自动删除临时原片备份/).waitFor({ timeout: 20000 });
-    assert.match(await dialogA.innerText(), /自动删除临时原片备份/);
-    assert.match(await dialogA.innerText(), /不重新编码/);
-    assert.match(await dialogA.innerText(), /原片同卷受保护目录/);
-    assert.match(await dialogA.innerText(), /帧率 2997\/100/);
+    await dialogA.locator('.repair-dialog-summary-line').waitFor({ timeout: 20000 });
+    const textA = await dialogA.innerText();
+    assert.match(textA, /自动删除临时原片备份/);
+    assert.match(textA, /无法在 JavSP 恢复|失败则保留原片备份/);
+    assert.match(textA, /不重新编码/);
+    assert.match(textA, /低优先级/);
+    assert.match(textA, /29\.97 fps/);
+    assert.match(textA, /可修复 1 个/);
+    assert.match(textA, /源 /);
+    assert.match(textA, /峰值 /);
+    assert.match(textA, /可用 /);
+    assert.doesNotMatch(textA, /2997\/100|258993600000/, '340: no raw rational rate in the dialog');
+    assert.doesNotMatch(textA, /0700\/0600|原片同卷受保护目录/, '340: technical backup details are collapsed by default');
+    assert.equal(await dialogA.locator('.repair-dialog-stat, .repair-dialog-policy').count(), 0, '340: removed stat cards/policy panel');
+    assert.equal(await dialogA.locator('input[type=checkbox]').count(), 1, '340: single confirmation checkbox');
     assert.equal(await dialogA.locator('input[type=checkbox]:checked').count(), 0, 'confirmations must not be pre-checked');
     const batchA = await confirmDialog(adminPage, { autoDelete: true });
     const rootA = await pollRepairs(adminContext.request, r => r.jobs.some(j => j.batch_id === batchA && j.status === 'success'), 'auto-delete success');
@@ -404,7 +481,10 @@ async function main() {
     await adminPage.locator('.film-compat-alert').getByRole('button', { name: '无损修复' }).click();
     await adminPage.locator('.repair-dialog').waitFor({ timeout: 10000 });
     await adminPage.locator('.repair-dialog').getByText(/保留原片备份/).first().waitFor({ timeout: 20000 });
-    assert.match(await adminPage.locator('.repair-dialog').innerText(), /保留原片备份/);
+    const textB = await adminPage.locator('.repair-dialog').innerText();
+    assert.match(textB, /保留原片备份/);
+    assert.doesNotMatch(textB, /自动删除/);
+    assert.equal(await adminPage.locator('.repair-dialog input[type=checkbox]').count(), 1, '340: retain mode also has one checkbox');
     const batchB = await confirmDialog(adminPage, { autoDelete: false });
     const rootB = await pollRepairs(adminContext.request, r => r.jobs.some(j => j.batch_id === batchB && j.status === 'success_retained'), 'retained success');
     const jobB = rootB.jobs.find(j => j.batch_id === batchB);
@@ -612,6 +692,122 @@ async function main() {
     await shot(disabledPage, 'repairs-deployment-disabled-light-1440');
     await disabledPage.close();
 
+    // F3) 340 dialog stress case via isolated preview/compact override: 6 repairable
+    // films across exact + derived near-CFR rationals (all ≈29.97 fps), 1 skipped,
+    // space shortage, playback confirmation and folded technical details.
+    const richContext = await browser.newContext({
+      viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block',
+      storageState: await adminContext.storageState(),
+    });
+    const richPage = await richContext.newPage();
+    richPage.on('pageerror', error => failures.push(error.message));
+    const richCompat = {
+      summary: { total: 1, checked: 1, risky: 1, missing_ctts_only: 0, safe: 0, missing_paths: 0, unsupported: 0, errors: 0, b_frames: 1 },
+      scan: { running: false, total: 1, checked: 1, scanned: 1, reused: 1, missing: 0, unsupported: 0, errors: 0, risky: 1 },
+      generated_at: new Date().toISOString(),
+      items: [{
+        film_id: 'f1', film_ids: ['f1'], title: '简化确认框夹具', dvdid: 'DEMO-340',
+        state: 'ok', reason: '缺少 ctts 且检测到 B 帧', missing_ctts: true, has_b_frames: true,
+        risk: true, risk_label: '高风险', container: 'MP4', video_codec: 'H.264 High',
+        detect_method: 'container', checked_at: new Date().toISOString(), size: 6430000000, mtime_ns: 1,
+      }],
+    };
+    const richPreview = {
+      preview_id: 'p_340_rich', expires_at: new Date(Date.now() + 300000).toISOString(),
+      items: [
+        { film_id: 'f1', eligible: true, rate: '2997/100', size_bytes: 6430000000 },
+        { film_id: 'f2', eligible: true, rate: '2997/100', size_bytes: 6430000000 },
+        { film_id: 'f3', eligible: true, rate: '30000/1001', size_bytes: 6430000000 },
+        { film_id: 'f4', eligible: true, rate: '30000/1001', size_bytes: 6430000000 },
+        { film_id: 'f5', eligible: true, rate: '258993600000/8641839451', size_bytes: 6430000000 },
+        { film_id: 'f6', eligible: true, rate: '326919600000/10908326293', size_bytes: 6430000000 },
+        { film_id: 'f7', eligible: false, code: 'EDIT_UNSAFE', detail: '视频编辑起点非零', size_bytes: 1000 },
+      ],
+      required_bytes: 38580000000, available_bytes: 16000000000, retained_bytes: 5368709120,
+      auto_delete_verified_backup: true, require_playback: true, policy_version: 3,
+    };
+    let richBatchPayload = null;
+    await installRoutes(richPage, assets, logo, async (route, url) => {
+      if (url.pathname === compatPath && route.request().method() === 'GET') {
+        await route.fulfill({ json: richCompat });
+        return true;
+      }
+      if (url.pathname === `${repairsPath}/preview` && route.request().method() === 'POST') {
+        await route.fulfill({ json: richPreview });
+        return true;
+      }
+      if (url.pathname === `${repairsPath}/batches` && route.request().method() === 'POST') {
+        richBatchPayload = route.request().postDataJSON();
+        await route.fulfill({ status: 202, json: { batch_id: 'b_340_rich', jobs: [] } });
+        return true;
+      }
+      return false;
+    });
+    await richPage.goto(`${origin}/next#/repairs`);
+    await richPage.locator('.compat-item').first().waitFor({ timeout: 15000 });
+    await richPage.locator('.compat-item', { hasText: 'DEMO-340' }).locator('input[type=checkbox]').check();
+    await richPage.getByRole('button', { name: /预检并无损修复所选 \(1\)/ }).click();
+    const richDialog = richPage.locator('.repair-dialog');
+    await richDialog.locator('.repair-dialog-summary-line').waitFor({ timeout: 15000 });
+    const richText = await richDialog.innerText();
+    assert.match(richText, /可修复 6 个/);
+    assert.match(richText, /源 35\.9 GiB/);
+    assert.match(richText, /峰值 35\.9 GiB/);
+    assert.match(richText, /可用 14\.9 GiB/);
+    assert.match(richText, /跳过 1 个/);
+    assert.match(richText, /已保留 5\.0 GiB/);
+    assert.match(richText, /可用空间低于峰值估算/);
+    assert.match(richText, /≈29\.97 fps/);
+    assert.match(richText, /6 个/);
+    assert.doesNotMatch(richText, /2997\/100|258993600000|326919600000/, '340: no raw rational rate even with derived near-CFR rates');
+    assert.match(richText, /视频编辑起点非零/);
+    assert.match(richText, /实际直放/);
+    assert.match(richText, /不重新编码/);
+    assert.equal(await richDialog.locator('.repair-rate-row').count(), 1, '340: display groups merge to a single ≈29.97 fps line');
+    const rateTitle = await richDialog.locator('.repair-rate-row').getAttribute('title');
+    assert.match(rateTitle, /2997\/100/);
+    assert.match(rateTitle, /258993600000\/8641839451/);
+    assert.equal(await richDialog.locator('.repair-skip-row').count(), 1);
+    assert.equal(await richDialog.locator('.repair-dialog-stat, .repair-dialog-policy').count(), 0);
+    assert.equal(await richDialog.locator('details.repair-dialog-more').getAttribute('open'), null);
+    assert.doesNotMatch(richText, /0700\/0600|原片同卷受保护目录/);
+    const richCheck = richDialog.locator('input[type=checkbox]');
+    assert.equal(await richCheck.count(), 1, '340: single consolidated checkbox in the batch stress case');
+    assert.equal(await richCheck.isChecked(), false);
+    const richSubmit = richDialog.getByRole('button', { name: /确认修复 6 个/ });
+    assert.equal(await richSubmit.isDisabled(), true);
+    await richCheck.check();
+    assert.equal(await richSubmit.isDisabled(), false);
+    await richCheck.uncheck();
+    assert.equal(await richSubmit.isDisabled(), true, '340: unchecking the single confirmation disables submit again');
+    await assertContrast(richPage, ['.repair-dialog-title p', '.repair-dialog-summary-line', '.repair-dialog-notice', '.repair-dialog .repair-check span'], 'dialog-rich-light');
+    await shot(richPage, 'dialog-rich-light-1440', false);
+    await richPage.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+    await assertContrast(richPage, ['.repair-dialog-title p', '.repair-dialog-summary-line', '.repair-dialog-notice', '.repair-dialog .repair-check span'], 'dialog-rich-dark');
+    await shot(richPage, 'dialog-rich-dark-1440', false);
+    await richPage.setViewportSize({ width: 390, height: 844 });
+    await assertNoOverflow(richPage, 'dialog-rich-dark-390');
+    await assertDialogNoOverflow(richPage, 'dialog-rich-dark-390');
+    await shot(richPage, 'dialog-rich-dark-390', false);
+    await richPage.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+    await assertNoOverflow(richPage, 'dialog-rich-light-390');
+    await assertDialogNoOverflow(richPage, 'dialog-rich-light-390');
+    await shot(richPage, 'dialog-rich-light-390', false);
+    // Submitting the 6-film batch must send every eligible film id plus the same
+    // consolidated confirmation mapping (batch path; real backend accept is covered above).
+    await richCheck.check();
+    assert.equal(await richSubmit.isDisabled(), false);
+    await richSubmit.click();
+    await richPage.waitForTimeout(300);
+    assert.ok(richBatchPayload, '340: batch submit request for 6 films must be sent');
+    assert.deepEqual(richBatchPayload.film_ids, ['f1', 'f2', 'f3', 'f4', 'f5', 'f6']);
+    assert.equal(richBatchPayload.preview_id, 'p_340_rich');
+    assert.equal(richBatchPayload.confirm_backup, true);
+    assert.equal(richBatchPayload.confirm_stopped, true);
+    assert.equal(richBatchPayload.confirm_auto_delete, true);
+    assert.ok(richBatchPayload.request_id, '340: idempotency request_id preserved');
+    await richContext.close();
+
     // G) Light/dark/mobile screenshots on the real repairs page (neutral fixtures).
     const storage = await adminContext.storageState();
     const capture = async (viewport, colorScheme, prefix) => {
@@ -673,7 +869,7 @@ async function main() {
     await adminContext.close();
     await operatorContext.close();
     assert.deepEqual(failures, [], 'page errors');
-    console.log('repair center browser check passed: merged cover wall, selection/dialog, queue toggle, dialog confirmations, auto-delete/retain, cleanup/restore, failure retry, reload batch view, operator denial, old API degrade, states, focus/touch, light/dark/tablet/mobile');
+    console.log('repair center browser check passed: merged cover wall, selection/dialog, queue toggle, 340 single consolidated confirmation mapping, compact summary/fps/details, auto-delete/retain, cleanup/restore, failure retry, reload batch view, operator denial, old API degrade, states, focus/touch, light/dark/tablet/mobile');
   } finally {
     await browser.close().catch(() => {});
     await server.stop();

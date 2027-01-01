@@ -241,7 +241,7 @@ export function VideoCompatibilityPanel({ admin, focusFilmId }: { admin: boolean
         <Button className="primary" disabled={selectedValid.length === 0} onClick={() => setDialogFilmIds(selectedValid)}>
           <Wrench size={14} aria-hidden />预检并无损修复所选 ({selectedValid.length})
         </Button>
-        <span className="repair-note">预检后可在确认框按精确帧率核对；只对高风险项生效。</span>
+        <span className="repair-note">预检后可核对帧率分组与磁盘峰值；只对高风险项生效。</span>
       </div>
     </div>}
 
