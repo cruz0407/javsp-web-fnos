@@ -51,6 +51,7 @@ type LockedSource struct {
 	fd          int
 	parentFD    int
 	lockHeld    bool
+	xattrs      map[string][]byte // Linux fd snapshot, never serialized
 	workBaseRel string
 	closed      bool
 }
@@ -63,6 +64,7 @@ type WorkDir struct {
 	Source   *LockedSource
 	dirFD    int
 	baseFD   int
+	prepared FileMeta // Linux candidate identity after attribute readback
 	parentFD int
 	closed   bool
 }
