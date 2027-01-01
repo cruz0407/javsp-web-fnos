@@ -5,6 +5,7 @@ package videorepair
 import (
 	"bytes"
 	"maps"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -52,7 +53,7 @@ func prepareWithAttrs(work *WorkDir, src *LockedSource, name string, ts unix.Tim
 		return err
 	}
 	for k, v := range existing {
-		if k == accessACL {
+		if k == accessACL || k == trimACL {
 			continue
 		}
 		if expected, ok := src.xattrs[k]; !ok || !bytes.Equal(v, expected) {
@@ -69,7 +70,7 @@ func prepareWithAttrs(work *WorkDir, src *LockedSource, name string, ts unix.Tim
 	// Write user metadata while the staging inode is still writable, including
 	// for read-only sources. Never chmod after restoring the POSIX ACL mask.
 	for k, v := range src.xattrs {
-		if k == accessACL || k == "security.NTACL" {
+		if !strings.HasPrefix(k, "user.") {
 			continue
 		}
 		if err := unix.Fsetxattr(fd, k, v, 0); err != nil {
@@ -82,12 +83,19 @@ func prepareWithAttrs(work *WorkDir, src *LockedSource, name string, ts unix.Tim
 	if err := unix.Fchmod(fd, src.Stat.Mode&0777); err != nil {
 		return failf(CodeConflict, "无法保持原文件权限")
 	}
-	for _, k := range []string{accessACL, "security.NTACL"} {
-		if v, ok := src.xattrs[k]; ok {
-			if err := unix.Fsetxattr(fd, k, v, 0); err != nil {
-				return failf(CodeConflict, "无法保留文件 ACL，请检查权限及文件系统支持")
-			}
+	// chmod can synthesize or rewrite a vendor ACL, including when the
+	// original had no explicit ACL. Only reconcile the private candidate.
+	if err := restoreSystemAttrs(src.xattrs, func(k string, v []byte) error {
+		return unix.Fsetxattr(fd, k, v, 0)
+	}, func() error {
+		if _, err := unix.Fgetxattr(fd, trimACL, nil); err == unix.ENODATA || err == unix.EOPNOTSUPP {
+			return nil
+		} else if err != nil {
+			return err
 		}
+		return unix.Fremovexattr(fd, trimACL)
+	}); err != nil {
+		return err
 	}
 	if err := unix.UtimesNanoAt(fd, "", []unix.Timespec{ts, ts}, unix.AT_EMPTY_PATH); err != nil {
 		return fsErrno(err)

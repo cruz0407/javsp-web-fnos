@@ -234,25 +234,15 @@ func linuxOpsWithAdvice(root string, rootFD int, advise func(int) error) fsOps {
 		}
 	}
 	openWorkBase := func(src *LockedSource, create bool) (int, error) {
+		fresh := false
 		if create {
-			if err := unix.Mkdirat(src.parentFD, repairDirName, 0o700); err != nil && !errors.Is(err, unix.EEXIST) {
+			err := unix.Mkdirat(src.parentFD, repairDirName, 0o700)
+			fresh = err == nil
+			if err != nil && !errors.Is(err, unix.EEXIST) {
 				return -1, failf(CodeBackupFailed, "无法创建受保护工作目录")
 			}
 		}
-		fd, err := unix.Openat(src.parentFD, repairDirName, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-		if err != nil {
-			return -1, failf(CodeBackupFailed, "工作目录不存在或不是目录")
-		}
-		var st unix.Stat_t
-		if err := unix.Fstat(fd, &st); err != nil {
-			_ = unix.Close(fd)
-			return -1, failf(CodeCorrupt, "无法读取工作目录状态")
-		}
-		if st.Uid != uint32(os.Geteuid()) || st.Mode&0o077 != 0 || st.Mode&unix.S_IFMT != unix.S_IFDIR {
-			_ = unix.Close(fd)
-			return -1, failf(CodeConflict, "受保护工作目录属主或权限异常")
-		}
-		return fd, nil
+		return openPrivateDir(src.parentFD, repairDirName, fresh)
 	}
 	createWorkDir := func(src *LockedSource, jobID string) (*WorkDir, error) {
 		baseFD, err := openWorkBase(src, true)
@@ -266,16 +256,10 @@ func linuxOpsWithAdvice(root string, rootFD int, advise func(int) error) fsOps {
 			}
 			return nil, failf(CodeBackupFailed, "无法创建任务工作目录")
 		}
-		dirFD, err := unix.Openat(baseFD, jobID, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		dirFD, err := openPrivateDir(baseFD, jobID, true)
 		if err != nil {
 			_ = unix.Close(baseFD)
-			return nil, failf(CodeBackupFailed, "无法打开任务工作目录")
-		}
-		var st unix.Stat_t
-		if err := unix.Fstat(dirFD, &st); err != nil || st.Uid != uint32(os.Geteuid()) || st.Mode&0o077 != 0 {
-			_ = unix.Close(dirFD)
-			_ = unix.Close(baseFD)
-			return nil, failf(CodeConflict, "任务工作目录权限异常")
+			return nil, err
 		}
 		return &WorkDir{
 			Path: filepath.Join(src.DirPath, repairDirName, jobID), JobID: jobID, Source: src,
@@ -287,10 +271,10 @@ func linuxOpsWithAdvice(root string, rootFD int, advise func(int) error) fsOps {
 		if err != nil {
 			return nil, err
 		}
-		dirFD, err := unix.Openat(baseFD, jobID, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		dirFD, err := openPrivateDir(baseFD, jobID, false)
 		if err != nil {
 			_ = unix.Close(baseFD)
-			return nil, failf(CodeNotFound, "任务工作目录不存在")
+			return nil, err
 		}
 		return &WorkDir{
 			Path: filepath.Join(src.DirPath, repairDirName, jobID), JobID: jobID, Source: src,
@@ -311,6 +295,9 @@ func linuxOpsWithAdvice(root string, rootFD int, advise func(int) error) fsOps {
 				_ = unix.Unlinkat(work.dirFD, name, 0)
 			}
 		}()
+		if err := privateCopyFD(dst); err != nil {
+			return "", 0, err
+		}
 		reader := io.NewSectionReader(src.File, 0, src.Stat.Size)
 		sha, size, cerr := copyReaderToFile(context.Background(), reader, func(chunk []byte) error {
 			off := 0
@@ -485,6 +472,12 @@ func linuxOpsWithAdvice(root string, rootFD int, advise func(int) error) fsOps {
 		if err != nil {
 			_ = unix.Close(srcFD)
 			return failf(CodeBackupFailed, "无法创建恢复临时文件")
+		}
+		if err := privateCopyFD(dstFD); err != nil {
+			_ = unix.Close(srcFD)
+			_ = unix.Close(dstFD)
+			_ = unix.Unlinkat(work.dirFD, "restore.part", 0)
+			return err
 		}
 		reader := &fdPreadReader{fd: srcFD, size: st.Size}
 		sha, size, cerr := copyReaderToFile(context.Background(), reader, func(chunk []byte) error {

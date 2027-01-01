@@ -7,12 +7,58 @@ import (
 
 const (
 	accessACL     = "system.posix_acl_access"
+	defaultACL    = "system.posix_acl_default"
+	trimACL       = "system.trim_acl"
 	maxXattrBytes = 64 << 10 // aggregate value budget, separate from Linux's 64 KiB list limit
 	maxXattrCount = 256
 )
 
-// Only for regular files. Default ACLs belong to directories; capabilities,
-// integrity signatures, labels and unknown privileged namespaces are not portable.
+// Refuse privilege grants, integrity bindings, LSM labels and filesystem
+// control metadata even if the container is privileged enough to write them.
+// Other vendor metadata must pass both a real write and exact fd readback.
+func unsafeXattr(name string) bool {
+	switch name {
+	case defaultACL, "security.capability", "security.ima", "security.evm", "security.selinux", "security.apparmor", "security.tomoyo", "system.data":
+		return true
+	}
+	for _, prefix := range []string{"security.SMACK", "trusted.overlay.", "user.overlay.", "trusted.afr.", "trusted.glusterfs.", "trusted.gfid", "trusted.fscrypt.", "system.fscrypt.", "system.fsverity."} {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// Apply POSIX permissions before vendor ACLs because a POSIX mask update can
+// alter mode bits. Apply the SMB descriptor last. Never expose syscall details.
+func restoreSystemAttrs(attrs map[string][]byte, set func(string, []byte) error, clearInherited func() error) error {
+	write := func(k string) error {
+		if v, ok := attrs[k]; ok && set(k, v) != nil {
+			return failf(CodeConflict, "无法写入文件扩展属性或 ACL，原文件未替换")
+		}
+		return nil
+	}
+	if err := write(accessACL); err != nil {
+		return err
+	}
+	for k := range attrs {
+		if strings.HasPrefix(k, "user.") || k == accessACL || k == trimACL || k == "security.NTACL" {
+			continue
+		}
+		if err := write(k); err != nil {
+			return err
+		}
+	}
+	if _, ok := attrs[trimACL]; !ok && clearInherited() != nil {
+		return failf(CodeConflict, "无法清除候选继承的文件 ACL，原文件未替换")
+	}
+	if err := write(trimACL); err != nil {
+		return err
+	}
+	return write("security.NTACL")
+}
+
+// snapshotXattrs only handles regular files.
 func snapshotXattrs(list []byte, get func(string, []byte) (int, error)) (map[string][]byte, error) {
 	attrs := make(map[string][]byte)
 	remaining := maxXattrBytes
@@ -21,8 +67,12 @@ func snapshotXattrs(list []byte, get func(string, []byte) (int, error)) (map[str
 		list = rest
 		name := string(raw)
 		_, duplicate := attrs[name]
-		if !ok || duplicate || len(name) > 255 || len(attrs) >= maxXattrCount || !(name == accessACL || name == "security.NTACL" || (strings.HasPrefix(name, "user.") && len(name) > 5)) {
-			return nil, failf(CodeConflict, "扩展属性/ACL 类型不支持或列表异常，无法安全保留")
+		namespace, suffix, qualified := strings.Cut(name, ".")
+		if !ok || duplicate || namespace == "" || (qualified && suffix == "") || len(name) > 255 || len(attrs) >= maxXattrCount {
+			return nil, failf(CodeConflict, "扩展属性列表格式异常或超过数量限制")
+		}
+		if unsafeXattr(name) {
+			return nil, failf(CodeConflict, "源或候选包含无法安全移植的受保护属性")
 		}
 		size, err := get(name, nil)
 		if err != nil || size < 0 || size > remaining {

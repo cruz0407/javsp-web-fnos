@@ -71,6 +71,23 @@ func runAttrTransaction(t *testing.T, acl bool, runner *Runner, fixture, change 
 		t.Fatal(err)
 	}
 	attrs := seedAttrs(t, path, acl)
+	if change == "vendor" {
+		data := []byte{0, 252, 0, 17}
+		if err := unix.Setxattr(path, "trusted.vendor_acl", data, 0); err != nil {
+			if err == unix.EPERM || err == unix.EOPNOTSUPP {
+				t.Skip("test requires trusted namespace write support")
+			}
+			t.Fatal(err)
+		}
+		attrs["trusted.vendor_acl"] = data
+		// The process owns the staging area, not necessarily the source.
+		if os.Geteuid() == 0 {
+			if err := os.Chown(path, 1000, 1000); err != nil {
+				t.Fatal(err)
+			}
+		}
+		change = ""
+	}
 	src, err := fs.Resolve(xattrRel, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -117,6 +134,9 @@ func runAttrTransaction(t *testing.T, acl bool, runner *Runner, fixture, change 
 		}
 	}
 	switch change {
+	case "unsupported":
+		// Simulate a source-only vendor namespace unsupported by the destination.
+		src.xattrs["unsupported.vendor"] = []byte{0, 1, 255}
 	case "extra":
 		set(cand, "user.extra")
 	case "conflict":
@@ -127,6 +147,9 @@ func runAttrTransaction(t *testing.T, acl bool, runner *Runner, fixture, change 
 		}
 	}
 	err = fs.PrepareCandidate(work, src, "candidate.part")
+	if change == "unsupported" && CodeOf(err) != CodeConflict {
+		t.Fatal("unwritable metadata must abort before rename")
+	}
 	if err == nil {
 		switch change {
 		case "late":
@@ -184,8 +207,12 @@ func runAttrTransaction(t *testing.T, acl bool, runner *Runner, fixture, change 
 	}
 }
 
+func TestLinuxVendorTransaction(t *testing.T) {
+	runAttrTransaction(t, true, nil, "", "vendor")
+}
+
 func TestLinuxXattrTransaction(t *testing.T) {
-	for _, change := range []string{"", "extra", "conflict", "hardlink", "late", "source"} {
+	for _, change := range []string{"", "unsupported", "extra", "conflict", "hardlink", "late", "source"} {
 		t.Run("user_"+change, func(t *testing.T) { runAttrTransaction(t, false, nil, "", change) })
 	}
 	t.Run("acl", func(t *testing.T) { runAttrTransaction(t, true, nil, "", "") })
