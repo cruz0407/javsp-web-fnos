@@ -7,7 +7,6 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -283,31 +282,26 @@ func (a *App) requireRepairManager(w http.ResponseWriter) bool {
 	return true
 }
 
-// repairOriginOK enforces a non-empty, non-null, strictly same-origin Origin
-// and rejects cross-site Fetch Metadata. Missing Origin fails closed.
+// WebViews may omit Origin or send the opaque value "null". In those cases
+// we still require the admin session, JSON content type and no cross-site signal.
 func repairOriginOK(r *http.Request) bool {
-	origin := strings.TrimSpace(r.Header.Get("Origin"))
-	if origin == "" || strings.EqualFold(origin, "null") {
+	if len(r.Header.Values("Origin")) > 1 || len(r.Header.Values("Sec-Fetch-Site")) > 1 {
 		return false
 	}
-	parsed, err := url.Parse(origin)
-	if err != nil || parsed.User != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+	switch strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")) {
+	case "", "same-origin", "same-site", "none":
+		origin := strings.TrimSpace(r.Header.Get("Origin"))
+		return origin == "null" || httpsrv.OriginAllowed(origin, r.Host)
+	default:
 		return false
 	}
-	if !httpsrv.OriginAllowed(origin, r.Host) {
-		return false
-	}
-	if fts := strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")); fts != "" && fts != "same-origin" && fts != "none" {
-		return false
-	}
-	return true
 }
 
 // readRepairJSON enforces application/json, 16 KiB limit, single JSON value
 // with no unknown fields.
 func readRepairJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 	if !repairOriginOK(r) {
-		return &repairHTTPError{status: http.StatusForbidden, code: videorepair.CodeConflict, detail: "跨站请求被拒绝（缺少或非同源 Origin）"}
+		return &repairHTTPError{status: http.StatusForbidden, code: videorepair.CodeConflict, detail: "请求来源校验失败（Origin 或 Sec-Fetch-Site）"}
 	}
 	mediaType, _, err := mime.ParseMediaType(strings.TrimSpace(r.Header.Get("Content-Type")))
 	if err != nil || mediaType != "application/json" {

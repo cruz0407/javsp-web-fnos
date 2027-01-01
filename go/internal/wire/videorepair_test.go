@@ -96,9 +96,32 @@ func TestVideoRepairAPIPermissionsCSRFAndClosedDefault(t *testing.T) {
 		if c == operator && resp.StatusCode != http.StatusForbidden {
 			t.Fatalf("operator GET = %d %s", resp.StatusCode, payload)
 		}
-		resp, payload = repairDo(t, c, "POST", "/api/library/video-repairs/preview", map[string]any{"film_ids": []string{"f"}}, repairSameOriginHeaders(server.URL))
-		if resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != http.StatusForbidden {
-			t.Fatalf("non-admin POST preview must be 401/403, got %d %s", resp.StatusCode, payload)
+	}
+
+	// Invalid JSON distinguishes a passed origin check (400) from a denial
+	// without mutating state or requiring media tools.
+	for _, endpoint := range []string{"preview", "batches", "actions", "settings"} {
+		for _, tc := range []struct {
+			name    string
+			client  *testClient
+			headers map[string]string
+			want    int
+		}{
+			{"anonymous", anon, nil, http.StatusUnauthorized},
+			{"operator", operator, nil, http.StatusForbidden},
+			{"missing", admin, nil, http.StatusBadRequest},
+			{"null", admin, map[string]string{"Origin": "null"}, http.StatusBadRequest},
+			{"same-site", admin, map[string]string{"Origin": server.URL, "Sec-Fetch-Site": "same-site"}, http.StatusBadRequest},
+			{"foreign", admin, map[string]string{"Origin": "https://evil.example", "X-Forwarded-Host": "evil.example", "Sec-Fetch-Site": "same-site"}, http.StatusForbidden},
+			{"cross-site", admin, map[string]string{"Sec-Fetch-Site": "cross-site"}, http.StatusForbidden},
+			{"null-cross-site", admin, map[string]string{"Origin": "null", "Sec-Fetch-Site": "cross-site"}, http.StatusForbidden},
+		} {
+			t.Run(endpoint+"/"+tc.name, func(t *testing.T) {
+				resp, payload := repairDo(t, tc.client, "POST", "/api/library/video-repairs/"+endpoint, "{", tc.headers)
+				if resp.StatusCode != tc.want {
+					t.Fatalf("status=%d want %d body=%s", resp.StatusCode, tc.want, payload)
+				}
+			})
 		}
 	}
 
@@ -144,8 +167,8 @@ func TestVideoRepairAPIPermissionsCSRFAndClosedDefault(t *testing.T) {
 		headers map[string]string
 		status  int
 	}{
-		{"missing-origin", validBody, map[string]string{"Origin": ""}, http.StatusForbidden},
-		{"null-origin", validBody, map[string]string{"Origin": "null"}, http.StatusForbidden},
+		{"blank-origin", validBody, map[string]string{"Origin": "  "}, http.StatusConflict},
+		{"null-origin", validBody, map[string]string{"Origin": "null"}, http.StatusConflict},
 		{"cross-origin", validBody, map[string]string{"Origin": "http://evil.example"}, http.StatusForbidden},
 		{"fetch-cross-site", validBody, map[string]string{"Origin": server.URL, "Sec-Fetch-Site": "cross-site"}, http.StatusForbidden},
 		{"wrong-content-type", validBody, map[string]string{"Origin": server.URL, "Content-Type": "text/plain"}, http.StatusUnsupportedMediaType},
@@ -393,7 +416,7 @@ func TestVideoRepairAPIIntegrationFlow(t *testing.T) {
 
 	// Preview: repairable item with rate/size, no paths in the response.
 	resp, payload = repairDo(t, admin, "POST", "/api/library/video-repairs/preview",
-		map[string]any{"film_ids": []string{"film-repair"}, "order": "selected"}, origin)
+		map[string]any{"film_ids": []string{"film-repair"}, "order": "selected"}, nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("preview = %d %s", resp.StatusCode, payload)
 	}
