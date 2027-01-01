@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Activity, AlertTriangle, Archive, ChevronDown, ChevronRight, HardDrive, RefreshCw, Wrench } from 'lucide-react';
+import { Activity, AlertTriangle, Archive, ChevronDown, ChevronRight, HardDrive, RefreshCw, Trash2, Wrench } from 'lucide-react';
 import { ApiError, errorMessage, post } from '../../api';
 import { FilmCover } from '../../film-cover';
 import { bumpRecords, client, useApi } from '../../query';
@@ -9,10 +9,10 @@ import { Button, Failure, State } from '../../ui';
 import { compatibilityPath, type VideoCompatSnapshot } from '../../video-compat';
 import {
   actionLabel, activeJobs, backupJobs, batchSummaryLabel,
-  checksSummary, deploymentGateLabel, formatBytes, formatDuration, formatTime, hardwareDecodeLabel,
-  historyJobs, jobIsRefreshing, newRequestId, queueJobs, repairActionsPath,
-  repairDeploymentSummary, repairJobPath, repairRootSourceLabel, repairSettingsPath, repairsPath, requiresConfirm,
-  stageLabel, statusLabel, statusTone, type RepairJob, type RepairJobDetail,
+  checksSummary, clearableJobs, deploymentGateLabel, formatBytes, formatDuration, formatTime, hardwareDecodeLabel,
+  historyJobs, jobIsRefreshing, newRequestId, queueJobs, repairActionsPath, repairClearConfirmText, repairClearPath,
+  repairClearSummary, repairDeploymentSummary, repairJobPath, repairRootSourceLabel, repairSettingsPath, repairsPath,
+  requiresConfirm, stageLabel, statusLabel, statusTone, type RepairClearResult, type RepairJob, type RepairJobDetail,
   type RepairBatch, type RepairsSession, waitReasonText,
 } from '../../video-repair';
 import { RepairPolicyPanel } from './RepairPolicy';
@@ -197,6 +197,10 @@ export function RepairCenter({ admin, compatSlot }: { admin: boolean; compatSlot
   const tab = params.get('tab') || 'queue';
   const [actionError, setActionError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const [clearOpen, setClearOpen] = useState(false);
+  const [clearBusy, setClearBusy] = useState(false);
+  const [clearError, setClearError] = useState<unknown>(null);
+  const [clearResult, setClearResult] = useState<RepairClearResult | null>(null);
   const lastTerminal = useRef<string>('');
   const queueRef = useRef<HTMLElement>(null);
   const scrolledBatch = useRef('');
@@ -268,6 +272,33 @@ export function RepairCenter({ admin, compatSlot }: { admin: boolean; compatSlot
     } catch (failure) { setActionError(failure); } finally { setBusy(false); }
   }
 
+  async function clearList() {
+    if (!session.data || clearBusy) return;
+    setClearBusy(true);
+    setClearError(null);
+    setClearResult(null);
+    try {
+      const result = await post<RepairClearResult>(repairClearPath, { request_id: newRequestId(), confirm: true });
+      setClearResult(result);
+      setClearOpen(false);
+      invalidateAffected();
+      const fresh = await refetchSession();
+      if (batchFilter && fresh.data) {
+        const stillPresent = fresh.data.jobs.some(job => job.batch_id === batchFilter)
+          || fresh.data.batches.some(batch => batch.id === batchFilter && Object.keys(batch.counts || {}).length > 0);
+        if (!stillPresent) {
+          const nextParams = new URLSearchParams(params);
+          nextParams.delete('batch');
+          setParams(nextParams, { replace: true });
+        }
+      }
+    } catch (failure) {
+      setClearError(failure);
+    } finally {
+      setClearBusy(false);
+    }
+  }
+
   const setError = setActionError;
 
   if (!admin) {
@@ -313,6 +344,7 @@ export function RepairCenter({ admin, compatSlot }: { admin: boolean; compatSlot
       : '硬解回退 CPU';
   const historyList = historyJobs(jobs);
   const backupList = backupJobs(jobs, {});
+  const clearable = clearableJobs(jobs);
   const jobsForTab = (list: RepairJob[]) => list.filter(job => !batchFilter || job.batch_id === batchFilter);
   const jobsForBatch = (batchId: string) => {
     const scoped = jobs.filter(job => job.batch_id === batchId);
@@ -399,13 +431,31 @@ export function RepairCenter({ admin, compatSlot }: { admin: boolean; compatSlot
           <h2><Wrench size={17} aria-hidden />修复队列与备份</h2>
           <p>批次进度、历史任务与受保护原片备份；所有恢复/清理/实播确认仍需二次确认。</p>
         </div>
-        <div className="repair-tabs segments" role="tablist" aria-label="转换与修复视图">
-          <Button role="tab" aria-selected={tab === 'queue'} aria-pressed={tab === 'queue'} onClick={() => setTab('queue')}>队列 ({queueJobs(jobs).length})</Button>
-          <Button role="tab" aria-selected={tab === 'history'} aria-pressed={tab === 'history'} onClick={() => setTab('history')}>历史 ({historyJobs(jobs).length})</Button>
-          <Button role="tab" aria-selected={tab === 'backups'} aria-pressed={tab === 'backups'} onClick={() => setTab('backups')}>备份 ({backupJobs(jobs, {}).length})</Button>
-          {batchFilter && <Button onClick={() => setParamsSafe('')}>显示全部批次</Button>}
+        <div className="repair-queue-tools">
+          <div className="repair-tabs segments" role="tablist" aria-label="转换与修复视图">
+            <Button role="tab" aria-selected={tab === 'queue'} aria-pressed={tab === 'queue'} onClick={() => setTab('queue')}>队列 ({queueJobs(jobs).length})</Button>
+            <Button role="tab" aria-selected={tab === 'history'} aria-pressed={tab === 'history'} onClick={() => setTab('history')}>历史 ({historyJobs(jobs).length})</Button>
+            <Button role="tab" aria-selected={tab === 'backups'} aria-pressed={tab === 'backups'} onClick={() => setTab('backups')}>备份 ({backupJobs(jobs, {}).length})</Button>
+            {batchFilter && <Button onClick={() => setParamsSafe('')}>显示全部批次</Button>}
+          </div>
+          <Button className="repair-danger-button repair-clear-button" data-repair-clear
+            onClick={() => { setClearError(null); setClearResult(null); setClearOpen(true); }}
+            disabled={clearBusy || clearable.length === 0}
+            title={clearable.length === 0 ? '没有可清除的终态列表记录' : '清除列表中的终态记录，不删除原片与备份'}
+            aria-label={clearable.length === 0 ? '清除列表（无可清除的终态记录）' : `清除列表（${clearable.length} 条终态记录）`}>
+            <Trash2 size={14} aria-hidden /> {clearBusy ? '处理中…' : '清除列表'}
+          </Button>
         </div>
       </div>
+
+      {clearOpen && <div className="repair-confirm-inline repair-clear-confirm" role="alertdialog" aria-label="二次确认清除列表">
+        <AlertTriangle size={14} aria-hidden />
+        <span>{repairClearConfirmText}{clearable.length > 0 ? ` 本次将清除 ${clearable.length} 条列表记录。` : ''}</span>
+        <Button className="primary" onClick={() => void clearList()} disabled={clearBusy}>{clearBusy ? '处理中…' : '确认清除列表'}</Button>
+        <Button onClick={() => setClearOpen(false)} disabled={clearBusy}>取消</Button>
+      </div>}
+      {clearError != null && <p className="repair-error-text" role="alert" data-repair-clear-error>清除列表失败：{errorMessage(clearError)}</p>}
+      {clearResult && <p className="repair-banner repair-banner-info" role="status" data-repair-clear-result>{repairClearSummary(clearResult)}</p>}
 
       {tab === 'backups' && <p className="repair-note">备份页只显示仍保留的受保护原片副本；“清理备份”会重走全片复核与身份检查后删除指定 original.bak；“恢复原片”会把当前文件原子换回并刷新兼容性。已删除项不提供恢复/清理。</p>}
 

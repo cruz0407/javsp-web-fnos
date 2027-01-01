@@ -91,6 +91,7 @@ func (a *App) registerWiredRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/library/video-repairs/batches", a.guard("POST", "/api/library/video-repairs/batches", http.HandlerFunc(a.videoRepairBatchesHandler)))
 	mux.Handle("POST /api/library/video-repairs/actions", a.guard("POST", "/api/library/video-repairs/actions", http.HandlerFunc(a.videoRepairActionsHandler)))
 	mux.Handle("POST /api/library/video-repairs/settings", a.guard("POST", "/api/library/video-repairs/settings", http.HandlerFunc(a.videoRepairSettingsHandler)))
+	mux.Handle("POST /api/library/video-repairs/clear", a.guard("POST", "/api/library/video-repairs/clear", http.HandlerFunc(a.videoRepairClearHandler)))
 
 	// A2 task write operations (queue + tasks.db).
 	mux.Handle("POST /api/tasks/{task_id}/cancel", a.guard("POST", "/api/tasks/{task_id}/cancel", http.HandlerFunc(a.taskCancelHandler)))

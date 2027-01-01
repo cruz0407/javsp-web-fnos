@@ -1230,6 +1230,68 @@ func (m *Manager) JobDetail(jobID string) (*JobDetail, error) {
 }
 
 // ---------------------------------------------------------------------------
+// Clear list records (343)
+// ---------------------------------------------------------------------------
+
+// ClearRequest is POST /clear. It only removes terminal list rows that are not
+// referenced by retained/recoverable backups; no paths or ids are accepted.
+type ClearRequest struct {
+	RequestID string `json:"request_id"`
+	Confirm   bool   `json:"confirm"`
+}
+
+// ClearList removes finished list records (terminal jobs, their events, cleaned
+// commits and now-empty batches) while keeping active/queued/unresolved jobs and
+// every backup/recovery ledger. It never touches media files, original.bak or
+// backup directories, and works even when repair tools/root are unavailable as
+// long as the repair database itself is healthy.
+func (m *Manager) ClearList(ctx context.Context, actorID string, req ClearRequest) (map[string]any, error) {
+	if m.store == nil {
+		return nil, failf(CodeStoreUnavailable, "修复数据库不可用")
+	}
+	if err := validateRequestID(req.RequestID); err != nil {
+		return nil, err
+	}
+	if !req.Confirm {
+		return nil, failf(CodeInvalidRequest, "清除列表需要二次确认")
+	}
+	payloadHash := hashJSON(req)
+	if stored, err := m.store.FindRequest(actorID, req.RequestID); err != nil {
+		return nil, err
+	} else if stored != nil {
+		if stored.Kind != "clear" || stored.PayloadHash != payloadHash {
+			return nil, failf(CodeConflict, "相同请求 ID 的内容不一致")
+		}
+		var replay struct {
+			OK bool `json:"ok"`
+			ClearOutcome
+		}
+		_ = json.Unmarshal(stored.Response, &replay)
+		return clearResponseMap(replay.ClearOutcome), nil
+	}
+	outcome, err := m.store.ClearTerminalRecords()
+	if err != nil {
+		return nil, err
+	}
+	out := clearResponseMap(outcome)
+	_ = m.store.AddEvent("", actorID, "clear", "cleared", int64(outcome.ClearedJobs), int64(outcome.ClearedBatches))
+	if err := m.store.SaveRequest(actorID, req.RequestID, "clear", payloadHash, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func clearResponseMap(outcome ClearOutcome) map[string]any {
+	return map[string]any{
+		"ok": true,
+		"cleared_jobs": outcome.ClearedJobs, "cleared_batches": outcome.ClearedBatches,
+		"cleared_events": outcome.ClearedEvents,
+		"kept_active": outcome.KeptActive, "kept_backup": outcome.KeptBackup,
+		"kept_other": outcome.KeptOther, "remaining_jobs": outcome.RemainingJobs,
+	}
+}
+
+// ---------------------------------------------------------------------------
 // Actions (pause/resume/cancel/retry/restore/cleanup/confirm_playback)
 // ---------------------------------------------------------------------------
 

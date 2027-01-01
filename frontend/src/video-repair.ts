@@ -5,6 +5,7 @@ export const repairPreviewPath = `${repairsPath}/preview`;
 export const repairBatchesPath = `${repairsPath}/batches`;
 export const repairActionsPath = `${repairsPath}/actions`;
 export const repairSettingsPath = `${repairsPath}/settings`;
+export const repairClearPath = `${repairsPath}/clear`;
 
 export type RepairPolicy = {
   version: number;
@@ -109,6 +110,12 @@ export type RepairJobDetail = {
   };
   allowed_actions: string[];
   hardware?: HardwareCaps;
+};
+
+// 343: clear-list response summary (bounded counts only, never paths or ids).
+export type RepairClearResult = {
+  ok: boolean; cleared_jobs: number; cleared_batches: number; cleared_events: number;
+  kept_active: number; kept_backup: number; kept_other: number; remaining_jobs: number;
 };
 
 export function newRequestId(): string {
@@ -435,4 +442,30 @@ export function backupJobs(jobs: RepairJob[], details: Record<string, RepairJobD
     const state = detail?.backup?.state || job.backup_state;
     return Boolean(state && state !== 'none' && state !== 'deleted' && (detail?.backup?.retained ?? true));
   });
+}
+
+// 343: list-only clearable terminal jobs. Kept in sync with the backend's
+// clearableStatuses + protected backup ledger rule so the button matches what
+// POST /clear will actually remove.
+const clearableStatuses = ['success', 'failed', 'skipped', 'cancelled', 'interrupted'];
+export function clearableJobs(jobs: RepairJob[]): RepairJob[] {
+  return jobs.filter(job => clearableStatuses.includes(job.status)
+    && (job.backup_state === 'none' || job.backup_state === 'deleted'));
+}
+
+export const repairClearConfirmText =
+  '只清除列表中的已完成/失败/已取消等终态记录；不删除原片、备份和备份记录，不影响正在运行、排队中的任务。';
+
+export function repairClearSummary(result: RepairClearResult): string {
+  const parts: string[] = [];
+  if (result.cleared_jobs > 0 || result.cleared_batches > 0) {
+    parts.push(`已清除 ${result.cleared_jobs} 条任务记录${result.cleared_batches > 0 ? `、${result.cleared_batches} 个空批次` : ''}`);
+  } else {
+    parts.push('没有可清除的列表记录');
+  }
+  if (result.kept_active > 0) parts.push(`保留 ${result.kept_active} 条进行中/排队任务`);
+  if (result.kept_backup > 0) parts.push(`保留 ${result.kept_backup} 条与备份/恢复相关的记录`);
+  if (result.kept_other > 0) parts.push(`保留 ${result.kept_other} 条其他记录`);
+  if (result.cleared_jobs > 0 || result.cleared_batches > 0) parts.push('原片与备份均未删除');
+  return `${parts.join('；')}。`;
 }

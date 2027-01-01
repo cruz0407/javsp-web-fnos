@@ -1142,5 +1142,137 @@ func (s *Store) JobStatusCountsByBatch(batchID string) (map[string]int, error) {
 	return out, nil
 }
 
+// ClearOutcome is the bounded summary of one list-clear request. It never
+// carries paths, film ids or backup locations.
+type ClearOutcome struct {
+	ClearedJobs    int `json:"cleared_jobs"`
+	ClearedBatches int `json:"cleared_batches"`
+	ClearedEvents  int `json:"cleared_events"`
+	KeptActive     int `json:"kept_active"`
+	KeptBackup     int `json:"kept_backup"`
+	KeptOther      int `json:"kept_other"`
+	RemainingJobs  int `json:"remaining_jobs"`
+}
+
+// clearableStatuses are the finished statuses whose list rows may be removed.
+// Anything queued, paused, running or awaiting a decision/cleanup is excluded,
+// and so are success_retained/rolled_back which always reference a backup.
+var clearableStatuses = []string{"success", "failed", "skipped", "cancelled", "interrupted"}
+
+// protectedCommitPredicate matches commit rows whose backup or recovery ledger
+// must survive list cleanup: any retained/unknown backup state, or any phase
+// that can still drive restore/cleanup, is preserved together with its job.
+const protectedCommitPredicate = `c.backup_state NOT IN ('none','deleted')
+	OR c.phase IN ('cleanup_intent','restore_intent','replace_intent','installed','post_verified','verified_installed','needs_attention')`
+
+// ClearTerminalRecords removes list-only terminal job rows (and their events,
+// non-protected commit rows and now-empty batches) in one transaction, with the
+// guards re-evaluated inside the same transaction. It never writes or deletes
+// files, backups, media or idempotency request rows, and it never removes jobs
+// that are active, queued, unresolved, or referenced by a retained/recoverable
+// backup ledger.
+func (s *Store) ClearTerminalRecords() (ClearOutcome, error) {
+	var out ClearOutcome
+	if err := s.closedErr(); err != nil {
+		return out, err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return out, failf(CodeStoreUnavailable, "无法开启事务")
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	placeholders := make([]string, len(clearableStatuses))
+	args := make([]any, len(clearableStatuses))
+	for i, status := range clearableStatuses {
+		placeholders[i] = "?"
+		args[i] = status
+	}
+	statusList := strings.Join(placeholders, ",")
+	candidateSQL := `SELECT j.id FROM jobs j
+		WHERE j.status IN (` + statusList + `)
+		  AND NOT EXISTS (SELECT 1 FROM commits c WHERE c.job_id = j.id AND (` + protectedCommitPredicate + `))`
+	rows, err := tx.Query(candidateSQL, args...)
+	if err != nil {
+		return out, failf(CodeStoreUnavailable, "读取可清除任务失败")
+	}
+	var jobIDs []any
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return out, failf(CodeStoreUnavailable, "读取可清除任务失败")
+		}
+		jobIDs = append(jobIDs, id)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return out, failf(CodeStoreUnavailable, "读取可清除任务失败")
+	}
+	_ = rows.Close()
+
+	if len(jobIDs) > 0 {
+		in := strings.TrimSuffix(strings.Repeat("?,", len(jobIDs)), ",")
+		// Foreign keys require commit rows to go before their jobs. Only
+		// non-protected commit rows of candidate jobs are removed; jobs whose
+		// commit still exists are never deleted (guards re-checked below).
+		if _, cerr := tx.Exec(`DELETE FROM commits WHERE job_id IN (`+in+`)
+			AND backup_state IN ('none','deleted')
+			AND phase NOT IN ('cleanup_intent','restore_intent','replace_intent','installed','post_verified','verified_installed','needs_attention')`, jobIDs...); cerr != nil {
+			return out, failf(CodeStoreUnavailable, "清除任务提交记录失败")
+		}
+		// Re-check the same status + backup guards on the DELETE itself so a
+		// concurrent transition can never remove a live or backup-bound row.
+		delSQL := `DELETE FROM jobs WHERE id IN (` + in + `)
+			AND status IN (` + statusList + `)
+			AND NOT EXISTS (SELECT 1 FROM commits c WHERE c.job_id = jobs.id AND (` + protectedCommitPredicate + `))`
+		delArgs := append(append([]any{}, jobIDs...), args...)
+		res, derr := tx.Exec(delSQL, delArgs...)
+		if derr != nil {
+			return out, failf(CodeStoreUnavailable, "清除任务记录失败")
+		}
+		cleared, _ := res.RowsAffected()
+		out.ClearedJobs = int(cleared)
+		if out.ClearedJobs > 0 {
+			// Events have no foreign key; drop them with the cleared jobs.
+			eventRes, eerr := tx.Exec(`DELETE FROM events WHERE job_id IN (`+in+`)`, jobIDs...)
+			if eerr != nil {
+				return out, failf(CodeStoreUnavailable, "清除任务事件失败")
+			}
+			if n, _ := eventRes.RowsAffected(); n > 0 {
+				out.ClearedEvents = int(n)
+			}
+		}
+	}
+
+	batchRes, berr := tx.Exec(`DELETE FROM batches WHERE id NOT IN (SELECT DISTINCT batch_id FROM jobs)`)
+	if berr != nil {
+		return out, failf(CodeStoreUnavailable, "清除空批次失败")
+	}
+	if n, _ := batchRes.RowsAffected(); n > 0 {
+		out.ClearedBatches = int(n)
+	}
+
+	if err := tx.QueryRow(`SELECT COUNT(1) FROM jobs`).Scan(&out.RemainingJobs); err != nil {
+		return out, failf(CodeStoreUnavailable, "统计剩余任务失败")
+	}
+	if err := tx.QueryRow(`SELECT COUNT(1) FROM jobs j WHERE EXISTS (SELECT 1 FROM commits c WHERE c.job_id = j.id AND c.backup_state NOT IN ('none','deleted'))`).Scan(&out.KeptBackup); err != nil {
+		return out, failf(CodeStoreUnavailable, "统计保留备份记录失败")
+	}
+	activeList := activeStatusList()
+	if err := tx.QueryRow(`SELECT COUNT(1) FROM jobs j WHERE j.status IN (` + activeList + `)
+		AND NOT EXISTS (SELECT 1 FROM commits c WHERE c.job_id = j.id AND c.backup_state NOT IN ('none','deleted'))`).Scan(&out.KeptActive); err != nil {
+		return out, failf(CodeStoreUnavailable, "统计活动任务失败")
+	}
+	out.KeptOther = out.RemainingJobs - out.KeptBackup - out.KeptActive
+	if out.KeptOther < 0 {
+		out.KeptOther = 0
+	}
+	if err := tx.Commit(); err != nil {
+		return ClearOutcome{}, failf(CodeStoreUnavailable, "提交清除结果失败")
+	}
+	return out, nil
+}
+
 // DBPath is internal (tests/diagnostics).
 func (s *Store) DBPath() string { return s.path }

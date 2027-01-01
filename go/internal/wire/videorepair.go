@@ -479,3 +479,25 @@ func (a *App) videoRepairSettingsHandler(w http.ResponseWriter, r *http.Request)
 	}
 	writeRepairJSON(w, http.StatusOK, body)
 }
+
+func (a *App) videoRepairClearHandler(w http.ResponseWriter, r *http.Request) {
+	if !a.requireRepairManager(w) {
+		return
+	}
+	user, authErr := a.Server.RequireAdmin(r)
+	if authErr != nil {
+		httpsrv.WriteHTTPError(w, authErr)
+		return
+	}
+	var req videorepair.ClearRequest
+	if err := readRepairJSON(w, r, &req); err != nil {
+		writeRepairHTTPError(w, err)
+		return
+	}
+	body, err := a.VideoRepair.ClearList(r.Context(), user.Username, req)
+	if err != nil {
+		writeRepairError(w, err)
+		return
+	}
+	writeRepairJSON(w, http.StatusOK, body)
+}

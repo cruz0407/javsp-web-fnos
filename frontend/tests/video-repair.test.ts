@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  actionLabel, activeJobs, backupJobs, batchSummaryLabel, capacityLabel, checksSummary,
+  actionLabel, activeJobs, backupJobs, batchSummaryLabel, capacityLabel, checksSummary, clearableJobs,
   eligibleBytes, eligibleItems, formatBytes, formatDuration, groupPreviewByRate,
   groupPreviewRatesByDisplay, hardwareDecodeLabel, deploymentGateLabel, hardwareEncodeLabel,
-  historyJobs, isActiveJob, newRequestId, queueJobs, rateFpsLabel, repairConfirmationFields,
+  historyJobs, isActiveJob, newRequestId, queueJobs, rateFpsLabel, repairClearConfirmText,
+  repairClearSummary, repairConfirmationFields,
   repairConsentText, repairDefaultNotice, repairDeploymentSummary, repairRetainNotice,
   repairRootSourceLabel, requiresConfirm, resourceLines, skippedItems, stageLabel, statusLabel,
-  statusTone, waitReasonText, type RepairJob, type RepairPreview, type RepairsSession,
+  statusTone, waitReasonText, type RepairClearResult, type RepairJob, type RepairPreview, type RepairsSession,
 } from '../src/video-repair.ts';
 
 const preview: RepairPreview = {
@@ -182,4 +183,51 @@ test('327 deployment status labels distinguish UI control, explicit allow and ki
   } as unknown as RepairsSession);
   assert.match(summary, /管理员中心控制/);
   assert.match(summary, /自动推导（媒体目录）/);
+});
+
+test('343: clear-list selection only matches terminal jobs without retained backups', () => {
+  const job = (id: string, status: string, backup_state: string): RepairJob => ({
+    id, batch_id: 'b1', film_id: id, version: 1, status, stage: '', stage_done: 0, stage_total: 0,
+    stage_pct: 0, overall_pct: 0, attempt: 1, code: '', backup_state, allowed_actions: [],
+  });
+  const jobs = [
+    job('failed', 'failed', 'none'),
+    job('success', 'success', 'deleted'),
+    job('cancelled', 'cancelled', 'none'),
+    job('skipped', 'skipped', 'none'),
+    job('interrupted', 'interrupted', 'none'),
+    job('retained', 'success_retained', 'ready'),
+    job('failed_backup', 'failed', 'ready'),
+    job('rolled', 'rolled_back', 'ready'),
+    job('cleanup_failed', 'cleanup_failed', 'cleanup_failed'),
+    job('running', 'running', 'none'),
+    job('queued', 'queued', 'none'),
+    job('paused', 'paused', 'none'),
+    job('awaiting', 'awaiting_playback', 'ready'),
+    job('refresh', 'refresh_pending', 'ready'),
+    job('needs', 'needs_attention', 'cleanup_unknown'),
+  ];
+  assert.deepEqual(clearableJobs(jobs).map(item => item.id),
+    ['failed', 'success', 'cancelled', 'skipped', 'interrupted']);
+  assert.deepEqual(clearableJobs([job('running', 'running', 'none')]).length, 0);
+  assert.match(repairClearConfirmText, /不删除原片、备份/);
+  assert.match(repairClearConfirmText, /不影响正在运行/);
+});
+
+test('343: clear-list summary explains cleared and kept records', () => {
+  const base: RepairClearResult = {
+    ok: true, cleared_jobs: 6, cleared_batches: 1, cleared_events: 12,
+    kept_active: 1, kept_backup: 2, kept_other: 0, remaining_jobs: 3,
+  };
+  const summary = repairClearSummary(base);
+  assert.match(summary, /已清除 6 条任务记录、1 个空批次/);
+  assert.match(summary, /保留 1 条进行中\/排队任务/);
+  assert.match(summary, /保留 2 条与备份\/恢复相关的记录/);
+  assert.match(summary, /原片与备份均未删除/);
+  const noop = repairClearSummary({ ...base, cleared_jobs: 0, cleared_batches: 0, kept_active: 0, kept_backup: 1, remaining_jobs: 1 });
+  assert.match(noop, /没有可清除的列表记录/);
+  assert.match(noop, /保留 1 条与备份\/恢复相关的记录/);
+  assert.doesNotMatch(noop, /原片与备份均未删除/);
+  const other = repairClearSummary({ ...base, kept_other: 1 });
+  assert.match(other, /保留 1 条其他记录/);
 });

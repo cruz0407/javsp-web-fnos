@@ -7,7 +7,7 @@
 
 /* Status banners: compact callouts, never nested cards. */
 .repair-banner {
-  display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 8px 12px; min-width: 0;
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 8px 12px; min-width: 0; margin: 0;
   border-radius: var(--radius-control); border: 1px solid var(--warn-line); background: var(--warn-bg);
   color: var(--ink); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere;
 }
@@ -95,6 +95,13 @@
 .repair-queue-title p { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
 .repair-tabs { display: flex; flex-wrap: wrap; gap: 3px; }
 .repair-tabs .button { min-height: 32px; }
+/* 343: queue view tabs + clear-list action share one right-aligned tool row. */
+.repair-queue-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
+.repair-queue-tools .repair-clear-button { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 4px 10px; font-size: 12px; }
+.repair-queue-tools .repair-clear-button svg { flex: none; }
+.repair-queue-tools .repair-clear-button:disabled { opacity: 0.55; }
+.repair-confirm-inline .button { min-height: 32px; padding: 4px 10px; font-size: 12px; }
+.repair-clear-confirm > span { flex: 1 1 280px; }
 .repair-batch.repair-card { padding: 12px 13px; }
 .repair-empty { margin: 0; color: var(--muted); font-size: 13px; padding: 4px 0; }
 .repair-unsupported.repair-card { padding: 0; background: transparent; border: 0; box-shadow: none; }
@@ -226,6 +233,9 @@
   .repair-job-main { grid-template-columns: 44px minmax(0, 1fr); gap: 8px; }
   .repair-job-thumb { width: 44px; border-radius: 7px; }
   .repair-queue-title h2 { font-size: 1.16rem; }
+  .repair-queue-tools { width: 100%; justify-content: stretch; }
+  .repair-queue-tools .repair-tabs { flex: 1 1 100%; }
+  .repair-queue-tools .repair-clear-button { flex: 1 1 auto; justify-content: center; }
   .repair-tabs { width: 100%; }
   .repair-tabs .button { flex: 1 1 auto; }
   .repair-kv { grid-template-columns: minmax(0, 1fr); }
@@ -243,7 +253,7 @@
 @media (max-width: 820px), (pointer: coarse) {
   .repair-toggle, .repair-policy-check, .repair-dialog .repair-check, .repair-dialog-more > summary, .repair-policy > summary { min-height: var(--touch); }
   .repair-toolbar-group .button, .repair-actions .button, .repair-job-expand, .repair-tabs .button, .repair-dialog-actions .button,
-  .repair-dialog-close, .repair-policy > summary .button { min-height: var(--touch); }
+  .repair-dialog-close, .repair-policy > summary .button, .repair-queue-tools .button, .repair-confirm-inline .button { min-height: var(--touch); }
   .repair-policy-grid select, .repair-policy-grid input { min-height: var(--touch); }
   .repair-dialog .repair-check { align-items: center; padding: 8px 0; }
   .repair-dialog .repair-check input { margin-top: 0; width: 19px; height: 19px; }

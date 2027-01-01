@@ -141,6 +141,7 @@ var allRoutes = []Route{
 	{Method: "POST", Path: "/api/library/video-repairs/batches", Auth: AuthAdmin, Name: "create_video_repair_batch"},
 	{Method: "POST", Path: "/api/library/video-repairs/actions", Auth: AuthAdmin, Name: "video_repair_action"},
 	{Method: "POST", Path: "/api/library/video-repairs/settings", Auth: AuthAdmin, Name: "update_video_repair_settings"},
+	{Method: "POST", Path: "/api/library/video-repairs/clear", Auth: AuthAdmin, Name: "clear_video_repair_list"},
 	{Method: "GET", Path: "/api/manual-browser", Auth: AuthAdmin, Name: "sessions"},
 	{Method: "POST", Path: "/api/manual-browser/internal/fetch", Auth: AuthInternal, Name: "fetch"},
 	{Method: "GET", Path: "/api/manual-browser/internal/result/{job_id}", Auth: AuthInternal, Name: "result"},

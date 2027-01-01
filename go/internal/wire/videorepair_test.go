@@ -100,7 +100,7 @@ func TestVideoRepairAPIPermissionsCSRFAndClosedDefault(t *testing.T) {
 
 	// Invalid JSON distinguishes a passed origin check (400) from a denial
 	// without mutating state or requiring media tools.
-	for _, endpoint := range []string{"preview", "batches", "actions", "settings"} {
+	for _, endpoint := range []string{"preview", "batches", "actions", "settings", "clear"} {
 		for _, tc := range []struct {
 			name    string
 			client  *testClient

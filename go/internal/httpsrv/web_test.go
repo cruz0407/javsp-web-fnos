@@ -321,8 +321,8 @@ func TestOverviewHTTPEtag304AndGzip(t *testing.T) {
 
 func TestRouteInventoryAndStubs(t *testing.T) {
 	routes := Routes()
-	if len(routes) != 245 {
-		t.Fatalf("expected 245 frozen routes, got %d", len(routes))
+	if len(routes) != 246 {
+		t.Fatalf("expected 246 frozen routes, got %d", len(routes))
 	}
 	seen := map[string]bool{}
 	for _, route := range routes {
