@@ -199,16 +199,17 @@ func makeHEVCSliceNAL(sliceType int) []byte {
 }
 
 type fixtureSpec struct {
-	ext           string
-	codec         string
-	profile       int
-	constraints   int
-	maxReorder    int
-	restriction   bool
-	ctts          bool
-	slices        []string // "I", "P", "B"
-	fragmented    bool
-	truncatedMoov bool
+	ext               string
+	codec             string
+	profile           int
+	constraints       int
+	maxReorder        int
+	restriction       bool
+	ctts              bool
+	slices            []string // "I", "P", "B"
+	fragmented        bool
+	truncatedMoov     bool
+	oneChunkPerSample bool
 }
 
 func buildMP4(t *testing.T, spec fixtureSpec) []byte {
@@ -290,13 +291,30 @@ func buildMP4(t *testing.T, spec fixtureSpec) []byte {
 	stsd := testBox("stsd", fullBoxHeader(0, 0), u32(1), testBox(fourcc, entryPayload))
 
 	stts := testBox("stts", fullBoxHeader(0, 0), u32(1), u32(uint32(len(sampleNALs))), u32(1000))
-	stsc := testBox("stsc", fullBoxHeader(0, 0), u32(1), u32(1), u32(uint32(len(sampleNALs))), u32(1))
+	var stsc, stco []byte
+	if spec.oneChunkPerSample {
+		// Legal layout with one chunk per sample and a redundant stsc run for
+		// every chunk (large long-video files in the library look like this).
+		n := len(sampleNALs)
+		stscParts := [][]byte{fullBoxHeader(0, 0), u32(uint32(n))}
+		stcoParts := [][]byte{fullBoxHeader(0, 0), u32(uint32(n))}
+		offset := uint32(sampleDataOffset)
+		for i, size := range sampleSizes {
+			stscParts = append(stscParts, u32(uint32(i+1)), u32(1), u32(1))
+			stcoParts = append(stcoParts, u32(offset))
+			offset += size
+		}
+		stsc = testBox("stsc", stscParts...)
+		stco = testBox("stco", stcoParts...)
+	} else {
+		stsc = testBox("stsc", fullBoxHeader(0, 0), u32(1), u32(1), u32(uint32(len(sampleNALs))), u32(1))
+		stco = testBox("stco", fullBoxHeader(0, 0), u32(1), u32(uint32(sampleDataOffset)))
+	}
 	stszParts := [][]byte{fullBoxHeader(0, 0), u32(0), u32(uint32(len(sampleNALs)))}
 	for _, size := range sampleSizes {
 		stszParts = append(stszParts, u32(size))
 	}
 	stsz := testBox("stsz", stszParts...)
-	stco := testBox("stco", fullBoxHeader(0, 0), u32(1), u32(uint32(sampleDataOffset)))
 	stblParts := [][]byte{stsd, stts}
 	if spec.ctts {
 		stblParts = append(stblParts, testBox("ctts", fullBoxHeader(0, 0), u32(1), u32(uint32(len(sampleNALs))), u32(0)))

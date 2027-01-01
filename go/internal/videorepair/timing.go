@@ -183,11 +183,20 @@ func rateInWhitelist(rate Rate) bool {
 // ---------------------------------------------------------------------------
 
 const (
-	mp4MaxMoovBytes  = 128 << 20
-	mp4MaxSamples    = 4_000_000
-	mp4MaxBoxCount   = 200_000
-	mp4MaxStsc       = 100_000
-	mp4MaxChunks     = 500_000
+	mp4MaxMoovBytes = 128 << 20
+	mp4MaxSamples   = 4_000_000
+	mp4MaxBoxCount  = 200_000
+	// Long legal recordings write one stsc run per chunk (or even redundant
+	// one-chunk entries). At the whitelisted ~30 fps ceiling a 6-hour video has
+	// at most ~648k frames/chunks, so 1,000,000 entries leaves headroom while
+	// bounding the in-memory table to 12 MiB (12 bytes/entry). The payload length
+	// check in parseStsc is still done before this cap so a malicious count can
+	// never drive an allocation larger than the box actually contains.
+	mp4MaxStsc = 1_000_000
+	// One chunk per sample is legal; 1,000,000 chunks keeps the immutable chunk
+	// offset table bounded to 8 MiB (int64/entry) and covers every processed
+	// (<= 6 h at the whitelisted rate) file. Payload length is checked first.
+	mp4MaxChunks     = 1_000_000
 	mp4MaxSourceSize = 64 << 30
 )
 
@@ -350,28 +359,29 @@ type avcConfig struct {
 }
 
 type trackBox struct {
-	handler    string
-	mdhdTS     int64
-	mdhdDur    int64
-	elst       *elstInfo
-	stts       []sttsEntry
-	sttsCount  int64
-	sttsTicks  int64
-	ctts       *cttsInfo
-	sampleSize uint32
-	sampleCnt  int64
-	sizes      []uint32
-	stsc       []stscEntry
-	chunks     []int64
-	avcC       *avcConfig
-	codec      string
-	width      int32
-	height     int32
-	audioRate  int64
-	audioChan  int
-	esds       []byte
-	drefSelf   bool
-	hasDref    bool
+	handler         string
+	mdhdTS          int64
+	mdhdDur         int64
+	elst            *elstInfo
+	stts            []sttsEntry
+	sttsCount       int64
+	sttsTicks       int64
+	ctts            *cttsInfo
+	sampleSize      uint32
+	sampleCnt       int64
+	sizes           []uint32
+	stsc            []stscEntry
+	chunks          []int64
+	sampleDescCount int
+	avcC            *avcConfig
+	codec           string
+	width           int32
+	height          int32
+	audioRate       int64
+	audioChan       int
+	esds            []byte
+	drefSelf        bool
+	hasDref         bool
 }
 
 type mvhdInfo struct {
@@ -555,20 +565,69 @@ func parseStsc(moov []byte, ref boxRef) ([]stscEntry, error) {
 	if len(payload) < 8 {
 		return nil, failf(CodeCorrupt, "stsc 过短")
 	}
-	count := int(binary.BigEndian.Uint32(payload[4:8]))
-	if count < 0 || count > mp4MaxStsc || 8+count*12 > len(payload) {
-		return nil, failf(CodeCorrupt, "stsc 条目异常")
+	// Validate the declared table length against the real box payload before
+	// considering the entry cap or allocating anything: a corrupt/truncated box
+	// must never be accepted and a malicious count must not drive an OOM.
+	count64 := int64(binary.BigEndian.Uint32(payload[4:8]))
+	maxByPayload := int64(len(payload)-8) / 12
+	if count64 > maxByPayload {
+		return nil, failf(CodeCorrupt, "stsc 表被截断")
 	}
-	out := make([]stscEntry, 0, count)
+	if count64 == 0 {
+		return nil, failf(CodeCorrupt, "stsc 条目为空")
+	}
+	if count64 > mp4MaxStsc {
+		return nil, failf(CodeCorrupt, "stsc 条目数超出上限")
+	}
+	count := int(count64)
+	out := make([]stscEntry, count)
+	var prevFirstChunk uint32
 	for i := 0; i < count; i++ {
 		at := 8 + i*12
-		out = append(out, stscEntry{
+		entry := stscEntry{
 			FirstChunk:      binary.BigEndian.Uint32(payload[at : at+4]),
 			SamplesPerChunk: binary.BigEndian.Uint32(payload[at+4 : at+8]),
 			SampleDescIndex: binary.BigEndian.Uint32(payload[at+8 : at+12]),
-		})
+		}
+		// ISO/IEC 14496-12: the first entry must start at chunk 1 and subsequent
+		// first_chunk values must be strictly increasing. Runs apply until the
+		// next entry (the last entry covers all remaining chunks).
+		if i == 0 {
+			if entry.FirstChunk != 1 {
+				return nil, failf(CodeCorrupt, "stsc 首条目 FirstChunk 非 1")
+			}
+		} else if entry.FirstChunk <= prevFirstChunk {
+			return nil, failf(CodeCorrupt, "stsc FirstChunk 未严格递增")
+		}
+		if entry.SamplesPerChunk == 0 {
+			return nil, failf(CodeCorrupt, "stsc 每块样本数为 0")
+		}
+		if entry.SampleDescIndex == 0 {
+			return nil, failf(CodeCorrupt, "stsc 样本描述索引为 0")
+		}
+		prevFirstChunk = entry.FirstChunk
+		out[i] = entry
 	}
 	return out, nil
+}
+
+// validateStscMapping cross-checks the parsed stsc runs against the chunk and
+// sample-description tables. It runs after both tables are parsed.
+func validateStscMapping(stsc []stscEntry, chunkCount, sampleDescCount int) error {
+	if len(stsc) == 0 {
+		return nil
+	}
+	if chunkCount > 0 && int64(stsc[len(stsc)-1].FirstChunk) > int64(chunkCount) {
+		return failf(CodeCorrupt, "stsc FirstChunk 超出 stco 块数")
+	}
+	if sampleDescCount > 0 {
+		for _, entry := range stsc {
+			if entry.SampleDescIndex == 0 || int(entry.SampleDescIndex) > sampleDescCount {
+				return failf(CodeCorrupt, "stsc 样本描述索引越界")
+			}
+		}
+	}
+	return nil
 }
 
 func parseChunks(moov []byte, stco, co64 *boxRef) ([]int64, error) {
@@ -586,26 +645,31 @@ func parseChunks(moov []byte, stco, co64 *boxRef) ([]int64, error) {
 	if len(payload) < 8 {
 		return nil, failf(CodeCorrupt, "stco 过短")
 	}
-	count := int(binary.BigEndian.Uint32(payload[4:8]))
-	if count < 0 || count > mp4MaxChunks {
-		return nil, failf(CodeCorrupt, "stco 条目异常")
-	}
-	out := make([]int64, 0, count)
+	boxType := "stco"
+	entrySize := int64(4)
 	if wide {
-		if 8+count*8 > len(payload) {
-			return nil, failf(CodeCorrupt, "co64 被截断")
-		}
+		boxType = "co64"
+		entrySize = 8
+	}
+	count64 := int64(binary.BigEndian.Uint32(payload[4:8]))
+	maxByPayload := int64(len(payload)-8) / entrySize
+	if count64 > maxByPayload {
+		return nil, failf(CodeCorrupt, "%s 表被截断", boxType)
+	}
+	if count64 > mp4MaxChunks {
+		return nil, failf(CodeCorrupt, "%s 条目数超出上限", boxType)
+	}
+	count := int(count64)
+	out := make([]int64, count)
+	if wide {
 		for i := 0; i < count; i++ {
 			at := 8 + i*8
-			out = append(out, int64(binary.BigEndian.Uint64(payload[at:at+8])))
+			out[i] = int64(binary.BigEndian.Uint64(payload[at : at+8]))
 		}
 	} else {
-		if 8+count*4 > len(payload) {
-			return nil, failf(CodeCorrupt, "stco 被截断")
-		}
 		for i := 0; i < count; i++ {
 			at := 8 + i*4
-			out = append(out, int64(binary.BigEndian.Uint32(payload[at:at+4])))
+			out[i] = int64(binary.BigEndian.Uint32(payload[at : at+4]))
 		}
 	}
 	return out, nil
@@ -620,6 +684,7 @@ func parseStsd(moov []byte, ref boxRef, track *trackBox) error {
 	if count < 1 || count > 8 {
 		return failf(CodeUnsupportedTracks, "样本描述数量异常")
 	}
+	track.sampleDescCount = count
 	entries := parseChildBoxes(payload, 8, len(payload))
 	if len(entries) == 0 {
 		return failf(CodeCorrupt, "stsd 样本描述缺失")
@@ -865,6 +930,9 @@ func parseTracks(moov []byte) ([]*trackBox, error) {
 			return nil, err
 		}
 		track.chunks = chunks
+		if err := validateStscMapping(track.stsc, len(track.chunks), track.sampleDescCount); err != nil {
+			return nil, err
+		}
 		tracks = append(tracks, track)
 	}
 	return tracks, nil
