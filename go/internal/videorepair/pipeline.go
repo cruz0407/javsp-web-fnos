@@ -600,6 +600,9 @@ func (m *Manager) runJob(ctx context.Context, job *JobRecord) {
 		m.failJob(jobID, CodeConflict, "备份身份已变化，原片未替换", "needs_attention")
 		return
 	}
+	// Backup verified and still retained: drop any residual clean page cache
+	// before the atomic switch. Advisory only; never unlinks or alters gates.
+	m.fs.ReleaseWorkPages(work, "original.bak")
 	if err := m.store.UpdateCommit(jobID, map[string]any{
 		"phase": "replace_intent", "output_stat": string(outputMetaRaw), "output_meta": string(outputMetaRaw),
 	}); err != nil {

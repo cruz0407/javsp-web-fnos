@@ -67,6 +67,14 @@ func (r *Runner) build(ctx context.Context, plan *Plan, source *Source, workDir 
 			onProgress(Progress{Stage: stage, Done: done, Total: total, Unit: unit, Percent: percent})
 		}
 	}
+	// Intermediates are unlinked as soon as the following step has consumed
+	// them; the production callback also advises their pages before unlink.
+	// Missing files on error cleanup are tolerated by every caller.
+	removeIntermediateFile := func(name string) {
+		if removeIntermediate != nil {
+			removeIntermediate(name)
+		}
+	}
 	stagnation := 180 * time.Second
 	maxRaw := source.Size + source.Size/20 + 16<<20
 	if maxRaw < 1<<20 {
@@ -126,6 +134,9 @@ func (r *Runner) build(ctx context.Context, plan *Plan, source *Source, workDir 
 		return nil, failf(CodeSizeDrift, "重建产物超出预算")
 	}
 	emit("rebuild", 100, 100, "percent", 100)
+	// mkvmerge already produced and validated rebuilt.mkv; raw.h264 is dead
+	// before remux starts so it cannot stay resident with source/candidate.
+	removeIntermediateFile("raw.h264")
 
 	// Step 3: remux rebuilt video + original AAC audio into candidate.part.
 	remuxArgs := []string{
@@ -154,6 +165,9 @@ func (r *Runner) build(ctx context.Context, plan *Plan, source *Source, workDir 
 	if candInfo.Size() > maxRaw {
 		return nil, failf(CodeSizeDrift, "候选产物超出预算")
 	}
+	// The remux consumed rebuilt.mkv and produced a validated candidate: drop
+	// the intermediate before any candidate edit/download or digest read.
+	removeIntermediateFile("rebuilt.mkv")
 	// A non-zero source video edit start (skip frames) is reproduced by a legal
 	// single-segment rate-1 edit list on the candidate; the encoded frames stay
 	// untouched (dropping leading display frames would break B-frame references
@@ -161,9 +175,6 @@ func (r *Runner) build(ctx context.Context, plan *Plan, source *Source, workDir 
 	if err := r.applyCandidateVideoEditSkip(candPath, plan); err != nil {
 		return nil, err
 	}
-	// Intermediates are no longer needed once the remux succeeded.
-	removeIntermediate("raw.h264")
-	removeIntermediate("rebuilt.mkv")
 	emit("remux", plan.FrameCount, plan.FrameCount, "frame", 100)
 	return &Candidate{Path: candPath, Size: candInfo.Size()}, nil
 }

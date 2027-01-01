@@ -79,8 +79,11 @@ func linuxOpsWithAdvice(root string, rootFD int, advise func(int) error) fsOps {
 		}
 	}
 	// Never follow a pathname outside the anchored work directory or pass a
-	// linked, non-regular or cross-mount file to the advisory syscall.
-	releaseWorkPages := func(work *WorkDir, name string) {
+	// linked, non-regular or cross-mount file to the advisory syscall. When
+	// syncFirst is set the file is fsynced first so dirty pages become clean
+	// and can actually be dropped. Every failure is advisory: only a fixed,
+	// path-free log line is emitted and the caller's result is unchanged.
+	reclaimWorkPages := func(work *WorkDir, name string, syncFirst bool) {
 		fd, err := unix.Openat2(work.dirFD, name, &unix.OpenHow{
 			Flags: candidateFlags, Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_XDEV,
 		})
@@ -92,9 +95,29 @@ func linuxOpsWithAdvice(root string, rootFD int, advise func(int) error) fsOps {
 		}
 		defer unix.Close(fd)
 		var st unix.Stat_t
-		if unix.Fstat(fd, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFREG && st.Nlink == 1 {
-			releasePages(fd)
+		if unix.Fstat(fd, &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1 {
+			log.Print("videorepair: work file page release skipped")
+			return
 		}
+		if syncFirst {
+			if err := unix.Fsync(fd); err != nil {
+				log.Print("videorepair: work file page release skipped")
+				return
+			}
+		}
+		releasePages(fd)
+	}
+	releaseWorkPages := func(work *WorkDir, name string) {
+		reclaimWorkPages(work, name, false)
+	}
+	// Advise the anchored source fd only after the caller's final read. The
+	// flock, identity snapshot and open parent fd are left untouched so the
+	// remaining metadata checks still run against the same locked inode.
+	releaseSourcePages := func(src *LockedSource) {
+		if src == nil || !src.lockHeld || src.fd < 0 || src.File == nil {
+			return
+		}
+		releasePages(src.fd)
 	}
 	rootID := func() (string, error) {
 		var st unix.Stat_t
@@ -350,6 +373,9 @@ func linuxOpsWithAdvice(root string, rootFD int, advise func(int) error) fsOps {
 		if unix.Fstat(src.fd, &original) != nil || sourceStatFromUnix(original) != src.Stat {
 			return "", 0, failf(CodeSourceChanged, "备份期间原片已变化")
 		}
+		// The locked source hash read is the last content read of the source
+		// before replacement; drop its clean pages while keeping the flock.
+		releaseSourcePages(src)
 		if size != src.Stat.Size || unix.Fstat(dst, &copied) != nil || !privateBackup(fileMetaFromUnix(copied), src.Stat) {
 			return "", 0, failf(CodeBackupFailed, "备份副本长度、权限或身份异常")
 		}
@@ -383,6 +409,9 @@ func linuxOpsWithAdvice(root string, rootFD int, advise func(int) error) fsOps {
 		if size != st.Size {
 			return "", 0, failf(CodeBackupFailed, "摘要读取不完整")
 		}
+		// Digest/verification finished: fsync so the pages are clean, then drop
+		// them (candidate before the backup copy, backup after its reread).
+		reclaimWorkPages(work, name, true)
 		return sha, size, nil
 	}
 	statWorkFile := func(work *WorkDir, name string) (FileMeta, error) {
@@ -415,7 +444,13 @@ func linuxOpsWithAdvice(root string, rootFD int, advise func(int) error) fsOps {
 		return unix.Fsync(work.dirFD)
 	}
 	prepareCandidate := func(work *WorkDir, src *LockedSource, candName string) error {
-		return prepareWithAttrs(work, src, candName, unix.NsecToTimespec(time.Now().UnixNano()))
+		if err := prepareWithAttrs(work, src, candName, unix.NsecToTimespec(time.Now().UnixNano())); err != nil {
+			return err
+		}
+		// prepareWithAttrs fsynced the candidate; drop its pages right before
+		// the atomic replacement while keeping the file untouched on disk.
+		releaseWorkPages(work, candName)
+		return nil
 	}
 	verifyParent := func(src *LockedSource) error {
 		var at unix.Stat_t
@@ -531,6 +566,10 @@ func linuxOpsWithAdvice(root string, rootFD int, advise func(int) error) fsOps {
 		if cerr == nil && size != st.Size {
 			cerr = failf(CodeBackupFailed, "恢复复制长度不完整")
 		}
+		if cerr == nil {
+			// The backup read finished; drop its pages before closing the fd.
+			releasePages(srcFD)
+		}
 		_ = unix.Close(srcFD)
 		if cerr != nil {
 			_ = unix.Close(dstFD)
@@ -625,7 +664,7 @@ func linuxOpsWithAdvice(root string, rootFD int, advise func(int) error) fsOps {
 		fsyncWorkDir: fsyncWorkDir, renameWork: renameWork, prepareCandidate: prepareCandidate,
 		atomicReplace: atomicReplace, openTarget: openTarget, statTarget: statTarget,
 		copyBackupRestore: copyBackupRestore, applySourceAttrs: applySourceAttrs,
-		deleteBackup: deleteBackup, removeWorkFile: removeWorkFile, removeWorkDir: removeWorkDir,
+		deleteBackup: deleteBackup, releaseWorkPages: releaseWorkPages, removeWorkFile: removeWorkFile, removeWorkDir: removeWorkDir,
 		syncDirs: syncDirs, closeWorkDir: closeWorkDir, verifyParent: verifyParent,
 	}
 }

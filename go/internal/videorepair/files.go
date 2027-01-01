@@ -113,6 +113,7 @@ type fsOps struct {
 	copyBackupRestore func(*WorkDir, string, *RateBucket) error
 	applySourceAttrs  func(*WorkDir, *LockedSource, string) error
 	deleteBackup      func(*WorkDir, FileMeta, FileMeta) error
+	releaseWorkPages  func(*WorkDir, string)
 	removeWorkFile    func(*WorkDir, string) error
 	removeWorkDir     func(*WorkDir) error
 	syncDirs          func(*LockedSource, *WorkDir) error
@@ -341,6 +342,20 @@ func (fs *FileSystem) DeleteBackup(work *WorkDir, backupMeta, targetMeta FileMet
 		return err
 	}
 	return fs.ops.deleteBackup(work, backupMeta, targetMeta)
+}
+
+// ReleaseWorkPages drops clean file page cache for one private work file that
+// stays on disk. It never unlinks, never changes identity and is advisory only.
+func (fs *FileSystem) ReleaseWorkPages(work *WorkDir, name string) {
+	if fs == nil || work == nil {
+		return
+	}
+	if err := validWorkName(name, true); err != nil {
+		return
+	}
+	if fs.ops.releaseWorkPages != nil {
+		fs.ops.releaseWorkPages(work, name)
+	}
 }
 
 func (fs *FileSystem) RemoveWorkFile(work *WorkDir, name string) error {
