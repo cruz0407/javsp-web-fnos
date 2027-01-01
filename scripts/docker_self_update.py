@@ -3,10 +3,13 @@
 
 Runs inside a temporary helper container that has the Docker socket mounted.
 It recreates only the JavSP container passed on the command line, preserving
-its configuration, mounts, devices, ports, network endpoints, environment,
-labels, restart policy and healthcheck. On any failure after the old container
-was renamed/stopped it removes the new container, renames the old one back and
-starts it again. It never prunes images, volumes or data.
+its configuration, mounts, devices, ports, network endpoints, labels, restart
+policy and healthcheck. Environment variables are merged from the old container
+with the old and new image Config.Env so image defaults follow the new image
+(and removed old defaults such as a baked repair kill switch are dropped)
+while explicit user overrides stay intact. On any failure after the old
+container was renamed/stopped it removes the new container, renames the old one
+back and starts it again. It never prunes images, volumes or data.
 
 Python 3 standard library only; Docker Engine API over a Unix socket.
 """
@@ -24,6 +27,12 @@ import urllib.parse
 from datetime import UTC, datetime
 
 SOCKET_DEFAULT = "/var/run/docker.sock"
+
+# Image release identifiers are image metadata, never user configuration: the
+# recreated container always takes them from the new image instead of keeping
+# the old container's stale values.
+RELEASE_ENV_KEYS = frozenset({"JAVSP_WEB_RELEASE_COMMIT", "JAVSP_WEB_RELEASE_LABEL"})
+RELEASE_ENV_PREFIX = "JAVSP_WEB_RELEASE_"
 
 CONFIG_COPY_FIELDS = (
     "Domainname",
@@ -179,6 +188,21 @@ class DockerClient:
         except (ValueError, UnicodeDecodeError) as exc:
             raise DockerError("无法解析容器信息") from exc
 
+    def inspect_image(self, image_ref: str) -> dict:
+        quoted = urllib.parse.quote(image_ref, safe=":/@")
+        status, raw = self.request("GET", f"/images/{quoted}/json")
+        if status == 404:
+            raise DockerError("目标镜像不存在")
+        if status != 200:
+            raise DockerError(f"读取镜像信息失败：{api_error(status, raw)}")
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise DockerError("无法解析镜像信息") from exc
+        if not isinstance(payload, dict):
+            raise DockerError("无法解析镜像信息")
+        return payload
+
     def rename_container(self, container_id: str, new_name: str) -> None:
         quoted = urllib.parse.quote(container_id, safe="")
         query = urllib.parse.urlencode({"name": new_name})
@@ -296,7 +320,116 @@ def build_host_config(old: dict) -> dict:
     return host_config
 
 
-def build_create_payload(old: dict, new_image: str, new_image_ref: str = "") -> dict:
+def is_release_env_key(key: str) -> bool:
+    return key in RELEASE_ENV_KEYS or key.startswith(RELEASE_ENV_PREFIX)
+
+
+def parse_env_list(env: object) -> dict[str, str | None]:
+    """Parse KEY=VALUE entries, keeping first position and last value."""
+    parsed: dict[str, str | None] = {}
+    if not isinstance(env, (list, tuple)):
+        return parsed
+    for entry in env:
+        if not isinstance(entry, str) or not entry:
+            continue
+        key, sep, value = entry.partition("=")
+        if not key:
+            continue
+        parsed[key] = value if sep else None
+    return parsed
+
+
+def serialize_env_list(values: dict[str, str | None]) -> list[str]:
+    result: list[str] = []
+    for key, value in values.items():
+        result.append(key if value is None else f"{key}={value}")
+    return result
+
+
+def merge_container_env(
+    old_env: object,
+    old_image_env: object | None,
+    new_image_env: object | None,
+) -> list[str]:
+    """Merge old container env with old/new image Config.Env defaults.
+
+    - New image keys take the new image value unless the old container value
+      differs from the old image default (an explicit user override).
+    - Old image defaults that the new image removed are dropped; explicit user
+      overrides of those keys are kept.
+    - Release metadata keys always come from the new image.
+    - New image keys not present in the old container are appended.
+    - When the new image env is unavailable, keep the old env unchanged; when
+      only the old image env is unavailable, preserve old container values
+      (cannot prove they were defaults) and still update release metadata.
+    """
+    old_list = list(old_env) if isinstance(old_env, (list, tuple)) else []
+    if new_image_env is None:
+        return copy.deepcopy(old_list)
+    new_image_map = parse_env_list(new_image_env)
+    old_map = parse_env_list(old_list)
+    old_image_map = None if old_image_env is None else parse_env_list(old_image_env)
+    merged: dict[str, str | None] = {}
+    for key, value in old_map.items():
+        if is_release_env_key(key):
+            if key in new_image_map:
+                merged[key] = new_image_map[key]
+            continue
+        if key not in new_image_map:
+            if (
+                old_image_map is not None
+                and key in old_image_map
+                and old_image_map[key] == value
+            ):
+                continue
+            merged[key] = value
+            continue
+        if (
+            old_image_map is not None
+            and key in old_image_map
+            and old_image_map[key] == value
+        ):
+            merged[key] = new_image_map[key]
+        else:
+            merged[key] = value
+    for key, value in new_image_map.items():
+        if key not in merged:
+            merged[key] = value
+    return serialize_env_list(merged)
+
+
+def _inspect_image_env(
+    client: DockerClient, image_ref: str, label: str, log_fn
+) -> list[str] | None:
+    if not image_ref:
+        log_fn(f"{label} ID 缺失，环境变量合并保守回退")
+        return None
+    try:
+        info = client.inspect_image(image_ref)
+    except DockerError as exc:
+        log_fn(f"读取{label}环境变量失败，保守回退：{sanitize(exc)}")
+        return None
+    config = info.get("Config") if isinstance(info, dict) else None
+    if not isinstance(config, dict):
+        log_fn(f"{label}缺少 Config，环境变量合并保守回退")
+        return None
+    env = config.get("Env")
+    if env is None:
+        return []
+    if not isinstance(env, list):
+        log_fn(f"{label}环境变量格式无法识别，保守回退")
+        return None
+    return [item for item in env if isinstance(item, str)]
+
+
+def build_create_payload(
+    old: dict,
+    new_image: str,
+    new_image_ref: str = "",
+    *,
+    old_image_env: object | None = None,
+    new_image_env: object | None = None,
+) -> dict:
     old_config = old.get("Config") or {}
     if not isinstance(old_config, dict):
         old_config = {}
@@ -309,8 +442,16 @@ def build_create_payload(old: dict, new_image: str, new_image_ref: str = "") -> 
     # upgrade derives the right repository instead of "sha256".
     payload: dict = {"Image": new_image_ref or new_image}
     for key in CONFIG_COPY_FIELDS:
+        if key == "Env":
+            continue
         if key in old_config and old_config[key] is not None:
             payload[key] = copy.deepcopy(old_config[key])
+
+    merged_env = merge_container_env(
+        old_config.get("Env"), old_image_env, new_image_env
+    )
+    if merged_env or "Env" in old_config:
+        payload["Env"] = merged_env
 
     # Docker's default hostname is the container short ID. If the old hostname
     # was auto-generated, omit it so Docker assigns the new container ID as the
@@ -450,6 +591,13 @@ def perform_update(
     if not was_running:
         raise DockerError("目标容器当前未运行")
 
+    old_image_env = _inspect_image_env(
+        client, str(old.get("Image") or ""), "旧镜像", log_fn
+    )
+    new_image_env = _inspect_image_env(client, new_image, "新镜像", log_fn)
+    if new_image_env is None:
+        log_fn("新镜像环境变量不可用，保留旧容器环境变量")
+
     timestamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
     backup_name = f"{original_name}-old-{timestamp}"
     label = new_image_ref or new_image
@@ -460,7 +608,13 @@ def perform_update(
     except DockerError as exc:
         raise DockerError(f"重命名旧容器失败，现有容器未改动：{sanitize(exc)}") from exc
 
-    payload = build_create_payload(old, new_image, new_image_ref)
+    payload = build_create_payload(
+        old,
+        new_image,
+        new_image_ref,
+        old_image_env=old_image_env,
+        new_image_env=new_image_env,
+    )
     new_id = ""
     try:
         new_id = client.create_container(original_name, payload)

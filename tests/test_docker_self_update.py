@@ -137,9 +137,163 @@ def test_build_create_payload_preserves_custom_hostname_and_long_syntax_mounts()
     assert {'Type': 'volume', 'Source': 'javsp_data', 'Target': '/app/data'} in mounts
 
 
+def test_env_merge_drops_removed_old_image_defaults_updates_release_and_adds_new_keys():
+    old_image_env = [
+        'PATH=/usr/bin',
+        'JAVSP_REPAIR_ENABLED=0',
+        'JAVSP_REPAIR_ROOT=',
+        'JAVSP_WEB_RELEASE_COMMIT=oldcommit',
+        'JAVSP_WEB_RELEASE_LABEL=oldlabel',
+        'JAVSP_WEB_PORT=8090',
+        'REMOVED_DEFAULT=old',
+    ]
+    old_env = [
+        'PATH=/usr/bin',
+        'JAVSP_REPAIR_ENABLED=0',
+        'JAVSP_REPAIR_ROOT=',
+        'JAVSP_WEB_RELEASE_COMMIT=oldcommit',
+        'JAVSP_WEB_RELEASE_LABEL=oldlabel',
+        'JAVSP_WEB_PORT=8090',
+        'REMOVED_DEFAULT=old',
+        'USER_CUSTOM=a=b',
+    ]
+    new_image_env = [
+        'PATH=/usr/local/sbin:/usr/bin',
+        'JAVSP_WEB_RELEASE_COMMIT=newcommit',
+        'JAVSP_WEB_RELEASE_LABEL=newlabel',
+        'JAVSP_WEB_PORT=8090',
+        'NEW_IMAGE_ENV=1',
+    ]
+    assert helper.merge_container_env(old_env, old_image_env, new_image_env) == [
+        'PATH=/usr/local/sbin:/usr/bin',
+        'JAVSP_WEB_RELEASE_COMMIT=newcommit',
+        'JAVSP_WEB_RELEASE_LABEL=newlabel',
+        'JAVSP_WEB_PORT=8090',
+        'USER_CUSTOM=a=b',
+        'NEW_IMAGE_ENV=1',
+    ]
+
+
+def test_env_merge_keeps_user_overrides_for_changed_and_removed_keys():
+    old_image_env = ['JAVSP_REPAIR_ENABLED=0', 'JAVSP_REPAIR_ROOT=', 'TZ=UTC', 'PATH=/usr/bin']
+    old_env = [
+        'JAVSP_REPAIR_ENABLED=1',
+        'JAVSP_REPAIR_ROOT=/vol/repair',
+        'TZ=Asia/Shanghai',
+        'PATH=/usr/bin',
+        'CUSTOM=1',
+    ]
+    new_image_env = ['TZ=UTC', 'PATH=/usr/local/bin:/usr/bin', 'NEWONLY=x']
+    assert helper.merge_container_env(old_env, old_image_env, new_image_env) == [
+        'JAVSP_REPAIR_ENABLED=1',
+        'JAVSP_REPAIR_ROOT=/vol/repair',
+        'TZ=Asia/Shanghai',
+        'PATH=/usr/local/bin:/usr/bin',
+        'CUSTOM=1',
+        'NEWONLY=x',
+    ]
+
+
+def test_env_merge_preserves_container_value_for_new_image_key_not_in_old_image():
+    merged = helper.merge_container_env(
+        ['PATH=/usr/bin', 'JAVSP_WEB_PORT=9000'],
+        ['PATH=/usr/bin'],
+        ['PATH=/usr/bin', 'JAVSP_WEB_PORT=8090'],
+    )
+    assert merged == ['PATH=/usr/bin', 'JAVSP_WEB_PORT=9000']
+
+
+def test_env_merge_always_uses_new_image_release_metadata():
+    merged = helper.merge_container_env(
+        [
+            'JAVSP_WEB_RELEASE_COMMIT=customsha',
+            'JAVSP_WEB_RELEASE_LABEL=customlabel',
+            'OTHER=1',
+        ],
+        ['JAVSP_WEB_RELEASE_COMMIT=oldsha', 'JAVSP_WEB_RELEASE_LABEL=oldlabel'],
+        ['JAVSP_WEB_RELEASE_COMMIT=newsha'],
+    )
+    assert merged == ['JAVSP_WEB_RELEASE_COMMIT=newsha', 'OTHER=1']
+
+
+def test_env_merge_old_image_failure_preserves_container_env_but_updates_release_and_adds_new_keys():
+    merged = helper.merge_container_env(
+        [
+            'JAVSP_REPAIR_ENABLED=1',
+            'JAVSP_REPAIR_ROOT=/custom',
+            'JAVSP_WEB_RELEASE_COMMIT=old',
+            'USER=1',
+        ],
+        None,
+        ['JAVSP_REPAIR_ENABLED=0', 'JAVSP_WEB_RELEASE_COMMIT=new', 'NEW_KEY=1'],
+    )
+    assert merged == [
+        'JAVSP_REPAIR_ENABLED=1',
+        'JAVSP_REPAIR_ROOT=/custom',
+        'JAVSP_WEB_RELEASE_COMMIT=new',
+        'USER=1',
+        'NEW_KEY=1',
+    ]
+
+
+def test_env_merge_new_image_failure_keeps_old_env_unchanged():
+    old_env = [
+        'JAVSP_REPAIR_ENABLED=0',
+        'JAVSP_REPAIR_ROOT=',
+        'JAVSP_WEB_RELEASE_COMMIT=old',
+    ]
+    assert helper.merge_container_env(old_env, ['JAVSP_REPAIR_ENABLED=0'], None) == old_env
+
+
+def test_env_merge_dedupes_keys_with_stable_order():
+    old_env = ['B=1', 'A=old', 'B=2', 'A=new']
+    old_image_env = ['A=imgold', 'B=1', 'C=oldonly']
+    new_image_env = ['A=imgnew', 'D=4', 'B=5']
+    first = helper.merge_container_env(old_env, old_image_env, new_image_env)
+    second = helper.merge_container_env(old_env, old_image_env, new_image_env)
+    assert first == second == ['B=2', 'A=new', 'D=4']
+    keys = [item.split('=', 1)[0] for item in first]
+    assert len(keys) == len(set(keys))
+
+
+def test_build_create_payload_merges_env_from_old_and_new_image_config():
+    old = old_container()
+    old['Config']['Env'] = [
+        'PATH=/usr/bin',
+        'JAVSP_REPAIR_ENABLED=0',
+        'JAVSP_REPAIR_ROOT=',
+        'JAVSP_WEB_RELEASE_COMMIT=oldsha',
+        'JAVSP_WEB_DATA_DIR=/app/data',
+    ]
+    payload = helper.build_create_payload(
+        old,
+        'sha256:newimage',
+        'ghcr.io/cruz0407/javsp-web-fnos:latest',
+        old_image_env=[
+            'PATH=/usr/bin',
+            'JAVSP_REPAIR_ENABLED=0',
+            'JAVSP_REPAIR_ROOT=',
+            'JAVSP_WEB_RELEASE_COMMIT=oldsha',
+        ],
+        new_image_env=[
+            'PATH=/usr/local/sbin:/usr/bin',
+            'JAVSP_WEB_RELEASE_COMMIT=newsha',
+            'JAVSP_WEB_DATA_DIR=/app/data',
+        ],
+    )
+    assert payload['Env'] == [
+        'PATH=/usr/local/sbin:/usr/bin',
+        'JAVSP_WEB_RELEASE_COMMIT=newsha',
+        'JAVSP_WEB_DATA_DIR=/app/data',
+    ]
+    assert payload['HostConfig']['Devices'] == old['HostConfig']['Devices']
+    assert payload['HostConfig']['Binds'] == old['HostConfig']['Binds']
+    assert payload['HostConfig']['PortBindings'] == old['HostConfig']['PortBindings']
+
+
 class FakeDocker:
     def __init__(self, old, *, rename_error=False, create_error=False, new_health='healthy',
-                 new_running=True, new_status='running'):
+                 new_running=True, new_status='running', images=None):
         self.containers = {old['Id']: copy.deepcopy(old)}
         self.old_id = old['Id']
         self.rename_error = rename_error
@@ -147,6 +301,7 @@ class FakeDocker:
         self.new_health = new_health
         self.new_running = new_running
         self.new_status = new_status
+        self.images = images or {}
         self.calls = []
         self.created_payloads = []
         self.counter = 0
@@ -156,6 +311,16 @@ class FakeDocker:
         if container_id not in self.containers:
             raise helper.DockerError('目标容器不存在')
         return copy.deepcopy(self.containers[container_id])
+
+    def inspect_image(self, image_ref):
+        self.calls.append(('inspect_image', image_ref))
+        if image_ref not in self.images:
+            raise helper.DockerError('目标镜像不存在')
+        env = self.images[image_ref]
+        return {
+            'Id': image_ref,
+            'Config': {'Env': list(env) if env is not None else None},
+        }
 
     def rename_container(self, container_id, new_name):
         self.calls.append(('rename', container_id, new_name))
@@ -318,6 +483,60 @@ def test_wait_timeout_rolls_back_with_monotonic_clock():
     assert '等待新容器就绪超时' in str(excinfo.value) or '已恢复旧容器' in str(excinfo.value)
     assert client.containers[old['Id']]['Name'] == '/javsp-web-fnos'
     assert client.containers[old['Id']]['State']['Running'] is True
+
+
+def test_perform_update_merges_image_env_during_rebuild():
+    old = old_container()
+    old['Config']['Env'] = [
+        'PYTHONUNBUFFERED=1',
+        'JAVSP_REPAIR_ENABLED=0',
+        'JAVSP_REPAIR_ROOT=',
+        'JAVSP_WEB_RELEASE_COMMIT=oldsha',
+        'JAVSP_WEB_RELEASE_LABEL=oldlabel',
+        'USER_CUSTOM=keep',
+    ]
+    client = FakeDocker(
+        old,
+        images={
+            'sha256:oldimage': [
+                'PYTHONUNBUFFERED=1',
+                'JAVSP_REPAIR_ENABLED=0',
+                'JAVSP_REPAIR_ROOT=',
+                'JAVSP_WEB_RELEASE_COMMIT=oldsha',
+                'JAVSP_WEB_RELEASE_LABEL=oldlabel',
+            ],
+            'sha256:newimage': [
+                'PYTHONUNBUFFERED=1',
+                'JAVSP_WEB_RELEASE_COMMIT=newsha',
+                'JAVSP_WEB_RELEASE_LABEL=newlabel',
+                'NEW_IMAGE_ONLY=yes',
+            ],
+        },
+    )
+    code, _ = run_update(client)
+    assert code == 0
+    assert ('inspect_image', 'sha256:oldimage') in client.calls
+    assert ('inspect_image', 'sha256:newimage') in client.calls
+    _, payload = client.created_payloads[0]
+    assert payload['Env'] == [
+        'PYTHONUNBUFFERED=1',
+        'JAVSP_WEB_RELEASE_COMMIT=newsha',
+        'JAVSP_WEB_RELEASE_LABEL=newlabel',
+        'USER_CUSTOM=keep',
+        'NEW_IMAGE_ONLY=yes',
+    ]
+
+
+def test_perform_update_image_inspect_failure_falls_back_conservatively():
+    old = old_container()
+    old['Config']['Env'] = ['JAVSP_REPAIR_ENABLED=0', 'JAVSP_WEB_RELEASE_COMMIT=oldsha']
+    client = FakeDocker(old)
+    code, logs = run_update(client)
+    assert code == 0
+    _, payload = client.created_payloads[0]
+    assert payload['Env'] == old['Config']['Env']
+    assert any('保守回退' in line for line in logs)
+    assert any('新镜像环境变量不可用' in line for line in logs)
 
 
 def test_script_has_no_shell_or_external_dependency():

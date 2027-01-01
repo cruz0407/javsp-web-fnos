@@ -46,7 +46,15 @@
 - **挂载**：`HostConfig.Binds`（`/app/data`、`/video`、`/trim/*`、`/certs` 等）与 long-syntax `Mounts`；不新增挂载。
 - **设备**：`/dev/dri/renderD128`、`/dev/fuse` 等原 `Devices`；不新增 privileged。
 - **端口与网络**：原 `PortBindings`、`NetworkMode`、`NetworkingConfig.EndpointsConfig`、网络别名（Aliases）和静态 IPAM 配置。
-- **配置**：`Env`、`Cmd`、`Entrypoint`、`User`、`WorkingDir`、`Labels`、`Healthcheck`、`ExposedPorts`、`Volumes`、`RestartPolicy`、`LogConfig`、`Tmpfs`、`Ulimits`、`SecurityOpt`、`CapAdd/CapDrop` 等。
+- **配置**：`Env`（按新旧镜像合并，见下条）、`Cmd`、`Entrypoint`、`User`、`WorkingDir`、`Labels`、`Healthcheck`、`ExposedPorts`、`Volumes`、`RestartPolicy`、`LogConfig`、`Tmpfs`、`Ulimits`、`SecurityOpt`、`CapAdd/CapDrop` 等。
+- **环境变量（旧容器 + 旧/新镜像 `Config.Env` 合并）**：助手读取旧容器环境变量、旧容器所用旧镜像与新镜像的 `Config.Env`：
+  - 新镜像定义的 key 使用新镜像值；若旧容器值明显是用户覆盖（旧容器值 != 旧镜像默认值）则保留用户值；
+  - 旧镜像默认有、新镜像已删除的 key（例如旧镜像曾默认写入的 `JAVSP_REPAIR_ENABLED=0`、`JAVSP_REPAIR_ROOT=`）在旧容器值仍等于旧镜像默认值时丢弃；用户显式覆盖值（如 `JAVSP_REPAIR_ENABLED=1` 或非空 `JAVSP_REPAIR_ROOT`）保留；
+  - `JAVSP_WEB_RELEASE_COMMIT`、`JAVSP_WEB_RELEASE_LABEL` 等镜像发布元数据总是采用新镜像值，不再永久沿用旧 commit；
+  - 新镜像新增的 env 自动加入，其他用户自定义 env 保留；结果去重且顺序稳定（沿用旧容器顺序，新镜像新增项按新镜像顺序追加）；
+  - 旧/新镜像 inspect 失败时保守保留旧容器环境变量（新镜像可用时仍更新发布元数据）并在助手日志说明，不误删用户 env；
+  - 安全检查、许可、挂载、设备、网络、端口与回滚验证逻辑不变。
+- **从旧版本首次升级到含本合并逻辑的镜像**：若当前容器仍带着旧镜像默认的 `JAVSP_REPAIR_ENABLED=0` / `JAVSP_REPAIR_ROOT=`，在镜像已更新后重建当前容器一次即可清除（飞牛 Docker/Compose 重新部署，或 `docker compose up -d --force-recreate javsp-web-fnos`）；之后的一键升级会自动按上述规则合并环境变量。
 - **主机名**：原主机名若由 Docker 自动生成（等于旧容器 ID），新容器交给 Docker 重新生成，方便新进程通过主机名识别自己；自定义主机名保留。
 - **不删除**：数据目录、卷、挂载、旧镜像；只清理临时升级助手容器，成功后才删除被替换的旧容器。
 - **不做自动备份**：点击前请自行确认数据；升级不改动 `/app/data` 内容。
@@ -60,7 +68,7 @@
 - `GET /api/system-update/status` 返回 `configured`、`mode=docker`、`docker_available`、当前 `version` / `revision` / `started_at`、`image` / `image_tag` / `target_image` / `image_id`、`upgrading`、最近请求状态与未配置时的最小提示；不返回 Docker daemon 敏感信息、环境变量值、token 或凭据。
 - `POST /api/system-update/run` **不接受任何参数**（query 或非空 body 一律 400）；只允许 `POST`，仅管理员；互斥锁防止重复点击（并发第二次 409）。
 - 仓库从当前容器 `Config.Image` 派生（缺省 `ghcr.io/cruz0407/javsp-web-fnos`）；本地 tag / `sha256` 镜像 ID / 非 registry 引用回退到官方仓库，tag 固定 `latest`；不接收请求里的 URL、镜像、命令、路径。
-- 升级助手容器：名称固定前缀 `javsp-self-updater-<随机>`，使用当前容器镜像（若当前旧镜像没有 `/app/scripts/docker_self_update.py` 则自动改用刚拉取的新镜像），只挂 `/var/run/docker.sock`，`NetworkMode=none`（不加入应用网络、不发布端口），`AutoRemove=true`，只接收旧容器 ID/名字、新镜像 ID 与目标仓库引用等非敏感参数；重建的新容器 `Config.Image` 写为目标仓库引用（如 `ghcr.io/cruz0407/javsp-web-fnos:latest`），不是裸镜像 ID，因此下一次一键升级仍能识别仓库。
+- 升级助手容器：名称固定前缀 `javsp-self-updater-<随机>`，优先使用刚拉取的新镜像（运行最新助手逻辑，含新旧镜像环境变量合并）；仅当新镜像缺少 `/app/scripts/docker_self_update.py` 时才回退当前容器镜像。只挂 `/var/run/docker.sock`，`NetworkMode=none`（不加入应用网络、不发布端口），`AutoRemove=true`，只接收旧容器 ID/名字、新镜像 ID 与目标仓库引用等非敏感参数；重建的新容器 `Config.Image` 写为目标仓库引用（如 `ghcr.io/cruz0407/javsp-web-fnos:latest`），不是裸镜像 ID，因此下一次一键升级仍能识别仓库。
 - 启动助手前会校验镜像内确实存在 `/app/scripts/docker_self_update.py`；缺失时清理临时容器并明确报错，现有容器完全不动。
 - 拉取流或非 200 响应中的 Docker 错误会如实返回（520/502 等），不会伪装成 202 成功；非 200 响应会附上 Docker 返回 JSON 的 `message`（例如 `拉取镜像失败（Docker HTTP 404：manifest unknown）`），错误信息经过截断/去控制字符/凭据脱敏，不包含 token、凭据或环境变量值。
 - 助手失败回滚：新容器创建/启动/健康检查失败时停止并移除新容器、把旧容器 rename 回原名并启动；不会 prune 镜像/卷/数据。旧容器 rename 失败时直接退出，不碰现有容器。

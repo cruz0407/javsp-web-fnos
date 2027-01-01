@@ -310,11 +310,11 @@ func TestDockerRunCreatesFixedHelperAndAccepts(t *testing.T) {
 	if result.TargetImage != DefaultImage+":latest" {
 		t.Fatalf("target = %q", result.TargetImage)
 	}
-	if len(fake.helperImages) != 1 || fake.helperImages[0] != fake.selfImageID {
-		t.Fatalf("helper images = %v, want current image", fake.helperImages)
+	if len(fake.helperImages) != 1 || fake.helperImages[0] != fake.newImageID {
+		t.Fatalf("helper images = %v, want new image", fake.helperImages)
 	}
 	body := fake.helperBodies[0]
-	if body["Image"] != fake.selfImageID {
+	if body["Image"] != fake.newImageID {
 		t.Fatalf("helper image = %v", body["Image"])
 	}
 	entrypoint, _ := body["Entrypoint"].([]any)
@@ -355,10 +355,10 @@ func TestDockerRunCreatesFixedHelperAndAccepts(t *testing.T) {
 	}
 }
 
-func TestDockerHelperFallsBackToNewImageWhenCurrentLacksScript(t *testing.T) {
+func TestDockerHelperFallsBackToCurrentImageWhenNewLacksScript(t *testing.T) {
 	fake := newFakeDocker()
-	fake.oldHasScript = false
-	fake.newHasScript = true
+	fake.oldHasScript = true
+	fake.newHasScript = false
 	svc, _ := dockerTestService(t, fake)
 	result, err := svc.RunDocker()
 	if err != nil {
@@ -367,7 +367,7 @@ func TestDockerHelperFallsBackToNewImageWhenCurrentLacksScript(t *testing.T) {
 	if !result.Accepted {
 		t.Fatalf("result = %+v", result)
 	}
-	if len(fake.helperImages) != 2 || fake.helperImages[0] != fake.selfImageID || fake.helperImages[1] != fake.newImageID {
+	if len(fake.helperImages) != 2 || fake.helperImages[0] != fake.newImageID || fake.helperImages[1] != fake.selfImageID {
 		t.Fatalf("helper images = %v", fake.helperImages)
 	}
 	if len(fake.removed) != 1 || fake.removed[0] != "helper-1" {

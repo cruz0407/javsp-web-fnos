@@ -616,15 +616,16 @@ func (s *Service) RunDocker() (DockerRunResult, error) {
 		}, nil
 	}
 
-	// Prefer the current image for the helper (it is guaranteed present); if
-	// that image predates this feature, fall back to the freshly pulled image
-	// that introduces the helper script.
-	helperID, helperName, err := s.createHelper(ctx, ctr.Image, ctr, img.ID, target)
+	// Prefer the freshly pulled image for the helper: it carries the latest
+	// helper script (including image Env merging) instead of the container's
+	// old image logic. Fall back to the current image only when the new image
+	// predates or lacks the helper script.
+	helperID, helperName, err := s.createHelper(ctx, img.ID, ctr, img.ID, target)
 	if err != nil {
 		return fail(StateFailed, err)
 	}
 	if helperID == "" {
-		helperID, helperName, err = s.createHelper(ctx, img.ID, ctr, img.ID, target)
+		helperID, helperName, err = s.createHelper(ctx, ctr.Image, ctr, img.ID, target)
 		if err != nil {
 			return fail(StateFailed, err)
 		}
