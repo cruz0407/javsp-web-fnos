@@ -277,6 +277,9 @@ func (s *TaskStore) initSchema(ctx context.Context) error {
 		if err := s.migrateFilmAddedTx(ctx, conn); err != nil {
 			return rollback(err)
 		}
+		if err := s.migrateDurableMediaTimesTx(ctx, conn); err != nil {
+			return rollback(err)
+		}
 		indexes := []string{
 			`CREATE UNIQUE INDEX IF NOT EXISTS tasks_external_ref ON tasks(json_extract(payload,'$.external_ref'))
 				WHERE json_extract(payload,'$.external_ref') IS NOT NULL AND json_extract(payload,'$.external_ref') != ''`,
@@ -571,6 +574,149 @@ func (s *TaskStore) migrateFilmAddedTx(ctx context.Context, conn *sql.Conn) erro
 		return err
 	}
 	return s.metaSet(ctx, conn, "film_added_v1", "1")
+}
+
+// migrateDurableMediaTimesTx backfills the stable original-creation-time store
+// (media_creation_time.sqlite3) once: repair-ledger original times still present
+// in video-repair.sqlite3 are copied as authoritative originals, and every
+// library film's earliest record time (summary added_at/created_at and
+// film_added) is recorded as a first-seen cap. Legacy repaired films whose
+// repair ledger was already cleared (e.g. HMN-446/JUR-769) therefore keep their
+// original library position without touching media files or re-running repair.
+func (s *TaskStore) migrateDurableMediaTimesTx(ctx context.Context, conn *sql.Conn) error {
+	has, err := s.metaHas(ctx, conn, "durable_media_times_v1")
+	if err != nil || has {
+		return err
+	}
+	records := make([]mediatime.FirstSeenRecord, 0)
+	rows, err := conn.QueryContext(ctx, "SELECT id,summary,payload FROM library_films ORDER BY id")
+	if err != nil {
+		return err
+	}
+	type filmRow struct {
+		id      string
+		summary map[string]any
+		payload map[string]any
+	}
+	films := make([]filmRow, 0)
+	for rows.Next() {
+		var id, summaryText, payloadText string
+		if err := rows.Scan(&id, &summaryText, &payloadText); err != nil {
+			rows.Close()
+			return err
+		}
+		summary, _ := jsonUnmarshalNumber([]byte(summaryText))
+		payload, _ := jsonUnmarshalNumber([]byte(payloadText))
+		films = append(films, filmRow{id: id, summary: summary, payload: payload})
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	filmAdded := map[string]string{}
+	addedRows, err := conn.QueryContext(ctx, "SELECT film_key,added_at FROM film_added")
+	if err != nil {
+		return err
+	}
+	for addedRows.Next() {
+		var key, addedAt string
+		if err := addedRows.Scan(&key, &addedAt); err != nil {
+			addedRows.Close()
+			return err
+		}
+		if addedAt != "" {
+			filmAdded[key] = addedAt
+		}
+	}
+	addedRows.Close()
+	if err := addedRows.Err(); err != nil {
+		return err
+	}
+	for _, film := range films {
+		ids := []string{film.id}
+		if id := rawString(film.summary, "id"); id != "" {
+			ids = append(ids, id)
+		}
+		if id := rawString(film.payload, "id"); id != "" {
+			ids = append(ids, id)
+		}
+		paths := UniqueStrings(append(recordVideoPaths(film.summary), recordVideoPaths(film.payload)...))
+		keySet := append(filmKeys(Task(film.summary)), filmKeys(Task(film.payload))...)
+		for _, pathValue := range paths {
+			keySet = append(keySet, "file:"+NormalizePath(pathValue))
+		}
+		timeCandidates := []string{
+			rawString(film.summary, "added_at"),
+			rawString(film.summary, "created_at"),
+			rawString(film.summary, "finished_at"),
+		}
+		for _, key := range UniqueStrings(keySet) {
+			if addedAt := filmAdded[key]; addedAt != "" {
+				timeCandidates = append(timeCandidates, addedAt)
+			}
+		}
+		best := earliestTimestampNano(timeCandidates...)
+		if best <= 0 {
+			continue
+		}
+		records = append(records, mediatime.FirstSeenRecord{
+			IDs: ids, Paths: paths, TimeNS: best,
+		})
+	}
+	if err := mediatime.BackfillDurableTimes(s.dataDir, records); err != nil {
+		return err
+	}
+	return s.metaSet(ctx, conn, "durable_media_times_v1", "1")
+}
+
+func recordVideoPaths(record map[string]any) []string {
+	if record == nil {
+		return nil
+	}
+	out := make([]string, 0, 4)
+	seen := map[string]bool{}
+	add := func(value string, requireVideo bool) {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			return
+		}
+		if requireVideo && !VideoExtensions[strings.ToLower(path.Ext(value))] {
+			return
+		}
+		key := NormalizePath(value)
+		if key == "" || seen[key] {
+			return
+		}
+		seen[key] = true
+		out = append(out, value)
+	}
+	inputDirectory := rawString(record, "input_directory")
+	fileName := rawString(record, "file_name")
+	add(inputDirectory, true)
+	saveDir := ""
+	if progress := MapValue(record["progress"]); progress != nil {
+		if output := MapValue(progress["output"]); output != nil {
+			saveDir = rawString(output, "save_dir")
+		}
+	}
+	if saveDir != "" && fileName != "" {
+		add(filepath.Join(saveDir, fileName), true)
+	}
+	if inputDirectory != "" && fileName != "" && !VideoExtensions[strings.ToLower(path.Ext(inputDirectory))] {
+		add(filepath.Join(inputDirectory, fileName), true)
+	}
+	if organizer := MapValue(record["file_organizer"]); organizer != nil {
+		for _, value := range ToStrings(organizer["organized_files"]) {
+			add(value, true)
+		}
+		for _, value := range ToStrings(organizer["original_files"]) {
+			add(value, true)
+		}
+	}
+	for _, value := range ToStrings(record["input_files"]) {
+		add(value, true)
+	}
+	return out
 }
 
 func (s *TaskStore) migrateSourcesTx(ctx context.Context, conn *sql.Conn) error {

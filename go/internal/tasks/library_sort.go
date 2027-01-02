@@ -116,7 +116,11 @@ func resolveOverviewSortEntries(ctx context.Context, resolver *mediatime.Resolve
 	}
 	queries := make([]mediatime.Query, len(entries))
 	for i := range entries {
-		queries[i] = mediatime.Query{IDs: entries[i].filmIDs, Paths: entries[i].mediaPaths}
+		queries[i] = mediatime.Query{
+			IDs:         entries[i].filmIDs,
+			Paths:       entries[i].mediaPaths,
+			FirstSeenNS: earliestTimestampNano(entries[i].addedAt, entries[i].summaryCreatedAt, entries[i].createdAtColumn),
+		}
 	}
 	resolved := resolver.ResolveQueries(ctx, queries)
 	for i := range entries {
@@ -139,6 +143,16 @@ func resolveOverviewSortEntries(ctx context.Context, resolver *mediatime.Resolve
 			entries[i].hasTime = true
 		}
 	}
+}
+
+func earliestTimestampNano(values ...string) int64 {
+	best := int64(0)
+	for _, value := range values {
+		if ns, ok := timestampToUnixNano(value); ok && (best == 0 || ns < best) {
+			best = ns
+		}
+	}
+	return best
 }
 
 func timestampToUnixNano(value string) (int64, bool) {

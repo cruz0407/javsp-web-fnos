@@ -4,15 +4,19 @@
 // time and only falls back to modification time and database timestamps when
 // no creation time can be obtained.
 //
-// Resolution order for one film: a recorded pre-repair creation time from
-// video-repair.sqlite3 when this JavSP lossless repair replaced the film's
-// file (a new inode's btime/mtime must not move the film), then a regular
-// local file's birth time (Linux statx STATX_BTIME) or mtime when the
-// filesystem has no birth time, then the media_index.db cached mtime (files
-// table, then media payload), then no time. Every path is an exact absolute
-// path: relative paths are resolved with filepath.Abs and lookups never match
-// by basename, so a missing or remapped path cannot pin a film to another
-// film's timestamp.
+// Resolution order for one film: a durable original creation time persisted in
+// media_creation_time.sqlite3 (recorded by the repair pipeline before it
+// replaces an inode, and never removed by clearing the repair/task lists), then
+// a recorded pre-repair creation time from video-repair.sqlite3 when this
+// JavSP lossless repair replaced the film's file (a new inode's btime/mtime
+// must not move the film), then a regular local file's birth time (Linux statx
+// STATX_BTIME) or mtime when the filesystem has no birth time, then a durable
+// or caller-supplied first-seen cap for legacy repaired films whose ledger was
+// cleared (only when the current birth time is newer than first entry), then
+// the media_index.db cached mtime (files table, then media payload), then no
+// time. Every path is an exact absolute path: relative paths are resolved with
+// filepath.Abs and lookups never match by basename, so a missing or remapped
+// path cannot pin a film to another film's timestamp.
 //
 // Results are cached per canonical path and per repair record for a short TTL
 // so overview pages and polling probes do not stat every film on every
@@ -58,10 +62,21 @@ const repairOriginalTimesQuery = `SELECT j.film_id, c.original_meta FROM commits
 	WHERE c.original_meta <> '' AND c.phase IN ('replace_intent','installed','post_verified','verified_installed','cleanup_intent','cleanup_unknown','cleaned','rolled_back','needs_attention')
 	ORDER BY c.created_at DESC, c.job_id DESC LIMIT ?`
 
+type timeKind uint8
+
+const (
+	timeKindUnknown timeKind = iota
+	timeKindBirth
+	timeKindMtime
+	timeKindIndex
+	timeKindDurable
+)
+
 // Time is a resolved media file timestamp in Unix nanoseconds.
 type Time struct {
-	NS int64
-	OK bool
+	NS   int64
+	OK   bool
+	kind timeKind
 }
 
 // Query describes one film for time resolution: its film/task identifiers
@@ -70,6 +85,10 @@ type Time struct {
 type Query struct {
 	IDs   []string
 	Paths []string
+	// FirstSeenNS is the caller-supplied earliest library first-record time
+	// (summary created_at/added_at). It only caps a later file birth time for
+	// legacy repaired films; a new batch whose birth time is earlier keeps it.
+	FirstSeenNS int64
 }
 
 // StatFunc resolves a file's creation (birth) time in Unix nanoseconds.
@@ -107,6 +126,9 @@ type Resolver struct {
 
 	repairTimes  map[string]Time
 	repairExpiry time.Time
+
+	durableTimes  map[string]durableValue
+	durableExpiry time.Time
 }
 
 // NewResolver returns a resolver that may consult <dataDir>/media_index.db and
@@ -140,6 +162,8 @@ func (r *Resolver) Invalidate() {
 	r.cache = map[string]cacheEntry{}
 	r.repairTimes = nil
 	r.repairExpiry = time.Time{}
+	r.durableTimes = nil
+	r.durableExpiry = time.Time{}
 	r.mu.Unlock()
 }
 
@@ -167,7 +191,7 @@ func (r *Resolver) ResolveBatch(ctx context.Context, batches [][]string) []Time 
 // matching a regular local file or a media_index row.
 func (r *Resolver) ResolveQueries(ctx context.Context, queries []Query) []Time {
 	out := make([]Time, len(queries))
-	if r == nil {
+	if r == nil || len(queries) == 0 {
 		return out
 	}
 	if ctx == nil {
@@ -189,27 +213,15 @@ func (r *Resolver) ResolveQueries(ctx context.Context, queries []Query) []Time {
 	if hasIDs {
 		repairs = r.repairOriginalTimes(ctx, now)
 	}
+	durable := r.loadDurableTimesCached(ctx, now)
 
-	batches := make([][]string, 0, len(queries))
-	pending := make([]int, 0, len(queries))
-	for i, query := range queries {
-		if value := lookupRepairTime(repairs, query.IDs); value.OK {
-			out[i] = value
-			continue
-		}
-		pending = append(pending, i)
-		batches = append(batches, query.Paths)
-	}
-	if len(pending) == 0 {
-		return out
-	}
-	slotsByBatch := make([][]pathSlot, len(batches))
+	querySlots := make([][]pathSlot, len(queries))
 	slotByKey := map[string]pathSlot{}
 	keys := make([]string, 0)
-	for i, batch := range batches {
+	for i, query := range queries {
 		seen := map[string]bool{}
-		slots := make([]pathSlot, 0, len(batch))
-		for _, raw := range batch {
+		slots := make([]pathSlot, 0, len(query.Paths))
+		for _, raw := range query.Paths {
 			slot := makeSlot(raw)
 			if slot.key == "" || seen[slot.key] {
 				continue
@@ -221,9 +233,32 @@ func (r *Resolver) ResolveQueries(ctx context.Context, queries []Query) []Time {
 				keys = append(keys, slot.key)
 			}
 		}
-		slotsByBatch[i] = slots
+		querySlots[i] = slots
+	}
+
+	pending := make([]int, 0, len(queries))
+	for i, query := range queries {
+		if value, ok := lookupDurableOriginal(durable, query.IDs, querySlots[i]); ok {
+			out[i] = Time{NS: value, OK: true, kind: timeKindDurable}
+			continue
+		}
+		if value := lookupRepairTime(repairs, query.IDs); value.OK {
+			out[i] = value
+			continue
+		}
+		pending = append(pending, i)
+	}
+	if len(pending) == 0 {
+		return out
 	}
 	if len(keys) == 0 {
+		// No paths to stat: a durable first-seen record still pins a missing
+		// legacy film instead of dropping it to the tail.
+		for _, qi := range pending {
+			if value, ok := lookupDurableFirstSeen(durable, queries[qi].IDs, querySlots[qi]); ok {
+				out[qi] = Time{NS: value, OK: true, kind: timeKindDurable}
+			}
+		}
 		return out
 	}
 	resolved := make(map[string]Time, len(keys))
@@ -297,13 +332,24 @@ func (r *Resolver) ResolveQueries(ctx context.Context, queries []Query) []Time {
 		}
 		r.mu.Unlock()
 	}
-	for i, slots := range slotsByBatch {
+	for _, qi := range pending {
+		query := queries[qi]
+		slots := querySlots[qi]
+		var raw Time
 		for _, slot := range slots {
 			if value := resolved[slot.key]; value.OK {
-				out[pending[i]] = value
+				raw = value
 				break
 			}
 		}
+		durableFirst, hasDurableFirst := lookupDurableFirstSeen(durable, query.IDs, slots)
+		if !raw.OK {
+			if hasDurableFirst {
+				out[qi] = Time{NS: durableFirst, OK: true, kind: timeKindDurable}
+			}
+			continue
+		}
+		out[qi] = applyFirstSeenCap(raw, query.FirstSeenNS, durableFirst, hasDurableFirst)
 	}
 	return out
 }
@@ -476,7 +522,7 @@ func statPaths(ctx context.Context, paths []string, statFn StatFunc) map[string]
 			}
 			if statFn != nil {
 				if ns, ok := statFn(p); ok && ns > 0 {
-					values[i] = Time{NS: ns, OK: true}
+					values[i] = Time{NS: ns, OK: true, kind: timeKindBirth}
 					return
 				}
 			}
@@ -486,12 +532,12 @@ func statPaths(ctx context.Context, paths []string, statFn StatFunc) map[string]
 			}
 			if statFn == nil {
 				if ns, ok := birthTimeNS(p); ok && ns > 0 {
-					values[i] = Time{NS: ns, OK: true}
+					values[i] = Time{NS: ns, OK: true, kind: timeKindBirth}
 					return
 				}
 			}
 			if mtime := info.ModTime().UnixNano(); mtime > 0 {
-				values[i] = Time{NS: mtime, OK: true}
+				values[i] = Time{NS: mtime, OK: true, kind: timeKindMtime}
 			}
 		}(i, p)
 	}
@@ -533,7 +579,7 @@ func (r *Resolver) lookupMediaIndex(ctx context.Context, keys []string) map[stri
 			if existing, ok := found[key]; ok && existing.NS >= ns {
 				continue
 			}
-			found[key] = Time{NS: ns, OK: true}
+			found[key] = Time{NS: ns, OK: true, kind: timeKindIndex}
 		}
 	}
 	for start := 0; start < len(keys); start += mediaIndexChunk {

@@ -15,6 +15,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"javsp-go/internal/mediatime"
 )
 
 func (m *Manager) workerLoop() {
@@ -510,7 +512,14 @@ func (m *Manager) runJob(ctx context.Context, job *JobRecord) {
 	// Capture the source's pre-repair birth time once so both the prepared and
 	// backup-ready commit rows keep it (a consecutive repair carries the
 	// already-recorded original btime forward when the preserved mtime matches).
-	originalBTimeNS := m.originalRepairBTimeNS(job, src)
+	// The same original time is persisted to the stable, non-clearable media
+	// creation-time store before any replacement, so clearing the repair/task
+	// lists or auto-deleting the backup cannot move the film's library position.
+	originalBTimeNS, durableErr := m.captureOriginalCreationTime(job, target, src)
+	if durableErr != nil {
+		m.failJob(jobID, CodeStoreUnavailable, "原始创建时间记录失败，原片未替换", "failed")
+		return
+	}
 	snapshot := m.batchSnapshot(job)
 	snapshotRaw, _ := json.Marshal(snapshot)
 	commit := &CommitRecord{
@@ -1375,6 +1384,58 @@ func (m *Manager) restoreJob(ctx context.Context, job *JobRecord, actorID string
 // still matches the previously recorded original mtime inherits that earlier
 // original btime_ns, so the film keeps its original library position instead
 // of the previous repair's new inode time.
+// captureOriginalCreationTime resolves the film's pre-repair original birth
+// time (durable store first, then the repair ledger inheritance, then the
+// source's own btime) and persists it to media_creation_time.sqlite3 before the
+// target inode is replaced. It returns the value recorded in original_meta
+// (btime_ns stays 0 when the filesystem exposes no birth time; the durable
+// store falls back to the pre-repair mtime so the original position survives).
+func (m *Manager) captureOriginalCreationTime(job *JobRecord, target *FilmTarget, src *LockedSource) (int64, error) {
+	if src == nil {
+		return 0, nil
+	}
+	ids := make([]string, 0, 4)
+	paths := make([]string, 0, 4)
+	add := func(list []string, value string) []string {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			return list
+		}
+		for _, existing := range list {
+			if existing == value {
+				return list
+			}
+		}
+		return append(list, value)
+	}
+	if job != nil {
+		ids = add(ids, job.FilmID)
+	}
+	if target != nil {
+		ids = add(ids, target.FilmID)
+		for _, id := range target.FilmIDs {
+			ids = add(ids, id)
+		}
+		paths = add(paths, target.Path)
+	}
+	paths = add(paths, src.Path)
+	originalBTimeNS := m.originalRepairBTimeNS(job, src)
+	if prior, ok := mediatime.LookupOriginalTime(m.deps.DataDir, ids, paths); ok && prior > 0 {
+		originalBTimeNS = prior
+	}
+	durableNS := originalBTimeNS
+	if durableNS <= 0 {
+		durableNS = src.Stat.MTimeNS
+	}
+	if durableNS <= 0 {
+		return originalBTimeNS, nil
+	}
+	if err := mediatime.RecordOriginalTime(m.deps.DataDir, ids, paths, durableNS); err != nil {
+		return originalBTimeNS, err
+	}
+	return originalBTimeNS, nil
+}
+
 func (m *Manager) originalRepairBTimeNS(job *JobRecord, src *LockedSource) int64 {
 	if src == nil {
 		return 0

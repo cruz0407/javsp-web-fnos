@@ -49,7 +49,7 @@ func (l *LibraryService) entryMediaTimes(entry *collectionEntry) ([]tsValue, int
 		if i < len(entry.paths) {
 			paths = entry.paths[i]
 		}
-		queries[i] = libraryMediaQuery(item, paths)
+		queries[i] = libraryMediaQuery(item, paths, libraryFirstSeenNS(entry, i, item))
 	}
 	resolved := l.mediaResolver().ResolveQueries(nil, queries)
 	times := make([]tsValue, len(items))
@@ -77,7 +77,7 @@ func (l *LibraryService) entryMediaTimes(entry *collectionEntry) ([]tsValue, int
 	return times, version
 }
 
-func libraryMediaQuery(item *OrderedMap, paths []string) mediatime.Query {
+func libraryMediaQuery(item *OrderedMap, paths []string, firstSeenNS int64) mediatime.Query {
 	ids := make([]string, 0, 4)
 	addID := func(value string) {
 		value = strings.TrimSpace(value)
@@ -91,7 +91,44 @@ func libraryMediaQuery(item *OrderedMap, paths []string) mediatime.Query {
 			addID(toStringValue(raw))
 		}
 	}
-	return mediatime.Query{IDs: ids, Paths: libraryMediaCandidates(item, paths)}
+	return mediatime.Query{IDs: ids, Paths: libraryMediaCandidates(item, paths), FirstSeenNS: firstSeenNS}
+}
+
+// libraryFirstSeenNS returns the earliest library first-record time for one
+// film (summary created_at/finished_at/added_at plus the merged record time).
+// The media resolver only uses it to cap a birth time that was refreshed after
+// first entry (a repaired inode); a new batch's earlier btime always wins.
+func libraryFirstSeenNS(entry *collectionEntry, index int, item *OrderedMap) int64 {
+	best := int64(0)
+	add := func(seconds float64, ok bool) {
+		if !ok || seconds <= 0 {
+			return
+		}
+		ns := int64(seconds * 1e9)
+		if best == 0 || ns < best {
+			best = ns
+		}
+	}
+	if entry != nil {
+		if index < len(entry.added) {
+			value := entry.added[index]
+			add(value.value, value.ok)
+		}
+		if index < len(entry.first) {
+			value := entry.first[index]
+			add(value.value, value.ok)
+		}
+	}
+	if item != nil {
+		for _, name := range []string{"created_at", "finished_at", "added_at"} {
+			if value, ok := item.Get(name); ok {
+				if ts, okTS := timestampValue(value); okTS {
+					add(ts, true)
+				}
+			}
+		}
+	}
+	return best
 }
 
 func libraryMediaCandidates(item *OrderedMap, paths []string) []string {

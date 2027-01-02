@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"javsp-go/internal/mediatime"
 )
 
 func libraryProbeKey(value string) string {
@@ -156,5 +158,114 @@ func TestLibraryOverviewAddedAtPublicationAndUpdatedSortsNotChanged(t *testing.T
 	}
 	if got := strings.Join(collectLibraryPages(t, srv, OverviewOptions{Sort: "updated_at", Direction: "asc"}, 2), ","); got != "f1,f2,f3" {
 		t.Fatalf("updated_at asc=%s want f1,f2,f3", got)
+	}
+}
+
+func TestLibraryOverviewAddedAtDurableStoreSurvivesClearedRepairLedger(t *testing.T) {
+	dataDir := t.TempDir()
+	root := t.TempDir()
+	repairDB := createLibraryRepairDB(t, dataDir)
+	defer repairDB.Close()
+
+	repairedNow := time.Date(2027, 1, 2, 16, 10, 0, 0, time.UTC)
+	times := map[string]time.Time{
+		"a":   time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC),
+		"hmn": repairedNow,
+		"b":   time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC),
+		"jur": repairedNow.Add(2 * time.Hour),
+		"c":   time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+	}
+	creationTimes := map[string]time.Time{}
+	items := make([]*OrderedMap, 0, len(times))
+	paths := map[string]string{}
+	for _, id := range []string{"a", "hmn", "b", "jur", "c"} {
+		video := filepath.Join(root, id, id+".mp4")
+		paths[id] = video
+		writeMediaSortVideo(t, video, times[id])
+		creationTimes[video] = times[id]
+		item := mediaSortFilm(id, video, "2027-01-02T18:46:00", "2027-01-02T18:46:00", "title "+id, "Alice")
+		item.Set("task_ids", []any{id, "task-" + id})
+		items = append(items, item)
+	}
+	srv, _ := newMediaSortServer(t, items, dataDir)
+	srv.lib.mediaResolver().SetStatFunc(libraryCreationProbe(creationTimes))
+
+	hmnFirstSeen := time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC).UnixNano()
+	jurFirstSeen := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC).UnixNano()
+	if err := mediatime.BackfillDurableTimes(dataDir, []mediatime.FirstSeenRecord{
+		{IDs: []string{"hmn"}, Paths: []string{paths["hmn"]}, TimeNS: hmnFirstSeen},
+		{IDs: []string{"jur"}, Paths: []string{paths["jur"]}, TimeNS: jurFirstSeen},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"hmn", "jur"} {
+		if _, err := repairDB.Exec(`INSERT INTO jobs(id,film_id) VALUES(?,?)`, "j_"+id, id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repairDB.Exec(`INSERT INTO commits(job_id,phase,original_meta,created_at) VALUES(?,?,?,?)`,
+			"j_"+id, "cleaned", `{"mtime_ns":1}`, "2027-01-02T16:10:00Z"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := repairDB.Exec(`DELETE FROM commits`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repairDB.Exec(`DELETE FROM jobs`); err != nil {
+		t.Fatal(err)
+	}
+
+	wantDesc := "a,hmn,b,jur,c"
+	if got := strings.Join(collectLibraryPages(t, srv, OverviewOptions{Sort: "added_at", Direction: "desc"}, 2), ","); got != wantDesc {
+		t.Fatalf("desc=%s want %s", got, wantDesc)
+	}
+	wantAsc := "c,jur,b,hmn,a"
+	if got := strings.Join(collectLibraryPages(t, srv, OverviewOptions{Sort: "added_at", Direction: "asc"}, 2), ","); got != wantAsc {
+		t.Fatalf("asc=%s want %s", got, wantAsc)
+	}
+	// Page 2 comes from the same global order and grouping keeps it too.
+	page := srv.lib.OverviewPage(2, 2, nil, OverviewOptions{Sort: "added_at", Direction: "desc"})
+	if got := strings.Join(orderedPageIDs(page), ","); got != "b,jur" {
+		t.Fatalf("page2=%s want b,jur", got)
+	}
+	grouped := srv.lib.OverviewPage(10, 0, nil, OverviewOptions{Sort: "added_at", Direction: "desc", GroupBy: "actress", Group: "Alice"})
+	if got := strings.Join(orderedPageIDs(grouped), ","); got != wantDesc {
+		t.Fatalf("actress group=%s want %s", got, wantDesc)
+	}
+}
+
+func TestLibraryOverviewAddedAtFallsBackToFirstSeenWhenLedgerGone(t *testing.T) {
+	dataDir := t.TempDir()
+	root := t.TempDir()
+	repairedNow := time.Date(2027, 1, 2, 16, 10, 0, 0, time.UTC)
+	films := []struct {
+		id      string
+		btime   time.Time
+		addedAt string
+		title   string
+		actress string
+	}{
+		{"A", time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC), "2026-12-25T00:00:00", "title a", "Alice"},
+		{"HMN-446", repairedNow, "2026-12-19T00:00:00", "title hmn", "Alice"},
+		{"B", time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC), "2026-12-15T00:00:00", "title b", "Bob"},
+		{"JUR-769", repairedNow, "2026-12-07T00:00:00", "title jur", "Alice"},
+	}
+	creationTimes := map[string]time.Time{}
+	items := make([]*OrderedMap, 0, len(films))
+	for _, film := range films {
+		video := filepath.Join(root, film.id, film.id+".mp4")
+		writeMediaSortVideo(t, video, film.btime)
+		creationTimes[video] = film.btime
+		items = append(items, mediaSortFilm(film.id, video, film.addedAt, film.addedAt, film.title, film.actress))
+	}
+	srv, _ := newMediaSortServer(t, items, dataDir)
+	srv.lib.mediaResolver().SetStatFunc(libraryCreationProbe(creationTimes))
+	wantDesc := "A,HMN-446,B,JUR-769"
+	if got := strings.Join(collectLibraryPages(t, srv, OverviewOptions{Sort: "added_at", Direction: "desc"}, 2), ","); got != wantDesc {
+		t.Fatalf("desc=%s want %s", got, wantDesc)
+	}
+	// Filtering happens on the same global order.
+	filtered := srv.lib.OverviewPage(10, 0, nil, OverviewOptions{Sort: "added_at", Direction: "desc", GroupBy: "actress", Group: "Alice"})
+	if got := strings.Join(orderedPageIDs(filtered), ","); got != "A,HMN-446,JUR-769" {
+		t.Fatalf("actress group=%s want A,HMN-446,JUR-769", got)
 	}
 }
