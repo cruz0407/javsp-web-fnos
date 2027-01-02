@@ -388,16 +388,17 @@ func (m *Manager) runJob(ctx context.Context, job *JobRecord) {
 		m.stopBeforeCommit(jobID, stop, nil, nil)
 		return
 	}
-	// Space preflight: ceil(4.2*S)+max(5GiB,reserve).
+	// Size support check uses the same ceiling as Probe; space preflight is
+	// ceil(4.2*S)+max(5GiB,reserve) and reports LOW_SPACE (not TOO_LARGE).
+	if !sourceSizeSupported(plan.SizeBytes) {
+		m.failJob(jobID, CodeTooLarge, fmt.Sprintf("源文件超过 %d GiB 支持上限", mp4MaxSourceSize>>30), "skipped")
+		return
+	}
 	budget := repairBudgetBytes(plan.SizeBytes, policy.ReserveGiB)
 	avail, _, ferr := m.fs.FreeSpace()
 	if ferr != nil || avail < budget {
 		m.pauseBatch(job.BatchID, "空间不足，已暂停批次剩余任务")
 		m.failJob(jobID, CodeLowSpace, "可用空间不足以安全完成修复与备份", "failed")
-		return
-	}
-	if plan.SizeBytes > mp4MaxSourceSize/4 {
-		m.failJob(jobID, CodeTooLarge, "源文件过大", "skipped")
 		return
 	}
 

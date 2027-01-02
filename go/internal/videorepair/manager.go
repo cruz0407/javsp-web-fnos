@@ -698,16 +698,12 @@ func (m *Manager) Preview(ctx context.Context, actorID string, req PreviewReques
 		}
 		items = append(items, item)
 	}
-	reserve := int64(policy.ReserveGiB) << 30
-	if reserve < 5<<30 {
-		reserve = 5 << 30
-	}
 	var peak, cumulative int64
 	for _, entry := range entries {
 		if !entry.Eligible {
 			continue
 		}
-		budget := int64(float64(entry.SizeBytes)*4.2+0.999) + reserve
+		budget := repairBudgetBytes(entry.SizeBytes, policy.ReserveGiB)
 		// A quick check alone never authorizes deleting the original backup.
 		peak = max(peak, cumulative+budget)
 		cumulative += entry.SizeBytes

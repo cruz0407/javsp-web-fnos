@@ -567,6 +567,10 @@ func (r *Runner) verify(ctx context.Context, plan *Plan, source *Source, candida
 			return fail(CodeSizeDrift, "候选大小超出源文件允许偏差")
 		}
 	}
+	limits := mp4LimitsForSourceSize(plan.SizeBytes)
+	if plan.SizeBytes <= 0 {
+		limits = mp4LimitsForSourceSize(candInfo.Size())
+	}
 
 	// 1) Candidate structure, timing and 319 verdict.
 	analysis := videocompat.AnalyzeFile(candFile, ".mp4")
@@ -574,7 +578,7 @@ func (r *Runner) verify(ctx context.Context, plan *Plan, source *Source, candida
 		return fail(CodePTSInvalid, "候选重新检测未通过（缺少 ctts 或仍有直放风险）")
 	}
 	checks.CandidateHasCtts = !analysis.MissingCtts && analysis.State == "ok"
-	candMoov, candSize, top, err := parseContainerFileFromReader(candFile, candInfo.Size())
+	candMoov, candSize, top, err := parseContainerFileFromReaderWithLimits(candFile, candInfo.Size(), limits)
 	if err != nil {
 		return fail(CodeOf(err), "%s", DetailOf(err))
 	}
@@ -582,7 +586,7 @@ func (r *Runner) verify(ctx context.Context, plan *Plan, source *Source, candida
 	if err != nil {
 		return fail(CodeOf(err), "%s", DetailOf(err))
 	}
-	candTracks, err := parseTracks(candMoov)
+	candTracks, err := parseTracksWithLimits(candMoov, limits)
 	if err != nil {
 		return fail(CodeOf(err), "%s", DetailOf(err))
 	}
@@ -646,11 +650,11 @@ func (r *Runner) verify(ctx context.Context, plan *Plan, source *Source, candida
 	if sourceFile != source.File {
 		defer sourceFile.Close()
 	}
-	srcMoov, srcSize, _, err := parseContainerFileFromReader(sourceFile, source.Size)
+	srcMoov, srcSize, _, err := parseContainerFileFromReaderWithLimits(sourceFile, source.Size, limits)
 	if err != nil {
 		return fail(CodeOf(err), "%s", DetailOf(err))
 	}
-	srcTracks, err := parseTracks(srcMoov)
+	srcTracks, err := parseTracksWithLimits(srcMoov, limits)
 	if err != nil {
 		return fail(CodeOf(err), "%s", DetailOf(err))
 	}

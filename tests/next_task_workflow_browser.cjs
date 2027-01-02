@@ -11,9 +11,28 @@ const root = path.resolve(__dirname, '..');
 const shots = process.env.NEXT_TASK_WORKFLOW_SCREENSHOTS && path.resolve(root, process.env.NEXT_TASK_WORKFLOW_SCREENSHOTS);
 
 async function shot(page, name) {
-  if (!shots) return;
-  await mkdir(shots, { recursive: true });
-  await page.screenshot({ path: path.join(shots, `${name}.png`), animations: 'disabled' });
+  if (shots) await mkdir(shots, { recursive: true });
+  await page.mouse.move(0, 0);
+  const workflow = page.locator('.task-workflow');
+  const original = page.viewportSize();
+  const theme = await page.evaluate(() => document.documentElement.dataset.theme);
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    for (const mode of ['light', 'dark']) {
+      await page.evaluate(value => { document.documentElement.dataset.theme = value; }, mode);
+      if (shots) await workflow.screenshot({ path: path.join(shots, `${name}-${width}-${mode}.png`), animations: 'disabled' });
+      assert(await workflow.evaluate(section => document.documentElement.scrollWidth <= innerWidth &&
+        [section, section.querySelector('.workflow-scroller'), ...section.querySelectorAll('.workflow-node')]
+          .every(el => el.scrollWidth <= el.clientWidth + 1) &&
+        [...section.querySelectorAll('.workflow-node')].every(button => {
+          const state = button.querySelector('.workflow-node-state').innerText;
+          return button.offsetHeight >= 44 && button.title.includes(state) &&
+            button.getAttribute('aria-label').includes(state) && button.querySelector('svg');
+        })), `${name} ${width} ${mode}: overflow, target size or missing accessible state`);
+    }
+  }
+  await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+  await page.setViewportSize(original);
 }
 
 async function start(port) {
@@ -94,12 +113,11 @@ const workflowBoxes = page => page.evaluate(() => {
         id: node.dataset.nodeId, state: node.dataset.state, ...box(node),
       })),
       branchListLabel: parallel.querySelector('.workflow-branches')?.getAttribute('aria-label') || '',
-      desktopForkVisible: [...parallel.querySelectorAll('.workflow-split.is-desktop')].every(el => getComputedStyle(el).display !== 'none'),
-      mobileForkVisible: [...parallel.querySelectorAll('.workflow-split.is-mobile')].every(el => getComputedStyle(el).display !== 'none'),
+      groupLabel: parallel.querySelector('.workflow-group-label').innerText,
     } : null,
     docOverflow: document.documentElement.scrollWidth - window.innerWidth,
     runningAnimation: (() => {
-      const running = workflow.querySelector('.workflow-node.is-running');
+      const running = workflow.querySelector('.workflow-node.is-running .workflow-node-icon');
       return running ? getComputedStyle(running).animationName : '';
     })(),
   };
@@ -153,8 +171,7 @@ const workflowBoxes = page => page.evaluate(() => {
     assert.deepEqual(done.parallel.branches.map(node => node.id), ['images', 'preview']);
     assert.ok(done.parallel.branches[1].y > done.parallel.branches[0].y, 'desktop branches stack vertically inside the split');
     assert.ok(done.parallel.branches[0].x === done.parallel.branches[1].x, 'desktop branches align at the split/join line');
-    assert.equal(done.parallel.desktopForkVisible, true);
-    assert.equal(done.parallel.mobileForkVisible, false);
+    assert.equal(done.parallel.groupLabel, '并行处理');
     assert.match(done.parallel.branchListLabel, /并行处理：图片下载、预览抽帧/);
     assert.equal(done.docOverflow <= 0, true, `desktop overflow ${done.docOverflow}`);
 
@@ -170,6 +187,8 @@ const workflowBoxes = page => page.evaluate(() => {
         branchItems: workflow.querySelectorAll('.workflow-branches > li').length,
       };
     });
+    assert.equal(await page.locator('.workflow-track li > li').count(), 0, 'each list item belongs to a list');
+    assert.equal(await page.locator('.workflow-node.is-done').first().evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
     assert.equal(a11y.headingMatches, true, 'workflow section is labelled by its heading');
     assert.ok(a11y.nodeButtons >= 5 && a11y.nodeListItems >= 4 && a11y.branchItems === 2);
 
@@ -188,7 +207,7 @@ const workflowBoxes = page => page.evaluate(() => {
     const detailCalls = requests.filter(item => new RegExp('/api/tasks/preview-classic$').test(item.url));
     assert.equal(detailCalls.length, 1, `completed detail must not be re-requested by the workflow: ${detailCalls.length}`);
     assert.equal(requests.length, beforeClick, 'idle completed workflow makes no extra requests');
-    await shot(page, 'desktop-completed-workflow');
+    await shot(page, 'completed');
 
     // 2) Running task: images done, preview extracting, current step highlighted
     // and animated; the parallel split/join is visible with frames progress.
@@ -233,7 +252,7 @@ const workflowBoxes = page => page.evaluate(() => {
     assert.ok(running.parallel.branches.every(node => node.id !== 'organize'));
     const organize = running.nodes.find(node => node.id === 'organize');
     assert.equal(organize.state, 'pending', 'join waits for preview branch');
-    await shot(page, 'desktop-running-workflow');
+    await shot(page, 'preview');
 
     // 3) Structured backend workflow payload (Go projection shape) is consumed
     // directly instead of re-derived.
@@ -245,8 +264,8 @@ const workflowBoxes = page => page.evaluate(() => {
         version: 1, kind: 'scrape', current: 'preview',
         nodes: [
           { id: 'identify', label: '识别影片', state: 'done', detail: '已识别番号 DEMO-083' },
-          { id: 'metadata', label: '元数据抓取', state: 'done', detail: '2 个来源 · 2 完成' },
-          { id: 'images', label: '图片下载', state: 'done', group: 'media', detail: '封面已完成 · 剧照 2/2' },
+          { id: 'metadata', label: '元数据抓取', state: 'running', detail: '2 个来源 · 1 完成', progress: { done: 1, total: 2, percent: 50 } },
+          { id: 'images', label: '图片下载', state: 'running', group: 'media', detail: '封面已完成 · 剧照 2/6', progress: { done: 3, total: 7, percent: 43 } },
           { id: 'preview', label: '预览抽帧', state: 'running', group: 'media', detail: '抽帧中 6/40 帧', frames_done: 6, frames_total: 40, columns: 4 },
           { id: 'organize', label: '整理输出', state: 'pending' },
           { id: 'complete', label: '完成入库', state: 'pending' },
@@ -263,9 +282,17 @@ const workflowBoxes = page => page.evaluate(() => {
     assert.equal(structured.current, 'preview');
     const structuredPreview = structured.nodes.find(node => node.id === 'preview');
     assert.equal(structuredPreview.state, 'running');
-    assert.match(structuredPreview.text, /抽帧中 6\/40 帧/);
-    assert.equal(structured.nodes.find(node => node.id === 'metadata').text.includes('2 个来源'), true);
-    await shot(page, 'desktop-structured-workflow');
+    assert.match(structuredPreview.text, /6\/40 帧/);
+    assert.match(structured.nodes.find(node => node.id === 'metadata').ariaLabel, /2 个来源/);
+    assert.equal(structured.nodes.filter(node => node.state === 'running').length, 3);
+    await shot(page, 'parallel');
+    await page.locator('.workflow-node[data-node-id="images"]').focus();
+    await page.keyboard.press('Tab');
+    const focused = page.locator('.workflow-node[data-node-id="preview"]:focus-visible');
+    assert(await focused.evaluate(el => getComputedStyle(el).outlineStyle !== 'none'));
+    await page.keyboard.press('Enter');
+    assert.equal(await focused.getAttribute('aria-controls'), await page.locator('.workflow-inspector').getAttribute('id'));
+    await shot(page, 'inspector');
 
     // 4) Failed task: failure summary, expandable details and the existing retry
     // entry stay operable.
@@ -278,9 +305,10 @@ const workflowBoxes = page => page.evaluate(() => {
       task.preview_status = 'missing';
     });
     let imageRetries = 0;
+    const imageResponse = Promise.withResolvers();
     await page.route(/\/api\/tasks\/preview-images-failed\/images\/retry$/, route => {
       imageRetries += 1;
-      return route.fulfill({ status: 202, json: { status: 'queued' } });
+      return imageResponse.promise.then(() => route.fulfill({ status: 202, json: { status: 'queued' } }));
     });
     await openTask(page, live.url, 'preview-images-failed');
     const failed = await workflowBoxes(page);
@@ -295,13 +323,18 @@ const workflowBoxes = page => page.evaluate(() => {
     await inspector.waitFor();
     assert.match(await inspector.innerText(), /封面下载失败：远程服务器返回 502/);
     assert.match(await inspector.innerText(), /剧照 1：剧照下载超时/);
+    await shot(page, 'failed-skipped');
     await inspector.getByRole('button', { name: '重试失败图片' }).click();
-    await page.waitForTimeout(150);
+    const busyImages = inspector.getByRole('button', { name: '正在重试图片…' });
+    await busyImages.waitFor();
+    assert(await busyImages.isDisabled());
+    imageResponse.resolve();
+    await busyImages.waitFor({ state: 'hidden' });
     assert.equal(imageRetries, 1, 'workflow inspector uses the existing image retry endpoint');
     assert.equal(await page.locator('.task-detail').getByRole('button', { name: '重试任务' }).count(), 1,
       'existing task retry entry stays available');
     await page.locator('.task-workflow').scrollIntoViewIfNeeded();
-    await shot(page, 'desktop-failed-workflow');
+
 
     // 5) Mobile: vertical flow, branches side by side, no horizontal overflow.
     await page.setViewportSize({ width: 390, height: 844 });
@@ -316,14 +349,49 @@ const workflowBoxes = page => page.evaluate(() => {
     }
     assert.equal(mobile.nodes.find(node => node.id === 'identify').x, mobile.nodes.find(node => node.id === 'complete').x);
     assert(mobile.parallel, 'mobile keeps the parallel group');
-    assert.equal(mobile.parallel.mobileForkVisible, true);
-    assert.equal(mobile.parallel.desktopForkVisible, false);
+    assert.equal(mobile.parallel.groupLabel, '并行处理');
     assert.ok(mobile.parallel.branches[1].x > mobile.parallel.branches[0].x, 'mobile branches split side by side');
     assert.ok(Math.abs(mobile.parallel.branches[1].y - mobile.parallel.branches[0].y) <= 2, 'mobile branches align vertically');
     assert.equal(mobile.docOverflow <= 0, true, `mobile horizontal overflow ${mobile.docOverflow}`);
-    await shot(page, 'mobile-failed-workflow');
 
-    // Reduced motion disables the running pulse/spin.
+    await overrideTask(page, 'preview-running-cover', task => {
+      task.workflow = { kind: 'scrape', current: 'identify', nodes: [
+        { id: 'identify', label: '识别影片', state: 'running', detail: '正在识别影片' },
+        { id: 'metadata', label: '元数据抓取', state: 'pending' },
+        { id: 'images', label: '图片下载', state: 'pending', group: 'media' },
+        { id: 'preview', label: '预览抽帧', state: 'pending', group: 'media' },
+        { id: 'organize', label: '整理输出', state: 'pending' },
+        { id: 'complete', label: '完成入库', state: 'pending' },
+      ] };
+    });
+    await openTask(page, live.url, 'preview-running-cover');
+    await page.locator('.task-workflow[data-workflow-current="identify"]').waitFor();
+    await shot(page, 'identify');
+
+    // A retryable non-image failure uses the task retry action, not the image endpoint.
+    await overrideTask(page, 'preview-images-failed', task => {
+      task.status = 'failed';
+      task.workflow = { kind: 'scrape', current: 'metadata', nodes: [
+        { id: 'metadata', label: '元数据抓取', state: 'failed', retryable: true, error: '来源超时' },
+      ] };
+    });
+    const retryResponse = Promise.withResolvers();
+    await page.route('**/api/tasks/retry-batch', route => retryResponse.promise.then(() =>
+      route.fulfill({ json: { tasks: [], errors: [] } })));
+    // Start a fresh detail query rather than reusing the cached image failure.
+    await page.goto(`${live.url}/next#/task/preview-images-failed`);
+    await page.reload();
+    await page.locator('.workflow-node[data-node-id="metadata"][data-state="failed"]').click();
+    const retryRequest = page.waitForRequest('**/api/tasks/retry-batch');
+    await inspector.getByRole('button', { name: '重试任务' }).click();
+    assert.deepEqual((await retryRequest).postDataJSON(), { ids: ['preview-images-failed'] });
+    assert(await inspector.getByRole('button', { name: '正在提交重试…' }).isDisabled());
+    retryResponse.resolve();
+    await inspector.getByRole('button', { name: '重试任务' }).waitFor();
+    await inspector.getByRole('button', { name: '收起' }).click();
+    assert.equal(await page.locator('.workflow-node:focus').getAttribute('data-node-id'), 'metadata');
+
+    // Reduced motion disables the running spin.
     const reduced = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
     await reduced.context().addCookies(await page.context().cookies());
     await overrideTask(reduced, 'preview-running-poster', task => {

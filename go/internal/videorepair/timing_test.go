@@ -3,6 +3,7 @@ package videorepair
 import (
 	"bytes"
 	"encoding/binary"
+	"math"
 	"strings"
 	"testing"
 )
@@ -373,51 +374,59 @@ func TestAvcParamsCompatibleNormalizesParameterSets(t *testing.T) {
 		out.HasExtension = len(ext) > 0
 		return &out
 	}
+	mutCand := func(mutate func(*avcConfig)) *avcConfig {
+		c := cfg([][]byte{sps}, [][]byte{pps})
+		mutate(c)
+		return c
+	}
 	cases := []struct {
-		name string
-		src  *avcConfig
-		cand *avcConfig
-		want bool
+		name    string
+		src     *avcConfig
+		cand    *avcConfig
+		want    bool
+		wantRev bool
 	}{
-		{"duplicate identical SPS collapses 2 to 1", cfg([][]byte{sps, sps}, [][]byte{pps}), cfg([][]byte{sps}, [][]byte{pps}), true},
-		{"duplicate PPS collapses", cfg([][]byte{sps}, [][]byte{pps, pps}), cfg([][]byte{sps}, [][]byte{pps}), true},
-		{"both sides duplicate identically", cfg([][]byte{sps, sps}, [][]byte{pps, pps}), cfg([][]byte{sps, sps}, [][]byte{pps, pps}), true},
-		{"PPS trailing zero equivalent", cfg([][]byte{sps}, [][]byte{pps, {0x68, 0xeb, 0xec, 0xb2, 0x00}}), cfg([][]byte{sps}, [][]byte{pps}), true},
-		{"PPS multiple trailing zeros equivalent", cfg([][]byte{sps}, [][]byte{{0x68, 0xeb, 0xec, 0xb2, 0x00, 0x00, 0x00}}), cfg([][]byte{sps}, [][]byte{pps}), true},
-		{"distinct SPS set matches regardless of order", cfg([][]byte{sps, spsAlt}, [][]byte{pps}), cfg([][]byte{spsAlt, sps}, [][]byte{pps}), true},
-		{"missing distinct SPS rejected", cfg([][]byte{sps, spsAlt}, [][]byte{pps}), cfg([][]byte{sps}, [][]byte{pps}), false},
-		{"extra distinct SPS rejected", cfg([][]byte{sps}, [][]byte{pps}), cfg([][]byte{sps, spsAlt}, [][]byte{pps}), false},
-		{"one byte SPS change rejected", cfg([][]byte{sps}, [][]byte{pps}), cfg([][]byte{spsAlt}, [][]byte{pps}), false},
-		{"extra distinct SPS superset rejected", cfg([][]byte{sps, spsAlt}, [][]byte{pps}), cfg([][]byte{sps, spsAlt, spsThird}, [][]byte{pps}), false},
-		{"missing distinct PPS rejected", cfg([][]byte{sps}, [][]byte{pps, ppsAlt}), cfg([][]byte{sps}, [][]byte{pps}), false},
-		{"extra distinct PPS rejected", cfg([][]byte{sps}, [][]byte{pps}), cfg([][]byte{sps}, [][]byte{pps, ppsThird}), false},
-		{"one byte PPS change rejected", cfg([][]byte{sps}, [][]byte{pps}), cfg([][]byte{sps}, [][]byte{ppsAlt}), false},
-		{"interior zero is not trailing padding", cfg([][]byte{sps}, [][]byte{{0x68, 0xeb, 0x00, 0xb2}}), cfg([][]byte{sps}, [][]byte{{0x68, 0xeb, 0xb2}}), false},
-		{"profile mismatch rejected", func() *avcConfig { c := cfg([][]byte{sps}, [][]byte{pps}); c.Profile = 100; return c }(), cfg([][]byte{sps}, [][]byte{pps}), false},
-		{"compat mismatch rejected", func() *avcConfig { c := cfg([][]byte{sps}, [][]byte{pps}); c.Compat = 0; return c }(), cfg([][]byte{sps}, [][]byte{pps}), false},
-		{"level mismatch rejected", func() *avcConfig { c := cfg([][]byte{sps}, [][]byte{pps}); c.Level = 41; return c }(), cfg([][]byte{sps}, [][]byte{pps}), false},
-		{"lengthSize mismatch rejected", func() *avcConfig { c := cfg([][]byte{sps}, [][]byte{pps}); c.LengthSize = 2; return c }(), cfg([][]byte{sps}, [][]byte{pps}), false},
-		{"empty SPS list rejected", cfg(nil, [][]byte{pps}), cfg(nil, [][]byte{pps}), false},
-		{"empty PPS list rejected", cfg([][]byte{sps}, nil), cfg([][]byte{sps}, nil), false},
-		{"empty SPS versus populated rejected", cfg(nil, [][]byte{pps}), cfg([][]byte{sps}, [][]byte{pps}), false},
-		{"all-zero SPS rejected", cfg([][]byte{{0, 0, 0}}, [][]byte{pps}), cfg([][]byte{{0, 0, 0}}, [][]byte{pps}), false},
-		{"all-zero PPS rejected", cfg([][]byte{sps}, [][]byte{{0, 0}}), cfg([][]byte{sps}, [][]byte{{0, 0}}), false},
-		{"header-only SPS after padding strip rejected", cfg([][]byte{{0x67}}, [][]byte{pps}), cfg([][]byte{{0x67}}, [][]byte{pps}), false},
-		{"empty NAL entry rejected", cfg([][]byte{sps, {}}, [][]byte{pps}), cfg([][]byte{sps}, [][]byte{pps}), false},
-		{"PPS bytes in SPS slot rejected", cfg([][]byte{pps}, [][]byte{pps}), cfg([][]byte{pps}, [][]byte{pps}), false},
-		{"SPS bytes in PPS slot rejected", cfg([][]byte{sps}, [][]byte{sps}), cfg([][]byte{sps}, [][]byte{sps}), false},
-		{"forbidden zero bit set rejected", cfg([][]byte{append([]byte{0xe7}, sps[1:]...)}, [][]byte{pps}), cfg([][]byte{append([]byte{0xe7}, sps[1:]...)}, [][]byte{pps}), false},
-		{"default extension versus absent", withExt(cfg([][]byte{sps}, [][]byte{pps}), []byte{0xfd, 0xf8, 0xf8, 0x00}), cfg([][]byte{sps}, [][]byte{pps}), true},
-		{"equal non-default extension accepted", withExt(cfg([][]byte{sps}, [][]byte{pps}), []byte{0xf0, 0xf8, 0xf8, 0x00}), withExt(cfg([][]byte{sps}, [][]byte{pps}), []byte{0xf0, 0xf8, 0xf8, 0x00}), true},
-		{"different non-default extension rejected", withExt(cfg([][]byte{sps}, [][]byte{pps}), []byte{0xf0, 0xf8, 0xf8, 0x00}), withExt(cfg([][]byte{sps}, [][]byte{pps}), []byte{0xf0, 0xf8, 0xf8, 0x01}), false},
-		{"non-default extension versus absent rejected", withExt(cfg([][]byte{sps}, [][]byte{pps}), []byte{0xf0, 0xf8, 0xf8, 0x00}), cfg([][]byte{sps}, [][]byte{pps}), false},
+		{"duplicate identical SPS collapses 2 to 1", cfg([][]byte{sps, sps}, [][]byte{pps}), cfg([][]byte{sps}, [][]byte{pps}), true, true},
+		{"duplicate PPS collapses", cfg([][]byte{sps}, [][]byte{pps, pps}), cfg([][]byte{sps}, [][]byte{pps}), true, true},
+		{"both sides duplicate identically", cfg([][]byte{sps, sps}, [][]byte{pps, pps}), cfg([][]byte{sps, sps}, [][]byte{pps, pps}), true, true},
+		{"PPS trailing zero equivalent", cfg([][]byte{sps}, [][]byte{pps, {0x68, 0xeb, 0xec, 0xb2, 0x00}}), cfg([][]byte{sps}, [][]byte{pps}), true, true},
+		{"PPS multiple trailing zeros equivalent", cfg([][]byte{sps}, [][]byte{{0x68, 0xeb, 0xec, 0xb2, 0x00, 0x00, 0x00}}), cfg([][]byte{sps}, [][]byte{pps}), true, true},
+		{"distinct SPS set matches regardless of order", cfg([][]byte{sps, spsAlt}, [][]byte{pps}), cfg([][]byte{spsAlt, sps}, [][]byte{pps}), true, true},
+		{"candidate subset of distinct SPS allowed", cfg([][]byte{sps, spsAlt}, [][]byte{pps}), cfg([][]byte{sps}, [][]byte{pps}), true, false},
+		{"extra distinct SPS rejected", cfg([][]byte{sps}, [][]byte{pps}), cfg([][]byte{sps, spsAlt}, [][]byte{pps}), false, true},
+		{"one byte SPS change rejected", cfg([][]byte{sps}, [][]byte{pps}), cfg([][]byte{spsAlt}, [][]byte{pps}), false, false},
+		{"extra distinct SPS superset rejected", cfg([][]byte{sps, spsAlt}, [][]byte{pps}), cfg([][]byte{sps, spsAlt, spsThird}, [][]byte{pps}), false, true},
+		{"candidate subset of distinct PPS allowed", cfg([][]byte{sps}, [][]byte{pps, ppsAlt}), cfg([][]byte{sps}, [][]byte{pps}), true, false},
+		{"extra distinct PPS rejected", cfg([][]byte{sps}, [][]byte{pps}), cfg([][]byte{sps}, [][]byte{pps, ppsThird}), false, true},
+		{"one byte PPS change rejected", cfg([][]byte{sps}, [][]byte{pps}), cfg([][]byte{sps}, [][]byte{ppsAlt}), false, false},
+		{"interior zero is not trailing padding", cfg([][]byte{sps}, [][]byte{{0x68, 0xeb, 0x00, 0xb2}}), cfg([][]byte{sps}, [][]byte{{0x68, 0xeb, 0xb2}}), false, false},
+		{"candidate profile mismatch rejected", cfg([][]byte{sps}, [][]byte{pps}), mutCand(func(c *avcConfig) { c.Profile = 100 }), false, false},
+		{"candidate compat mismatch rejected", cfg([][]byte{sps}, [][]byte{pps}), mutCand(func(c *avcConfig) { c.Compat = 1 }), false, false},
+		{"candidate level mismatch rejected", cfg([][]byte{sps}, [][]byte{pps}), mutCand(func(c *avcConfig) { c.Level = 41 }), false, false},
+		{"candidate header matches source SPS triple accepted", cfg([][]byte{sps}, [][]byte{pps}), mutCand(func(c *avcConfig) { c.Compat = 0 }), true, false},
+		{"lengthSize mismatch rejected", cfg([][]byte{sps}, [][]byte{pps}), mutCand(func(c *avcConfig) { c.LengthSize = 2 }), false, false},
+		{"empty SPS list rejected", cfg(nil, [][]byte{pps}), cfg(nil, [][]byte{pps}), false, false},
+		{"empty PPS list rejected", cfg([][]byte{sps}, nil), cfg([][]byte{sps}, nil), false, false},
+		{"empty SPS versus populated rejected", cfg(nil, [][]byte{pps}), cfg([][]byte{sps}, [][]byte{pps}), false, false},
+		{"all-zero SPS rejected", cfg([][]byte{{0, 0, 0}}, [][]byte{pps}), cfg([][]byte{{0, 0, 0}}, [][]byte{pps}), false, false},
+		{"all-zero PPS rejected", cfg([][]byte{sps}, [][]byte{{0, 0}}), cfg([][]byte{sps}, [][]byte{{0, 0}}), false, false},
+		{"header-only SPS after padding strip rejected", cfg([][]byte{{0x67}}, [][]byte{pps}), cfg([][]byte{{0x67}}, [][]byte{pps}), false, false},
+		{"short SPS without profile bytes rejected", cfg([][]byte{{0x67, 0x4d}}, [][]byte{pps}), cfg([][]byte{{0x67, 0x4d}}, [][]byte{pps}), false, false},
+		{"empty NAL entry rejected", cfg([][]byte{sps, {}}, [][]byte{pps}), cfg([][]byte{sps}, [][]byte{pps}), false, false},
+		{"PPS bytes in SPS slot rejected", cfg([][]byte{pps}, [][]byte{pps}), cfg([][]byte{pps}, [][]byte{pps}), false, false},
+		{"SPS bytes in PPS slot rejected", cfg([][]byte{sps}, [][]byte{sps}), cfg([][]byte{sps}, [][]byte{sps}), false, false},
+		{"forbidden zero bit set rejected", cfg([][]byte{append([]byte{0xe7}, sps[1:]...)}, [][]byte{pps}), cfg([][]byte{append([]byte{0xe7}, sps[1:]...)}, [][]byte{pps}), false, false},
+		{"default extension versus absent", withExt(cfg([][]byte{sps}, [][]byte{pps}), []byte{0xfd, 0xf8, 0xf8, 0x00}), cfg([][]byte{sps}, [][]byte{pps}), true, true},
+		{"equal non-default extension accepted", withExt(cfg([][]byte{sps}, [][]byte{pps}), []byte{0xf0, 0xf8, 0xf8, 0x00}), withExt(cfg([][]byte{sps}, [][]byte{pps}), []byte{0xf0, 0xf8, 0xf8, 0x00}), true, true},
+		{"different non-default extension rejected", withExt(cfg([][]byte{sps}, [][]byte{pps}), []byte{0xf0, 0xf8, 0xf8, 0x00}), withExt(cfg([][]byte{sps}, [][]byte{pps}), []byte{0xf0, 0xf8, 0xf8, 0x01}), false, false},
+		{"non-default extension versus absent rejected", withExt(cfg([][]byte{sps}, [][]byte{pps}), []byte{0xf0, 0xf8, 0xf8, 0x00}), cfg([][]byte{sps}, [][]byte{pps}), false, false},
 	}
 	for _, c := range cases {
 		if got := avcParamsCompatible(c.src, c.cand); got != c.want {
 			t.Errorf("%s: got %v want %v", c.name, got, c.want)
 		}
-		if got := avcParamsCompatible(c.cand, c.src); got != c.want {
-			t.Errorf("%s (reversed): got %v want %v", c.name, got, c.want)
+		if got := avcParamsCompatible(c.cand, c.src); got != c.wantRev {
+			t.Errorf("%s (reversed): got %v want %v", c.name, got, c.wantRev)
 		}
 	}
 	// Normalization itself: only trailing zeros are stripped.
@@ -432,6 +441,337 @@ func TestAvcParamsCompatibleNormalizesParameterSets(t *testing.T) {
 	}
 	if !avcParamsCompatible(nil, nil) || avcParamsCompatible(nil, cfg([][]byte{sps}, [][]byte{pps})) {
 		t.Fatal("nil config handling changed")
+	}
+}
+
+func TestAvcParamsCompatible362HMN485MultiSPSSubset(t *testing.T) {
+	// HMN-485 real structure: source avcC len=81, header 77/64/42, two
+	// distinct 28-byte SPS (67 4d 40 2a level 4.2 and 67 4d 40 28 level 4.0)
+	// and two distinct PPS (68ebe132c8 and 68ebecb200); candidate avcC len=43,
+	// header 77/64/40, one level-4.0 SPS and 68ebecb2 (source PPS without the
+	// trailing zero).
+	sps42 := append([]byte(nil), avc349SPS()...)
+	sps42[2] = 0x40 // compat 64 like the real 67 4d 40 2a SPS
+	sps42[3] = 0x2a // level 4.2
+	sps40 := append([]byte(nil), sps42...)
+	sps40[3] = 0x28 // level 4.0
+	ppsA := []byte{0x68, 0xeb, 0xe1, 0x32, 0xc8}
+	ppsB := []byte{0x68, 0xeb, 0xec, 0xb2, 0x00}
+	ppsNorm := []byte{0x68, 0xeb, 0xec, 0xb2}
+	srcPayload := buildAvcCPayload(77, 64, 42, 0xff, [][]byte{sps42, sps40}, [][]byte{ppsA, ppsB})
+	candPayload := buildAvcCPayload(77, 64, 40, 0xff, [][]byte{sps40}, [][]byte{ppsNorm})
+	if len(srcPayload) != 81 || len(candPayload) != 43 {
+		t.Fatalf("avcC sizes: src=%d cand=%d, want 81 and 43", len(srcPayload), len(candPayload))
+	}
+	src, err := parseAvcC(srcPayload)
+	if err != nil {
+		t.Fatalf("parse source avcC: %v", err)
+	}
+	cand, err := parseAvcC(candPayload)
+	if err != nil {
+		t.Fatalf("parse candidate avcC: %v", err)
+	}
+	if src.Profile != 77 || src.Compat != 64 || src.Level != 42 || src.LengthSize != 4 || src.HasExtension {
+		t.Fatalf("source fields: %+v", *src)
+	}
+	if cand.Profile != 77 || cand.Compat != 64 || cand.Level != 40 || cand.LengthSize != 4 || cand.HasExtension {
+		t.Fatalf("candidate fields: %+v", *cand)
+	}
+	if len(src.SPS) != 2 || len(src.PPS) != 2 || len(cand.SPS) != 1 || len(cand.PPS) != 1 {
+		t.Fatalf("parameter counts: src %d/%d cand %d/%d", len(src.SPS), len(src.PPS), len(cand.SPS), len(cand.PPS))
+	}
+	// Candidate subset of the source parameter sets/levels must be accepted;
+	// the reverse direction adds the level-4.2 SPS that the candidate source
+	// does not contain and must stay rejected.
+	if !avcParamsCompatible(src, cand) {
+		t.Fatal("HMN-485 candidate subset of source parameter sets must be compatible")
+	}
+	if avcParamsCompatible(cand, src) {
+		t.Fatal("reversed HMN-485 direction adds an unknown SPS and must reject")
+	}
+	// Negative cases still reject as PAYLOAD_CHANGED inputs.
+	cases := []struct {
+		name       string
+		payload    []byte
+		wantCompat bool
+	}{
+		{
+			name:    "candidate extra new SPS rejected",
+			payload: buildAvcCPayload(77, 64, 40, 0xff, [][]byte{sps40, append(append(append([]byte(nil), sps40[:3]...), 0x29), sps40[4:]...)}, [][]byte{ppsNorm}),
+		},
+		{
+			name:    "candidate changed PPS rejected",
+			payload: buildAvcCPayload(77, 64, 40, 0xff, [][]byte{sps40}, [][]byte{{0x68, 0xeb, 0xec, 0xb3}}),
+		},
+		{
+			name:    "candidate missing PPS rejected",
+			payload: buildAvcCPayload(77, 64, 40, 0xff, [][]byte{sps40}, nil),
+		},
+		{
+			name:    "candidate header level matching no source SPS rejected",
+			payload: buildAvcCPayload(77, 64, 41, 0xff, [][]byte{sps40}, [][]byte{ppsNorm}),
+		},
+		{
+			name:       "candidate header matches source header fallback accepted",
+			payload:    buildAvcCPayload(77, 64, 42, 0xff, [][]byte{sps40}, [][]byte{ppsNorm}),
+			wantCompat: true,
+		},
+		{
+			name:       "candidate selecting source level 4.2 SPS accepted",
+			payload:    buildAvcCPayload(77, 64, 42, 0xff, [][]byte{sps42}, [][]byte{ppsA}),
+			wantCompat: true,
+		},
+		{
+			name:       "candidate PPS trailing zero variants accepted",
+			payload:    buildAvcCPayload(77, 64, 40, 0xff, [][]byte{sps40}, [][]byte{ppsB}),
+			wantCompat: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := parseAvcC(tc.payload)
+			if err != nil {
+				t.Fatalf("parse candidate avcC: %v", err)
+			}
+			if got := avcParamsCompatible(src, c); got != tc.wantCompat {
+				t.Fatalf("avcParamsCompatible = %v, want %v", got, tc.wantCompat)
+			}
+		})
+	}
+	// Normalized SPS header parsing requires the 4-byte SPS header prefix.
+	if _, ok := avcSPSFields([]byte{0x67, 0x4d, 0x40}); ok {
+		t.Fatal("3-byte SPS must not yield header fields")
+	}
+	if h, ok := avcSPSFields(sps42); !ok || h != (avcSPSHeader{Profile: 77, Compat: 64, Level: 42}) {
+		t.Fatalf("SPS header fields = %+v ok=%v", h, ok)
+	}
+}
+
+func TestMp4LimitsAdaptiveForLargeSources(t *testing.T) {
+	lim27 := mp4LimitsForSourceSize(27 << 30)
+	const want27Samples = int64((27 << 30) / 4096) // 7,077,888
+	if lim27.MaxSamples != want27Samples || lim27.MaxSttsEntries != want27Samples {
+		t.Fatalf("27GiB samples/stts = %d/%d, want %d", lim27.MaxSamples, lim27.MaxSttsEntries, want27Samples)
+	}
+	if lim27.MaxSamples <= int64(mp4MaxSamples) {
+		t.Fatalf("27GiB sample budget %d must exceed old base %d", lim27.MaxSamples, mp4MaxSamples)
+	}
+	if lim27.MaxMoovBytes != 512<<20 {
+		t.Fatalf("27GiB moov cap = %d, want 512 MiB", lim27.MaxMoovBytes)
+	}
+	if lim27.MaxStsc != want27Samples || lim27.MaxChunks != want27Samples {
+		t.Fatalf("27GiB stsc/chunks = %d/%d, want %d", lim27.MaxStsc, lim27.MaxChunks, want27Samples)
+	}
+	if lim27.MaxDurationSec != want27Samples*1001/30000 || lim27.MaxDurationSec <= 6*3600 {
+		t.Fatalf("27GiB duration cap = %d, want sample-derived > 6h", lim27.MaxDurationSec)
+	}
+
+	lim64 := mp4LimitsForSourceSize(64 << 30)
+	const want64Samples = int64((64 << 30) / 4096) // 16,777,216
+	if lim64.MaxSamples != want64Samples || lim64.MaxSttsEntries != want64Samples {
+		t.Fatalf("64GiB samples/stts = %d/%d, want %d", lim64.MaxSamples, lim64.MaxSttsEntries, want64Samples)
+	}
+	if lim64.MaxMoovBytes != 512<<20 {
+		t.Fatalf("64GiB moov cap = %d, want 512 MiB", lim64.MaxMoovBytes)
+	}
+
+	lim16 := mp4LimitsForSourceSize(16 << 30)
+	if lim16.MaxSamples != int64((16<<30)/4096) {
+		t.Fatalf("16GiB samples = %d", lim16.MaxSamples)
+	}
+	small := mp4LimitsForSourceSize(1 << 20)
+	if small.MaxSamples != int64(mp4MaxSamples) || small.MaxMoovBytes != int64(mp4MaxMoovBytes) {
+		t.Fatalf("small source floors changed: %+v", small)
+	}
+
+	maxLim := mp4LimitsForSourceSize(mp4MaxSourceSize)
+	if maxLim.MaxSamples != mp4MaxHardSamples || maxLim.MaxSttsEntries != mp4MaxHardSamples {
+		t.Fatalf("hard sample ceiling = %d/%d, want %d", maxLim.MaxSamples, maxLim.MaxSttsEntries, mp4MaxHardSamples)
+	}
+	if maxLim.MaxDurationSec != int64(mp4HardMaxDurationSec) {
+		t.Fatalf("hard duration ceiling = %d, want %d", maxLim.MaxDurationSec, mp4HardMaxDurationSec)
+	}
+	// Size support gate: 27GiB/64GiB/256GiB pass, one byte over fails.
+	for _, size := range []int64{27 << 30, 64 << 30, mp4MaxSourceSize} {
+		if !sourceSizeSupported(size) {
+			t.Fatalf("size %d must be supported", size)
+		}
+	}
+	if sourceSizeSupported(mp4MaxSourceSize+1) || sourceSizeSupported(0) || sourceSizeSupported(-1) {
+		t.Fatal("out-of-range source sizes must be rejected")
+	}
+}
+
+func TestSourceSize27GiBPassesExecutionGateAndBudget(t *testing.T) {
+	const size = int64(27) << 30
+	plan := &Plan{SizeBytes: size}
+	// This is the exact gate shared by Probe and runJob; with 154 GiB free
+	// the ~118 GiB budget passes, and insufficient free space (not the size
+	// gate) is what yields LOW_SPACE.
+	if !sourceSizeSupported(plan.SizeBytes) {
+		t.Fatal("27GiB plan must pass the unified Probe/execution size gate")
+	}
+	budget := repairBudgetBytes(plan.SizeBytes, 5)
+	const available = int64(154) << 30
+	if budget > available {
+		t.Fatalf("27GiB repair budget %d exceeds available %d", budget, available)
+	}
+	if budget <= plan.SizeBytes*4 || budget >= plan.SizeBytes*5 {
+		t.Fatalf("27GiB repair budget = %d, want 4.2*S + 5GiB", budget)
+	}
+	if !sourceSizeSupported(plan.SizeBytes) || !(int64(100)<<30 < budget) {
+		t.Fatal("low-space case must remain a budget failure, not a size rejection")
+	}
+	lim := mp4LimitsForSourceSize(size)
+	if durationLimitExceeded(10*3600, 10*3600, lim) {
+		t.Fatal("27GiB 10h video must pass the size-derived duration limit")
+	}
+	if durationLimitExceeded(6*3600+1, 6*3600+1, lim) {
+		t.Fatal("duration above old 6h must not be rejected for a 27GiB source")
+	}
+	if !durationLimitExceeded(float64(lim.MaxDurationSec)+1, 1, lim) {
+		t.Fatal("duration above the derived limit must be rejected")
+	}
+	if !durationLimitExceeded(1, float64(lim.MaxDurationSec)+1, lim) {
+		t.Fatal("media duration above the derived limit must be rejected")
+	}
+	if !durationLimitExceeded(math.NaN(), 1, lim) || !durationLimitExceeded(1, -1, lim) {
+		t.Fatal("malformed durations must be rejected")
+	}
+}
+
+func TestParseSttsAdaptiveLimitBeyondOldCap(t *testing.T) {
+	lim := mp4LimitsForSourceSize(27 << 30)
+	// Count above the old 4M base cap and below the 27GiB-derived cap.
+	const count = 4_000_001
+	if int64(count) <= int64(mp4MaxSamples) || int64(count) >= lim.MaxSttsEntries {
+		t.Fatalf("test count %d outside old/new boundary (%d/%d)", count, mp4MaxSamples, lim.MaxSttsEntries)
+	}
+	payload := make([]byte, 8+count*8)
+	binary.BigEndian.PutUint32(payload[4:8], uint32(count))
+	for i := 0; i < count; i++ {
+		at := 8 + i*8
+		binary.BigEndian.PutUint32(payload[at:at+4], 1)
+		binary.BigEndian.PutUint32(payload[at+4:at+8], 1)
+	}
+	data, ref := wrapTestBox("stts", payload)
+	if _, _, _, err := parseStts(data, ref); err == nil || !strings.Contains(DetailOf(err), "stts 条目数超出上限") {
+		t.Fatalf("base limit must still reject >4M entries: %v", err)
+	}
+	entries, total, ticks, err := parseSttsWithLimits(data, ref, lim)
+	if err != nil {
+		t.Fatalf("size-derived limit must accept %d entries: %v", count, err)
+	}
+	if len(entries) != count || total != count || ticks != count {
+		t.Fatalf("parsed entries=%d total=%d ticks=%d", len(entries), total, ticks)
+	}
+}
+
+func TestParserLimitsAreWiredToAdaptiveValues(t *testing.T) {
+	// Small-scale equivalent of the adaptive limits: lowering the struct caps
+	// must reject exactly above each cap before allocating.
+	lim := mp4Limits{MaxSamples: 100, MaxSttsEntries: 100, MaxStsc: 2, MaxChunks: 2}
+
+	// stts: 100 entries accepted; 101 declared rejected by entry cap; 100
+	// entries summing to 101 rejected by sample cap.
+	makeStts := func(declared uint32, countWithTwo uint32) ([]byte, boxRef) {
+		payload := make([]byte, 8+101*8)
+		binary.BigEndian.PutUint32(payload[4:8], declared)
+		for i := 0; i < 101; i++ {
+			at := 8 + i*8
+			binary.BigEndian.PutUint32(payload[at:at+4], 1)
+			binary.BigEndian.PutUint32(payload[at+4:at+8], 1)
+		}
+		if countWithTwo != 0 {
+			binary.BigEndian.PutUint32(payload[8:12], countWithTwo)
+		}
+		return wrapTestBox("stts", payload)
+	}
+	sttsData, sttsRef := makeStts(100, 0)
+	if entries, total, _, err := parseSttsWithLimits(sttsData, sttsRef, lim); err != nil || len(entries) != 100 || total != 100 {
+		t.Fatalf("stts at limit: entries=%d total=%d err=%v", len(entries), total, err)
+	}
+	sttsOverCap, sttsOverCapRef := makeStts(101, 0)
+	if _, _, _, err := parseSttsWithLimits(sttsOverCap, sttsOverCapRef, lim); err == nil || !strings.Contains(DetailOf(err), "stts 条目数超出上限") {
+		t.Fatalf("stts entry cap not enforced: %v", err)
+	}
+	sttsOverSamples, sttsOverSamplesRef := makeStts(100, 2)
+	if _, _, _, err := parseSttsWithLimits(sttsOverSamples, sttsOverSamplesRef, lim); err == nil || !strings.Contains(DetailOf(err), "stts 样本数异常") {
+		t.Fatalf("stts sample cap not enforced: %v", err)
+	}
+
+	// stsz: 100 samples accepted; 101 rejected by sample cap.
+	makeStsz := func(count uint32) ([]byte, boxRef) {
+		payload := make([]byte, 12+100*4)
+		binary.BigEndian.PutUint32(payload[4:8], 0)
+		binary.BigEndian.PutUint32(payload[8:12], count)
+		return wrapTestBox("stsz", payload)
+	}
+	stszData, stszRef := makeStsz(100)
+	if _, cnt, _, err := parseStszWithLimits(stszData, stszRef, lim); err != nil || cnt != 100 {
+		t.Fatalf("stsz at limit: cnt=%d err=%v", cnt, err)
+	}
+	stszOver, stszOverRef := makeStsz(101)
+	if _, _, _, err := parseStszWithLimits(stszOver, stszOverRef, lim); err == nil || !strings.Contains(DetailOf(err), "stsz 样本数异常") {
+		t.Fatalf("stsz sample cap not enforced: %v", err)
+	}
+
+	// ctts: 101 entries rejected by entry cap; 100 entries summing to 101 by
+	// sample cap.
+	makeCtts := func(declared uint32, firstCount uint32) ([]byte, boxRef) {
+		payload := make([]byte, 8+101*8)
+		binary.BigEndian.PutUint32(payload[4:8], declared)
+		if firstCount == 0 {
+			firstCount = 1
+		}
+		for i := 0; i < 101; i++ {
+			at := 8 + i*8
+			c := uint32(1)
+			if i == 0 {
+				c = firstCount
+			}
+			binary.BigEndian.PutUint32(payload[at:at+4], c)
+		}
+		return wrapTestBox("ctts", payload)
+	}
+	cttsOverCap, cttsOverCapRef := makeCtts(101, 1)
+	if _, err := parseCttsWithLimits(cttsOverCap, cttsOverCapRef, -1, lim); err == nil || !strings.Contains(DetailOf(err), "ctts 条目数超出上限") {
+		t.Fatalf("ctts entry cap not enforced: %v", err)
+	}
+	cttsOverSamples, cttsOverSamplesRef := makeCtts(100, 2)
+	if _, err := parseCttsWithLimits(cttsOverSamples, cttsOverSamplesRef, -1, lim); err == nil || !strings.Contains(DetailOf(err), "ctts 样本数异常") {
+		t.Fatalf("ctts sample cap not enforced: %v", err)
+	}
+
+	// stsc/chunks: 3 entries rejected when cap is 2.
+	stscData, stscRef := makeLargeStscTestBox(3)
+	if _, err := parseStscWithLimits(stscData, stscRef, lim); err == nil || !strings.Contains(DetailOf(err), "stsc 条目数超出上限") {
+		t.Fatalf("stsc cap not enforced: %v", err)
+	}
+	chunkPayload := make([]byte, 8+3*4)
+	binary.BigEndian.PutUint32(chunkPayload[4:8], 3)
+	chunkData, chunkRef := wrapTestBox("stco", chunkPayload)
+	if _, err := parseChunksWithLimits(chunkData, &chunkRef, nil, lim); err == nil || !strings.Contains(DetailOf(err), "stco 条目数超出上限") {
+		t.Fatalf("chunk cap not enforced: %v", err)
+	}
+}
+
+func TestParseContainerAdaptiveMoovLimit(t *testing.T) {
+	payload := make([]byte, 16)
+	moov := make([]byte, 8+len(payload))
+	binary.BigEndian.PutUint32(moov[:4], uint32(len(moov)))
+	copy(moov[4:8], "moov")
+	data := moov
+	limTooSmall := mp4Limits{MaxMoovBytes: int64(len(payload) - 1)}
+	if _, _, _, err := parseContainerFileFromReaderWithLimits(bytes.NewReader(data), int64(len(data)), limTooSmall); err == nil || !strings.Contains(DetailOf(err), "moov 大小异常") {
+		t.Fatalf("adaptive moov cap not enforced: %v", err)
+	}
+	limOK := mp4Limits{MaxMoovBytes: int64(len(payload))}
+	if _, _, _, err := parseContainerFileFromReaderWithLimits(bytes.NewReader(data), int64(len(data)), limOK); err != nil {
+		t.Fatalf("moov at adaptive cap must parse: %v", err)
+	}
+	if _, _, _, err := parseContainerFileFromReaderWithLimits(bytes.NewReader(data), mp4MaxSourceSize+1, limOK); err == nil || CodeOf(err) != CodeTooLarge {
+		t.Fatalf("size above unified support limit must be TOO_LARGE, got %v", err)
 	}
 }
 
