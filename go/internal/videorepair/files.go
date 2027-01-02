@@ -65,6 +65,41 @@ func sameInstalledFileMeta(actual, expected FileMeta) bool {
 		actual.UID == expected.UID && actual.GID == expected.GID && actual.Nlink == expected.Nlink
 }
 
+// sameInstalledTargetMeta compares the official installed path against the
+// recorded installed output snapshot under the 360 best-effort attribute
+// policy. dev/ino/size/mtime/uid/gid/nlink stay strict (ctime excluded per
+// 356); mode is treated as an attribute: fnOS's system.trim_acl projection can
+// re-apply the original source mode on a file that appears in the media
+// directory, so a mode equal to the recorded original source snapshot is a
+// safe attribute delta, never an identity mismatch. Any other mode stays a
+// real permission/identity change and is rejected, and special permission bits
+// recorded in neither snapshot are never accepted.
+func sameInstalledTargetMeta(actual, outputMeta, originalMeta FileMeta) bool {
+	if !sameInstalledFileMeta(withoutModeField(actual), withoutModeField(outputMeta)) {
+		return false
+	}
+	return installedAttrModeCompatible(actual.Mode, outputMeta.Mode, originalMeta.Mode)
+}
+
+// withoutModeField zeroes the mode of every other compared field, so callers
+// can reuse the strict identity comparison while deciding mode separately.
+func withoutModeField(meta FileMeta) FileMeta {
+	meta.Mode = 0
+	return meta
+}
+
+// installedAttrModeCompatible reports whether the mode read back from the
+// installed official path is acceptable: exactly the recorded installed output
+// mode, or the recorded original source mode that a vendor ACL/mode projection
+// can restore. Special bits (setuid/setgid/sticky) are rejected unless they are
+// the recorded value itself.
+func installedAttrModeCompatible(actualMode, outputMode, originalMode uint32) bool {
+	if actualMode == outputMode {
+		return true
+	}
+	return originalMode != 0 && actualMode == originalMode
+}
+
 const repairDirName = ".javsp-repair"
 
 func privateBackup(meta FileMeta, source SourceStat) bool {

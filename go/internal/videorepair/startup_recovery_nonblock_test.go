@@ -109,11 +109,18 @@ func TestRecoveryFastPathRequiresCompleteMatchingMetadata(t *testing.T) {
 			wantStatus: "needs_attention", wantPhase: "needs_attention", wantBackup: true,
 		},
 		{
+			// 368: mode is a best-effort attribute, so a delta that equals the
+			// recorded source mode is tolerated (vendor ACL projection). This case
+			// makes the installed mode match neither snapshot: a real permission
+			// change that must still fall back and reject.
 			name: "output mode mismatch falls back and rejects",
 			mutate: func(t *testing.T, f *installedFixture) {
-				meta := f.outputMeta
-				meta.Mode ^= 0o777
-				f.updateCommitMeta(t, "output_meta", meta)
+				if err := os.Chmod(f.target, projectedSourceMode()); err != nil {
+					t.Fatalf("chmod installed target: %v", err)
+				}
+				meta := f.originalMeta
+				meta.Mode = f.outputMeta.Mode ^ 0o100
+				f.updateCommitMeta(t, "original_meta", meta)
 			},
 			wantStatus: "needs_attention", wantPhase: "needs_attention", wantBackup: true,
 		},

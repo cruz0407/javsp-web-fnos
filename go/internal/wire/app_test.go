@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -1173,43 +1174,108 @@ func freePort(t *testing.T) int {
 	return port
 }
 
+// startLoopbackListener starts serve on an ephemeral loopback port chosen by
+// nextPort and waits until probe reports readiness. freePort releases its
+// reservation before the server binds, so another process (or a parallel test)
+// can take the port in that window and the bind fails with EADDRINUSE; the
+// test retries on a fresh port instead of flaking. Production bind errors are
+// untouched: only the test's port selection retries. It returns the base URL
+// and a stop function that cancels serve and waits for its shutdown.
+func startLoopbackListener(t *testing.T, nextPort func() int,
+	serve func(ctx context.Context, port int) error,
+	probe func(base string) bool) (string, func()) {
+	t.Helper()
+	var lastErr error
+	for attempt := 0; attempt < 8; attempt++ {
+		port := nextPort()
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() {
+			done <- serve(ctx, port)
+		}()
+		base := "http://127.0.0.1:" + strconv.Itoa(port)
+		ready, exited := false, false
+		var bindErr error
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			select {
+			case err := <-done:
+				exited = true
+				bindErr = err
+				if bindErr == nil {
+					bindErr = errors.New("listener exited before serving")
+				}
+			default:
+			}
+			if bindErr != nil {
+				break
+			}
+			if probe(base) {
+				ready = true
+				break
+			}
+			if time.Now().After(deadline) {
+				bindErr = errors.New("listener never became ready")
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		if ready {
+			stop := func() {
+				cancel()
+				select {
+				case err := <-done:
+					if err != nil {
+						t.Errorf("listener returned %v", err)
+					}
+				case <-time.After(10 * time.Second):
+					t.Error("listener did not shut down")
+				}
+			}
+			return base, stop
+		}
+		cancel()
+		if !exited {
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+				t.Fatalf("listener did not exit after a failed bind: %v", bindErr)
+			}
+		}
+		lastErr = bindErr
+	}
+	t.Fatalf("listener could not bind a loopback port after retries: %v", lastErr)
+	return "", nil
+}
+
+// startWiredListener binds the assembled app with ServePlan on a retried
+// loopback port and waits until /health answers.
+func startWiredListener(t *testing.T, app *App, nextPort func() int) (string, func()) {
+	t.Helper()
+	// A short per-probe timeout keeps a stolen port (a foreign listener that
+	// never answers) from blocking the readiness wait.
+	probeClient := &http.Client{Timeout: 500 * time.Millisecond}
+	return startLoopbackListener(t, nextPort,
+		func(ctx context.Context, port int) error {
+			return app.ServePlan(ctx, httpsrv.ListenerPlan{Host: "127.0.0.1", HTTPPort: port})
+		},
+		func(base string) bool {
+			resp, err := probeClient.Get(base + "/health")
+			if err != nil {
+				return false
+			}
+			resp.Body.Close()
+			return true
+		})
+}
+
 // TestServePlanServesWiredRoutes is the real-listener regression guard: the
 // assembled app must serve App.Handler (wire routes in front of httpsrv), not
 // httpsrv's own mux (which would 501 every wire route).
 func TestServePlanServesWiredRoutes(t *testing.T) {
 	app := newTestApp(t)
-	port := freePort(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() {
-		done <- app.ServePlan(ctx, httpsrv.ListenerPlan{Host: "127.0.0.1", HTTPPort: port})
-	}()
-	defer func() {
-		cancel()
-		select {
-		case err := <-done:
-			if err != nil {
-				t.Errorf("ServePlan returned %v", err)
-			}
-		case <-time.After(10 * time.Second):
-			t.Error("ServePlan did not shut down")
-		}
-	}()
-
-	base := "http://127.0.0.1:" + strconv.Itoa(port)
-	// Wait for the listener to accept connections.
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		resp, err := http.Get(base + "/health")
-		if err == nil {
-			resp.Body.Close()
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("listener never became ready: %v", err)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	base, stop := startWiredListener(t, app, func() int { return freePort(t) })
+	defer stop()
 
 	client := login(t, base)
 	wired := []struct {
@@ -1252,6 +1318,74 @@ func TestServePlanServesWiredRoutes(t *testing.T) {
 	resp, _ := anon.do(t, "GET", "/api/crawler-config", nil)
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("anonymous crawler-config through listener status=%d want 401", resp.StatusCode)
+	}
+}
+
+// TestStartLoopbackListenerRetriesBindRace pins the CI flake fix: when the
+// ephemeral port picked by freePort is taken before the server binds it, the
+// test helper retries on a fresh port instead of failing with EADDRINUSE.
+func TestStartLoopbackListenerRetriesBindRace(t *testing.T) {
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("hold a busy port: %v", err)
+	}
+	defer busy.Close()
+	// Answer-and-close so a probe that lands on the taken port fails fast
+	// instead of waiting for a response.
+	go func() {
+		for {
+			conn, err := busy.Accept()
+			if err != nil {
+				return
+			}
+			_ = conn.Close()
+		}
+	}()
+	busyPort := busy.Addr().(*net.TCPAddr).Port
+	serve := func(ctx context.Context, port int) error {
+		ln, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
+		if err != nil {
+			return err
+		}
+		server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		})}
+		go func() { _ = server.Serve(ln) }()
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		return server.Shutdown(shutdownCtx)
+	}
+	probeClient := &http.Client{Timeout: 300 * time.Millisecond}
+	attempts := 0
+	base, stop := startLoopbackListener(t, func() int {
+		attempts++
+		if attempts == 1 {
+			return busyPort
+		}
+		return freePort(t)
+	}, serve, func(base string) bool {
+		resp, err := probeClient.Get(base + "/health")
+		if err != nil {
+			return false
+		}
+		resp.Body.Close()
+		return true
+	})
+	defer stop()
+	if attempts < 2 {
+		t.Fatalf("expected a bind retry after a taken port, attempts=%d", attempts)
+	}
+	if !strings.HasPrefix(base, "http://127.0.0.1:") {
+		t.Fatalf("unexpected base URL %q", base)
+	}
+	resp, err := http.Get(base + "/health")
+	if err != nil {
+		t.Fatalf("re-listened server is not serving: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("re-listened health status=%d want 200", resp.StatusCode)
 	}
 }
 

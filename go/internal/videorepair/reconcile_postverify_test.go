@@ -726,7 +726,7 @@ func TestRecoverNeedsAttentionInstalledRejectsInsufficientEvidence(t *testing.T)
 }
 
 func TestRecoverNeedsAttentionOtherPhasesStillEarlyReturn(t *testing.T) {
-	for _, phase := range []string{"backup_ready", "cleanup_unknown", "needs_attention", "prepared"} {
+	for _, phase := range []string{"backup_ready", "cleanup_unknown", "prepared"} {
 		t.Run(phase, func(t *testing.T) {
 			f := newInstalledFixture(t, true, false)
 			f.seed("needs_attention", phase, string(CodeRecoveryRequired), "人工复核")
@@ -737,6 +737,47 @@ func TestRecoverNeedsAttentionOtherPhasesStillEarlyReturn(t *testing.T) {
 			}
 			if got := f.job(); got.Status != "needs_attention" {
 				t.Fatalf("status must stay needs_attention: %+v", got)
+			}
+			if _, err := os.Lstat(f.backupPath()); err != nil {
+				t.Fatal("backup must remain")
+			}
+		})
+	}
+	// 368: a collapsed needs_attention commit is only re-examined when its
+	// installed evidence is complete; without it (missing output identity
+	// snapshot, non-ready backup, missing digest binding) recovery keeps the
+	// historical early return and does no filesystem or digest work.
+	for _, tc := range []struct {
+		name   string
+		mutate func(*testing.T, *installedFixture)
+	}{
+		{"missing output meta", func(t *testing.T, f *installedFixture) {
+			if err := f.m.store.UpdateCommit(f.jobID, map[string]any{"output_meta": ""}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"backup not ready", func(t *testing.T, f *installedFixture) {
+			if err := f.m.store.UpdateCommit(f.jobID, map[string]any{"backup_state": "unknown"}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"output digest copy unbound", func(t *testing.T, f *installedFixture) {
+			meta := f.outputMeta
+			meta.SHA256 = ""
+			f.updateCommitMeta(t, "output_meta", meta)
+		}},
+	} {
+		t.Run("needs_attention without evidence/"+tc.name, func(t *testing.T) {
+			f := newInstalledFixture(t, true, false)
+			f.seed("needs_attention", "needs_attention", string(CodeRecoveryRequired), "人工复核")
+			tc.mutate(t, f)
+			f.m.recoverCommitted(context.Background())
+			if f.quickCalls != 0 || f.refreshCalls != 0 || f.deleteCalls != 0 || f.targetHashes != 0 || f.backupHashes != 0 {
+				t.Fatalf("incomplete evidence must not be reconciled: quick=%d refresh=%d delete=%d target=%d backup=%d",
+					f.quickCalls, f.refreshCalls, f.deleteCalls, f.targetHashes, f.backupHashes)
+			}
+			if got := f.job(); got.Status != "needs_attention" || got.ErrorDetail != "人工复核" {
+				t.Fatalf("status and audit must stay untouched: %+v", got)
 			}
 			if _, err := os.Lstat(f.backupPath()); err != nil {
 				t.Fatal("backup must remain")

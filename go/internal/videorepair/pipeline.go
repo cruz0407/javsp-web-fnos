@@ -769,7 +769,7 @@ func (m *Manager) postReplace(ctx context.Context, job *JobRecord, commit *Commi
 	}
 	defer m.fs.Release(targetSrc)
 	targetMeta, err := m.fs.StatTarget(targetSrc)
-	if err != nil || !sameInstalledFileMeta(targetMeta, outputMeta) {
+	if err != nil || !sameInstalledTargetMeta(targetMeta, outputMeta, originalMeta) {
 		m.finishJob(jobID, "needs_attention", map[string]any{
 			"error_code": string(CodeSourceChanged), "error_detail": "正式路径身份与已安装候选不一致，原片备份仍在",
 		})
@@ -778,8 +778,9 @@ func (m *Manager) postReplace(ctx context.Context, job *JobRecord, commit *Commi
 		return
 	}
 	// Attribute/ACL preservation is best effort: a remaining mismatch after
-	// install is only a safe non-blocking warning, never a replacement gate.
-	if !maps.EqualFunc(targetSrc.xattrs, work.preparedAttrs, bytes.Equal) {
+	// install (including a vendor ACL/mode projection re-applying the source
+	// mode) is only a safe non-blocking warning, never a replacement gate.
+	if !maps.EqualFunc(targetSrc.xattrs, work.preparedAttrs, bytes.Equal) || targetMeta.Mode != outputMeta.Mode {
 		m.event(jobID, "", "post_verify", "attr_best_effort_warning", 0, 0)
 	}
 	checksPost, verr := m.quickCheckInstalled(ctx, plan, targetSrc)
@@ -788,7 +789,7 @@ func (m *Manager) postReplace(ctx context.Context, job *JobRecord, commit *Commi
 		// NAS filesystems (fnOS trim ACL / vendor hooks). Re-bind the official
 		// path to the installed output on every stable identity field plus a
 		// fresh xattr readback instead of failing on a ctime-only move.
-		verr = m.verifyInstalledAfterRead(targetSrc, outputMeta, targetMeta)
+		verr = m.verifyInstalledAfterRead(targetSrc, outputMeta, targetMeta, originalMeta)
 	}
 	if verr != nil {
 		code := CodeOf(verr)
@@ -886,8 +887,8 @@ func (m *Manager) quickCheckInstalled(ctx context.Context, plan *Plan, targetSrc
 // the installed output after a read-only QuickCheck. VerifyInstalledParent keeps
 // dev/ino/size/mtime/mode/uid/gid/nlink and the extended attributes strict
 // while tolerating read-induced ctime/atime refreshes; the fresh stat is then
-// compared with both installed snapshots.
-func (m *Manager) verifyInstalledAfterRead(targetSrc *LockedSource, outputMeta, targetMeta FileMeta) error {
+// compared with both installed snapshots (mode stays best-effort per 360).
+func (m *Manager) verifyInstalledAfterRead(targetSrc *LockedSource, outputMeta, targetMeta, originalMeta FileMeta) error {
 	if err := m.fs.VerifyInstalledParent(targetSrc); err != nil {
 		return err
 	}
@@ -895,7 +896,7 @@ func (m *Manager) verifyInstalledAfterRead(targetSrc *LockedSource, outputMeta, 
 	if err != nil {
 		return err
 	}
-	if !sameInstalledFileMeta(now, outputMeta) || !sameInstalledFileMeta(now, targetMeta) {
+	if !sameInstalledTargetMeta(now, outputMeta, originalMeta) || !sameInstalledTargetMeta(now, targetMeta, originalMeta) {
 		return failf(CodeSourceChanged, "正式路径身份与已安装候选不一致")
 	}
 	return nil
@@ -1016,9 +1017,10 @@ func (m *Manager) finalizeInstalled(ctx context.Context, job *JobRecord) {
 		m.finishJob(job.ID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": "缺少源侧基准，原片备份仍在"})
 		return
 	}
-	var outputMeta, backupMeta FileMeta
+	var outputMeta, backupMeta, originalMeta FileMeta
 	_ = json.Unmarshal([]byte(commit.OutputMeta), &outputMeta)
 	_ = json.Unmarshal([]byte(commit.BackupMeta), &backupMeta)
+	_ = json.Unmarshal([]byte(commit.OriginalMeta), &originalMeta)
 	work, werr := m.openWorkForJob(job)
 	if werr != nil {
 		m.finishJob(job.ID, "needs_attention", map[string]any{
@@ -1035,7 +1037,7 @@ func (m *Manager) finalizeInstalled(ctx context.Context, job *JobRecord) {
 	}
 	defer m.fs.Release(targetSrc)
 	targetMeta, err := m.fs.StatTarget(targetSrc)
-	if err != nil || !sameInstalledFileMeta(targetMeta, outputMeta) {
+	if err != nil || !sameInstalledTargetMeta(targetMeta, outputMeta, originalMeta) {
 		m.finishJob(job.ID, "needs_attention", map[string]any{"error_code": string(CodeSourceChanged), "error_detail": "正式文件身份已变化，原片备份仍在"})
 		return
 	}
@@ -1083,6 +1085,11 @@ func (m *Manager) cleanupDecision(ctx context.Context, job *JobRecord, work *Wor
 	}
 	snapshot := m.batchSnapshot(job)
 	current, _ := m.store.Policy()
+	// 368: mode is a best-effort attribute (360); the recorded original source
+	// mode is tolerated when a vendor ACL/mode projection re-applies it to the
+	// installed official path. Everything else stays strict.
+	var originalMeta FileMeta
+	_ = json.Unmarshal([]byte(commit.OriginalMeta), &originalMeta)
 	// Authorization: only tasks consented at submit time AND still allowed now.
 	if !haveBackup || commit.BackupState != "ready" {
 		m.finishJob(jobID, "success_retained", map[string]any{"error_code": "", "error_detail": ""})
@@ -1127,7 +1134,7 @@ func (m *Manager) cleanupDecision(ctx context.Context, job *JobRecord, work *Wor
 		return
 	}
 	targetNow, terr := m.fs.StatTarget(targetSrc)
-	if terr != nil || !sameInstalledFileMeta(targetNow, outputMeta) || !sameInstalledFileMeta(targetMeta, outputMeta) {
+	if terr != nil || !sameInstalledTargetMeta(targetNow, outputMeta, originalMeta) || !sameInstalledTargetMeta(targetMeta, outputMeta, originalMeta) {
 		m.finishJob(jobID, "success_retained", map[string]any{"error_code": "", "error_detail": "目标身份已变化，保留原片备份待核"})
 		return
 	}
@@ -1631,6 +1638,32 @@ func mustJSON(value any) string {
 // Startup recovery (idempotent; runs before claiming)
 // ---------------------------------------------------------------------------
 
+// installedReconcileEvidencePresent reports whether a collapsed
+// needs_attention commit still carries complete installed evidence: a ready
+// backup plus persisted output/original/backup identity snapshots bound to the
+// recorded digests. It is a pure ledger check (no filesystem access) so old or
+// unrelated needs_attention commits cost nothing at startup.
+func installedReconcileEvidencePresent(commit *CommitRecord) bool {
+	if commit == nil || commit.BackupState != "ready" {
+		return false
+	}
+	if !isSHA256Hex(commit.OutputSHA256) || !isSHA256Hex(commit.OriginalSHA256) {
+		return false
+	}
+	var outputMeta, originalMeta, backupMeta FileMeta
+	if json.Unmarshal([]byte(commit.OutputMeta), &outputMeta) != nil || outputMeta.Size <= 0 {
+		return false
+	}
+	if json.Unmarshal([]byte(commit.OriginalMeta), &originalMeta) != nil || originalMeta.Size <= 0 {
+		return false
+	}
+	if json.Unmarshal([]byte(commit.BackupMeta), &backupMeta) != nil || backupMeta.Size <= 0 {
+		return false
+	}
+	return outputMeta.SHA256 == commit.OutputSHA256 && originalMeta.SHA256 == commit.OriginalSHA256 &&
+		backupMeta.SHA256 == commit.OriginalSHA256
+}
+
 // installedRecoveryFastPathEligible reports whether a needs_attention commit
 // that already reached the installed path can be reconciled from persisted
 // metadata and digests alone, without re-reading the whole target and backup
@@ -1643,13 +1676,20 @@ func mustJSON(value any) string {
 // or the atomic rename itself can move ctime on NAS filesystems without any
 // content or identity change. The retained backup is never read after publish,
 // so its ctime must still match BackupMeta exactly.
+//
+// 368: a needs_attention commit whose phase was previously collapsed by a
+// definitive reconcile rejection carries the same installed evidence, so it is
+// eligible too; the checks below stay identical.
 func (m *Manager) installedRecoveryFastPathEligible(commit *CommitRecord, targetSrc *LockedSource, backupNow FileMeta) bool {
 	if commit == nil || targetSrc == nil || commit.BackupState != "ready" {
 		return false
 	}
 	switch commit.Phase {
-	case "installed", "post_verified", "verified_installed":
+	case "installed", "post_verified", "verified_installed", "needs_attention":
 	default:
+		return false
+	}
+	if commit.Phase == "needs_attention" && !installedReconcileEvidencePresent(commit) {
 		return false
 	}
 	if !isSHA256Hex(commit.OutputSHA256) || !isSHA256Hex(commit.OriginalSHA256) {
@@ -1686,7 +1726,7 @@ func (m *Manager) installedRecoveryFastPathEligible(commit *CommitRecord, target
 		}
 	}
 	targetMeta, err := m.fs.StatTarget(targetSrc)
-	if err != nil || !sameInstalledFileMeta(targetMeta, outputMeta) {
+	if err != nil || !sameInstalledTargetMeta(targetMeta, outputMeta, originalMeta) {
 		return false
 	}
 	// The directory entry and the extended attributes/ACL snapshot must still
@@ -1724,7 +1764,12 @@ func (m *Manager) recoverCommitted(ctx context.Context) {
 		notices = append(notices, fmt.Sprintf(format, args...))
 	}
 	// 1) Commits with pending phases, cleanup_intent first (325 priority).
-	phases := []string{"cleanup_intent", "restore_intent", "prepared", "backup_ready", "replace_intent", "installed", "post_verified", "verified_installed"}
+	// 368: a needs_attention commit whose phase was collapsed by an earlier
+	// definitive reconcile rejection is re-examined only when its installed
+	// evidence (digests + output/original/backup snapshots + ready backup) is
+	// complete; every other needs_attention commit keeps the historical
+	// early-return with zero filesystem work.
+	phases := []string{"cleanup_intent", "restore_intent", "prepared", "backup_ready", "replace_intent", "installed", "post_verified", "verified_installed", "needs_attention"}
 	seen := map[string]bool{}
 	for _, phase := range phases {
 		if ctx.Err() != nil {
@@ -1740,6 +1785,9 @@ func (m *Manager) recoverCommitted(ctx context.Context) {
 				break
 			}
 			if seen[commit.JobID] {
+				continue
+			}
+			if phase == "needs_attention" && !installedReconcileEvidencePresent(commit) {
 				continue
 			}
 			seen[commit.JobID] = true
@@ -1781,8 +1829,13 @@ func (m *Manager) recoverCommit(ctx context.Context, commit *CommitRecord, notic
 	// 356: a needs_attention commit that already reached the installed path is
 	// still reconciled read-only so a false post-verify rejection does not force
 	// a manual restore + rebuild.
+	// 368: the same applies to a commit whose phase was already collapsed to
+	// needs_attention by an earlier definitive rejection (JUR-020); it is only
+	// re-examined on complete installed evidence (see recoverCommitted) and only
+	// through the cheap metadata fast path.
 	installedPhase := commit.Phase == "installed" || commit.Phase == "post_verified" || commit.Phase == "verified_installed"
-	reconcileInstalled := job.Status == "needs_attention" && installedPhase
+	reconsidered := commit.Phase == "needs_attention"
+	reconcileInstalled := job.Status == "needs_attention" && (installedPhase || reconsidered)
 	switch job.Status {
 	case "success", "success_retained", "rolled_back", "cleanup_failed", "cleanup_unknown":
 		if commit.Phase != "cleanup_intent" && commit.Phase != "restore_intent" {
@@ -1859,6 +1912,14 @@ func (m *Manager) recoverCommit(ctx context.Context, commit *CommitRecord, notic
 	var targetSHA string
 	recoveryFast := reconcileInstalled && work != nil && backupExists &&
 		m.installedRecoveryFastPathEligible(commit, targetSrc, backupNow)
+	if reconsidered && !recoveryFast {
+		// 368: a previously collapsed needs_attention commit is only reconciled
+		// on complete, cheap metadata evidence; never re-read a multi-GB target
+		// or backup on every restart, and keep the existing audit untouched.
+		m.event(commit.JobID, "", "post_verify", "reconcile_skipped", 0, 0)
+		notice("任务 %s 已安装对账跳过：元数据证据不完整或已变化，保持 needs_attention", job.ID)
+		return
+	}
 	if recoveryFast {
 		// 358: every persisted identity/metadata field and digest matches, so the
 		// recorded (and previously verified) output/original digests stand in for
@@ -1970,6 +2031,14 @@ func (m *Manager) recoverCommit(ctx context.Context, commit *CommitRecord, notic
 		}
 		return
 
+	case "needs_attention":
+		// 368: only reached for a previously rejected installed commit that
+		// still carries complete evidence and matched the metadata fast path.
+		if reconcileInstalled {
+			m.reconcileInstalledCommit(ctx, job, commit, targetSrc, work, targetSHA, backupNow, backupValid, notice, now)
+		}
+		return
+
 	case "replace_intent", "installed", "post_verified", "verified_installed":
 		if work != nil {
 			m.cleanupWorkTemps(work)
@@ -2022,15 +2091,19 @@ func (m *Manager) installedEvidence(ctx context.Context, commit *CommitRecord, t
 	if !isSHA256Hex(commit.OutputSHA256) || targetSHA != commit.OutputSHA256 {
 		return nil, nil, FileMeta{}, false, failf(CodeSourceChanged, "目标摘要与已安装记录不一致")
 	}
-	var outputMeta, backupMeta FileMeta
+	var outputMeta, backupMeta, originalMeta FileMeta
 	if json.Unmarshal([]byte(commit.OutputMeta), &outputMeta) != nil || outputMeta.Size <= 0 {
 		return nil, nil, FileMeta{}, false, failf(CodeRecoveryRequired, "缺少已安装目标身份记录")
 	}
+	// The recorded source mode is only used as the 360 best-effort attribute
+	// baseline for a vendor ACL/mode projection; a missing record disables the
+	// tolerance and keeps the strict output-mode comparison.
+	_ = json.Unmarshal([]byte(commit.OriginalMeta), &originalMeta)
 	targetMeta, err := m.fs.StatTarget(targetSrc)
 	if err != nil {
 		return nil, nil, FileMeta{}, true, err
 	}
-	if !sameInstalledFileMeta(targetMeta, outputMeta) {
+	if !sameInstalledTargetMeta(targetMeta, outputMeta, originalMeta) {
 		return nil, nil, FileMeta{}, false, failf(CodeSourceChanged, "正式文件身份已变化")
 	}
 	if json.Unmarshal([]byte(commit.BackupMeta), &backupMeta) != nil || backupMeta.Size <= 0 {
@@ -2133,6 +2206,13 @@ func (m *Manager) reconcileInstalledCommit(ctx context.Context, job *JobRecord, 
 	}
 	m.event(jobID, "", "post_verify", "reconciled", 0, 0)
 	notice("任务 %s 已安装对账通过：正式文件复验通过（未重建、未替换）", jobID)
+	// 368: a mode difference explained by the recorded source attribute
+	// projection is a safe, non-blocking warning on the audit trail.
+	var outputMeta FileMeta
+	if json.Unmarshal([]byte(commit.OutputMeta), &outputMeta) == nil && outputMeta.Mode != 0 &&
+		targetMeta.Mode != outputMeta.Mode {
+		m.event(jobID, "", "post_verify", "attr_best_effort_warning", 0, 0)
+	}
 	m.finishRecoveredInstalled(ctx, job, commit, targetSrc, work, targetMeta, checks, plan, now)
 }
 
