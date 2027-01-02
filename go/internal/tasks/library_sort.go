@@ -13,10 +13,12 @@ import (
 )
 
 // overviewSortEntry is one overview film candidate for the added_at sort. The
-// effective media time prefers the local file mtime, then summary.added_at,
-// then created_at; films with none of those sort to the tail.
+// effective media time prefers the recorded repair original time or local file
+// creation (birth) time, then summary.added_at, then created_at; films with
+// none of those sort to the tail.
 type overviewSortEntry struct {
 	id               string
+	filmIDs          []string
 	addedAt          string
 	summaryCreatedAt string
 	createdAtColumn  string
@@ -34,7 +36,8 @@ func overviewAddedAtEntries(ctx context.Context, conn *sql.Conn, where string, p
 		coalesce(json_extract(e.summary,'$.file_name'),''),
 		coalesce(json_extract(e.summary,'$.progress.output.save_dir'),''),
 		coalesce((SELECT json_extract(t.payload,'$.file_organizer.organized_files') FROM tasks t WHERE t.id=e.id),'[]'),
-		coalesce((SELECT json_extract(t.payload,'$.input_files') FROM tasks t WHERE t.id=e.id),'[]')
+		coalesce((SELECT json_extract(t.payload,'$.input_files') FROM tasks t WHERE t.id=e.id),'[]'),
+		coalesce(e.task_ids,'[]')
 		FROM eligible e` + where
 	rows, err := conn.QueryContext(ctx, query, params...)
 	if err != nil {
@@ -43,13 +46,15 @@ func overviewAddedAtEntries(ctx context.Context, conn *sql.Conn, where string, p
 	defer rows.Close()
 	entries := make([]overviewSortEntry, 0)
 	for rows.Next() {
-		var id, createdAtColumn, summaryCreatedAt, addedAt, inputDirectory, fileName, saveDir, organizedJSON, inputsJSON string
+		var id, createdAtColumn, summaryCreatedAt, addedAt, inputDirectory, fileName, saveDir, organizedJSON, inputsJSON, taskIDsJSON string
 		if err := rows.Scan(&id, &createdAtColumn, &summaryCreatedAt, &addedAt,
-			&inputDirectory, &fileName, &saveDir, &organizedJSON, &inputsJSON); err != nil {
+			&inputDirectory, &fileName, &saveDir, &organizedJSON, &inputsJSON, &taskIDsJSON); err != nil {
 			return nil, err
 		}
+		ids := append([]string{id}, parseStringListJSON(taskIDsJSON)...)
 		entries = append(entries, overviewSortEntry{
 			id:               id,
+			filmIDs:          UniqueStrings(ids),
 			addedAt:          addedAt,
 			summaryCreatedAt: summaryCreatedAt,
 			createdAtColumn:  createdAtColumn,
@@ -109,11 +114,11 @@ func resolveOverviewSortEntries(ctx context.Context, resolver *mediatime.Resolve
 	if len(entries) == 0 {
 		return
 	}
-	batches := make([][]string, len(entries))
+	queries := make([]mediatime.Query, len(entries))
 	for i := range entries {
-		batches[i] = entries[i].mediaPaths
+		queries[i] = mediatime.Query{IDs: entries[i].filmIDs, Paths: entries[i].mediaPaths}
 	}
-	resolved := resolver.ResolveBatch(ctx, batches)
+	resolved := resolver.ResolveQueries(ctx, queries)
 	for i := range entries {
 		if resolved[i].OK {
 			entries[i].timeNS = resolved[i].NS

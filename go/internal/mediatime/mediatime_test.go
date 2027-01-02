@@ -51,6 +51,7 @@ func TestResolvePrefersRealFileMtime(t *testing.T) {
 	want := time.Date(2026, 12, 29, 23, 57, 0, 0, time.UTC)
 	writeVideoAt(t, video, want)
 	resolver := NewResolver(t.TempDir())
+	resolver.SetStatFunc(func(string) (int64, bool) { return 0, false })
 	got := resolver.Resolve(context.Background(), []string{video})
 	if !got.OK || got.NS != want.UnixNano() {
 		t.Fatalf("resolved=%+v want %d", got, want.UnixNano())
@@ -116,6 +117,7 @@ func TestResolveUsesFnOSPathMapVariant(t *testing.T) {
 	writeVideoAt(t, hostVideo, want)
 	t.Setenv("JAVSP_FNOS_PATH_MAP", "/video="+filepath.ToSlash(root))
 	resolver := NewResolver(t.TempDir())
+	resolver.SetStatFunc(func(string) (int64, bool) { return 0, false })
 	// The task summary uses the container mount path; the host file exists.
 	got := resolver.Resolve(context.Background(), []string{"/video/film.mp4"})
 	if !got.OK || got.NS != want.UnixNano() {

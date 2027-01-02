@@ -65,6 +65,11 @@ func newMediaSortServer(t *testing.T, items []*OrderedMap, dataDir string) (*Ser
 		Clock:          clock,
 		TrustedProxies: map[string]bool{},
 	})
+	// Fixtures set file mtimes with os.Chtimes; emulating a filesystem without
+	// birth time keeps those fixtures deterministic on platforms that expose
+	// btime. Tests that exercise birth time or repair records set their own
+	// StatFunc after creating the server.
+	srv.lib.mediaResolver().SetStatFunc(func(string) (int64, bool) { return 0, false })
 	return srv, sources
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -32,6 +33,25 @@ type FileMeta struct {
 func metaFromSourceStat(stat SourceStat, sha string) FileMeta {
 	return FileMeta{Dev: stat.Dev, Ino: stat.Ino, Size: stat.Size, MTimeNS: stat.MTimeNS,
 		CTimeNS: stat.CTimeNS, Mode: stat.Mode, UID: stat.UID, GID: stat.GID, Nlink: stat.Nlink, SHA256: sha}
+}
+
+// originalMetaRecord is the persisted commits.original_meta payload. It embeds
+// the FileMeta identity snapshot used by recovery checks and adds the source's
+// pre-repair birth time (btime_ns) for the library order. Recovery decodes
+// original_meta into FileMeta, so the extra key is ignored by existing gates.
+type originalMetaRecord struct {
+	FileMeta
+	BTimeNS int64 `json:"btime_ns,omitempty"`
+}
+
+// originalMetaJSON serializes an original_meta payload, recording btimeNS when
+// a birth time was available before replacement. It never changes FileMeta.
+func originalMetaJSON(meta FileMeta, btimeNS int64) string {
+	raw, err := json.Marshal(originalMetaRecord{FileMeta: meta, BTimeNS: btimeNS})
+	if err != nil {
+		return mustJSON(meta)
+	}
+	return string(raw)
 }
 
 // sameInstalledFileMeta compares the stable identity/metadata fields of an

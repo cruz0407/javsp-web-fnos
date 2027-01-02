@@ -8,7 +8,7 @@ import (
 	"javsp-go/internal/mediatime"
 )
 
-// mediaTimeTTL bounds how long resolved local file mtimes keep the overview
+// mediaTimeTTL bounds how long resolved media creation times keep the overview
 // added_at order before a refresh re-stat the known film paths. The response
 // cache key includes entry.mediaVersion, so an order change does not reuse an
 // older serialized page.
@@ -27,9 +27,10 @@ func (l *LibraryService) mediaResolver() *mediatime.Resolver {
 	return l.mediaTimes
 }
 
-// entryMediaTimes resolves each film's local media file time (Unix seconds in
-// tsValue, matching timestampValue) and caches it on the collection entry for
-// mediaTimeTTL. Missing files stay ok=false so ordered() can fall back to
+// entryMediaTimes resolves each film's local media creation time (Unix seconds
+// in tsValue, matching timestampValue) and caches it on the collection entry
+// for mediaTimeTTL. Repaired films use the repair record's original creation
+// time; missing files stay ok=false so ordered() can fall back to
 // summary.added_at and then the legacy first-record time.
 func (l *LibraryService) entryMediaTimes(entry *collectionEntry) ([]tsValue, int) {
 	now := time.Now()
@@ -42,15 +43,15 @@ func (l *LibraryService) entryMediaTimes(entry *collectionEntry) ([]tsValue, int
 	entry.lock.Unlock()
 
 	items := entry.items
-	batches := make([][]string, len(items))
+	queries := make([]mediatime.Query, len(items))
 	for i, item := range items {
 		var paths []string
 		if i < len(entry.paths) {
 			paths = entry.paths[i]
 		}
-		batches[i] = libraryMediaCandidates(item, paths)
+		queries[i] = libraryMediaQuery(item, paths)
 	}
-	resolved := l.mediaResolver().ResolveBatch(nil, batches)
+	resolved := l.mediaResolver().ResolveQueries(nil, queries)
 	times := make([]tsValue, len(items))
 	for i, value := range resolved {
 		if value.OK {
@@ -74,6 +75,23 @@ func (l *LibraryService) entryMediaTimes(entry *collectionEntry) ([]tsValue, int
 	version := entry.mediaVersion
 	entry.lock.Unlock()
 	return times, version
+}
+
+func libraryMediaQuery(item *OrderedMap, paths []string) mediatime.Query {
+	ids := make([]string, 0, 4)
+	addID := func(value string) {
+		value = strings.TrimSpace(value)
+		if value != "" {
+			ids = append(ids, value)
+		}
+	}
+	if item != nil {
+		addID(toStringValue(mustGet(item, "id")))
+		for _, raw := range item.List("task_ids") {
+			addID(toStringValue(raw))
+		}
+	}
+	return mediatime.Query{IDs: ids, Paths: libraryMediaCandidates(item, paths)}
 }
 
 func libraryMediaCandidates(item *OrderedMap, paths []string) []string {

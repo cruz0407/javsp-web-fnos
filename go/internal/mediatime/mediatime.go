@@ -1,22 +1,29 @@
-// Package mediatime resolves local media file times for the library
-// "最近入库" (added_at) ordering. fnOS orders a media library by the media file
-// timestamp, so the overview sort prefers the real file mtime and only falls
-// back to database timestamps when no file time can be obtained.
+// Package mediatime resolves local media file creation times for the library
+// "最近入库" (added_at) ordering. fnOS orders a media library by when the media
+// file was created, so the overview sort prefers the real file birth (btime)
+// time and only falls back to modification time and database timestamps when
+// no creation time can be obtained.
 //
-// Resolution order for one film's candidate paths: a regular local file's
-// mtime (via os.Stat), then the media_index.db cached mtime (files table, then
-// media payload), then no time. Every path is an exact absolute path: relative
-// paths are resolved with filepath.Abs and lookups never match by basename, so
-// a missing or remapped path cannot pin a film to another film's timestamp.
+// Resolution order for one film: a recorded pre-repair creation time from
+// video-repair.sqlite3 when this JavSP lossless repair replaced the film's
+// file (a new inode's btime/mtime must not move the film), then a regular
+// local file's birth time (Linux statx STATX_BTIME) or mtime when the
+// filesystem has no birth time, then the media_index.db cached mtime (files
+// table, then media payload), then no time. Every path is an exact absolute
+// path: relative paths are resolved with filepath.Abs and lookups never match
+// by basename, so a missing or remapped path cannot pin a film to another
+// film's timestamp.
 //
-// Results are cached per canonical path for a short TTL so overview pages and
-// polling probes do not stat every film on every request. Directory walking is
-// never performed: only the known video paths of the matched films are probed.
+// Results are cached per canonical path and per repair record for a short TTL
+// so overview pages and polling probes do not stat every film on every
+// request. Directory walking is never performed: only the known video paths of
+// the matched films are probed, and media files are never modified.
 package mediatime
 
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -36,13 +43,40 @@ const (
 	cacheMaxEntries = 8192
 	statWorkers     = 8
 	mediaIndexChunk = 400
+
+	repairDBFileName = "video-repair.sqlite3"
+	repairMaxCommits = 10000
 )
+
+// repairOriginalTimesQuery selects commits where a lossless repair actually
+// replaced (or restored) the target. Pre-replacement attempts keep the original
+// inode and must not shadow the file's real birth time; replace_intent and
+// needs_attention are included so a crash after the atomic rename still keeps
+// the recorded pre-repair position. Newest first so the latest commit per film
+// wins.
+const repairOriginalTimesQuery = `SELECT j.film_id, c.original_meta FROM commits c JOIN jobs j ON j.id = c.job_id
+	WHERE c.original_meta <> '' AND c.phase IN ('replace_intent','installed','post_verified','verified_installed','cleanup_intent','cleanup_unknown','cleaned','rolled_back','needs_attention')
+	ORDER BY c.created_at DESC, c.job_id DESC LIMIT ?`
 
 // Time is a resolved media file timestamp in Unix nanoseconds.
 type Time struct {
 	NS int64
 	OK bool
 }
+
+// Query describes one film for time resolution: its film/task identifiers
+// (used only to match a recorded repair original time) and its ordered
+// candidate local paths.
+type Query struct {
+	IDs   []string
+	Paths []string
+}
+
+// StatFunc resolves a file's creation (birth) time in Unix nanoseconds.
+// Returning ok=false means no birth time is available for the path, so the
+// resolver falls back to the file's modification time. Tests use it to inject
+// creation times; production leaves it nil and uses the platform probe.
+type StatFunc func(path string) (ns int64, ok bool)
 
 type cacheEntry struct {
 	value   Time
@@ -60,23 +94,41 @@ type mappingPair struct {
 	host      string
 }
 
-// Resolver caches file times and reads media_index.db read-only without
-// holding a long-lived database connection.
+// Resolver caches file times and reads media_index.db and
+// video-repair.sqlite3 read-only without holding a long-lived database
+// connection.
 type Resolver struct {
-	dataDir string
-	now     func() time.Time
+	dataDir  string
+	now      func() time.Time
+	statFunc StatFunc
 
 	mu    sync.Mutex
 	cache map[string]cacheEntry
+
+	repairTimes  map[string]Time
+	repairExpiry time.Time
 }
 
-// NewResolver returns a resolver that may consult <dataDir>/media_index.db.
+// NewResolver returns a resolver that may consult <dataDir>/media_index.db and
+// <dataDir>/video-repair.sqlite3.
 func NewResolver(dataDir string) *Resolver {
 	return &Resolver{
 		dataDir: strings.TrimSpace(dataDir),
 		now:     time.Now,
 		cache:   map[string]cacheEntry{},
 	}
+}
+
+// SetStatFunc overrides the birth-time probe (tests inject creation times).
+// Passing nil restores the platform statx probe.
+func (r *Resolver) SetStatFunc(fn StatFunc) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.statFunc = fn
+	r.cache = map[string]cacheEntry{}
+	r.mu.Unlock()
 }
 
 // Invalidate drops all cached verdicts.
@@ -86,21 +138,35 @@ func (r *Resolver) Invalidate() {
 	}
 	r.mu.Lock()
 	r.cache = map[string]cacheEntry{}
+	r.repairTimes = nil
+	r.repairExpiry = time.Time{}
 	r.mu.Unlock()
 }
 
-// Resolve returns the first candidate path with a known file time.
+// Resolve returns the first candidate path with a known creation or file time.
 func (r *Resolver) Resolve(ctx context.Context, candidates []string) Time {
 	if r == nil {
 		return Time{}
 	}
-	return r.ResolveBatch(ctx, [][]string{candidates})[0]
+	return r.ResolveQueries(ctx, []Query{{Paths: candidates}})[0]
 }
 
 // ResolveBatch resolves each film's ordered candidate paths. A candidate path
 // is only used when it exactly matches a local file or a media_index row.
 func (r *Resolver) ResolveBatch(ctx context.Context, batches [][]string) []Time {
-	out := make([]Time, len(batches))
+	queries := make([]Query, len(batches))
+	for i, paths := range batches {
+		queries[i] = Query{Paths: paths}
+	}
+	return r.ResolveQueries(ctx, queries)
+}
+
+// ResolveQueries resolves each film's creation time. A film with a recorded
+// JavSP lossless-repair original time uses that pre-repair time so the new
+// inode's btime/mtime cannot move it. Other films use the first candidate path
+// matching a regular local file or a media_index row.
+func (r *Resolver) ResolveQueries(ctx context.Context, queries []Query) []Time {
+	out := make([]Time, len(queries))
 	if r == nil {
 		return out
 	}
@@ -108,6 +174,35 @@ func (r *Resolver) ResolveBatch(ctx context.Context, batches [][]string) []Time 
 		ctx = context.Background()
 	}
 	now := r.now()
+	r.mu.Lock()
+	statFn := r.statFunc
+	r.mu.Unlock()
+
+	hasIDs := false
+	for _, query := range queries {
+		if len(query.IDs) > 0 {
+			hasIDs = true
+			break
+		}
+	}
+	var repairs map[string]Time
+	if hasIDs {
+		repairs = r.repairOriginalTimes(ctx, now)
+	}
+
+	batches := make([][]string, 0, len(queries))
+	pending := make([]int, 0, len(queries))
+	for i, query := range queries {
+		if value := lookupRepairTime(repairs, query.IDs); value.OK {
+			out[i] = value
+			continue
+		}
+		pending = append(pending, i)
+		batches = append(batches, query.Paths)
+	}
+	if len(pending) == 0 {
+		return out
+	}
 	slotsByBatch := make([][]pathSlot, len(batches))
 	slotByKey := map[string]pathSlot{}
 	keys := make([]string, 0)
@@ -154,7 +249,7 @@ func (r *Resolver) ResolveBatch(ctx context.Context, batches [][]string) []Time 
 				}
 			}
 		}
-		statResults := statPaths(ctx, statList)
+		statResults := statPaths(ctx, statList, statFn)
 		unresolved := make([]string, 0)
 		for _, key := range missing {
 			slot := slotByKey[key]
@@ -205,12 +300,109 @@ func (r *Resolver) ResolveBatch(ctx context.Context, batches [][]string) []Time 
 	for i, slots := range slotsByBatch {
 		for _, slot := range slots {
 			if value := resolved[slot.key]; value.OK {
-				out[i] = value
+				out[pending[i]] = value
 				break
 			}
 		}
 	}
 	return out
+}
+
+func lookupRepairTime(repairs map[string]Time, ids []string) Time {
+	for _, raw := range ids {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			continue
+		}
+		if value, ok := repairs[id]; ok && value.OK {
+			return value
+		}
+	}
+	return Time{}
+}
+
+// repairOriginalMeta is the subset of commits.original_meta needed for the
+// library order: the pre-repair birth time when recorded (new repairs) and the
+// pre-repair mtime for records written before btime_ns existed.
+type repairOriginalMeta struct {
+	BTimeNS int64 `json:"btime_ns"`
+	MTimeNS int64 `json:"mtime_ns"`
+}
+
+func (m repairOriginalMeta) timeNS() (int64, bool) {
+	if m.BTimeNS > 0 {
+		return m.BTimeNS, true
+	}
+	if m.MTimeNS > 0 {
+		return m.MTimeNS, true
+	}
+	return 0, false
+}
+
+func (r *Resolver) repairOriginalTimes(ctx context.Context, now time.Time) map[string]Time {
+	r.mu.Lock()
+	if r.repairTimes != nil && now.Before(r.repairExpiry) {
+		cached := r.repairTimes
+		r.mu.Unlock()
+		return cached
+	}
+	r.mu.Unlock()
+	loaded := r.loadRepairOriginalTimes(ctx)
+	if ctx != nil && ctx.Err() != nil {
+		return loaded // a cancelled request must not poison the cache
+	}
+	r.mu.Lock()
+	r.repairTimes = loaded
+	r.repairExpiry = now.Add(CacheTTL)
+	r.mu.Unlock()
+	return loaded
+}
+
+func (r *Resolver) loadRepairOriginalTimes(ctx context.Context) map[string]Time {
+	found := map[string]Time{}
+	if r == nil || strings.TrimSpace(r.dataDir) == "" {
+		return found
+	}
+	dbPath := filepath.Join(r.dataDir, repairDBFileName)
+	if info, err := os.Stat(dbPath); err != nil || info.IsDir() {
+		return found
+	}
+	dsn := "file:" + filepath.ToSlash(dbPath) + "?mode=ro&_pragma=busy_timeout(1000)"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return found
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	rows, err := db.QueryContext(ctx, repairOriginalTimesQuery, repairMaxCommits)
+	if err != nil {
+		return found
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var filmID, rawMeta string
+		if scanErr := rows.Scan(&filmID, &rawMeta); scanErr != nil {
+			continue
+		}
+		filmID = strings.TrimSpace(filmID)
+		if filmID == "" {
+			continue
+		}
+		if _, exists := found[filmID]; exists {
+			continue // newest commit for this film already recorded
+		}
+		var meta repairOriginalMeta
+		if json.Unmarshal([]byte(rawMeta), &meta) != nil {
+			continue
+		}
+		if ns, ok := meta.timeNS(); ok {
+			found[filmID] = Time{NS: ns, OK: true}
+		}
+	}
+	return found
 }
 
 func makeSlot(raw string) pathSlot {
@@ -261,7 +453,7 @@ func makeSlot(raw string) pathSlot {
 	return pathSlot{key: primary, stats: stats, lookups: lookups}
 }
 
-func statPaths(ctx context.Context, paths []string) map[string]Time {
+func statPaths(ctx context.Context, paths []string, statFn StatFunc) map[string]Time {
 	results := make(map[string]Time, len(paths))
 	if len(paths) == 0 {
 		return results
@@ -279,12 +471,27 @@ func statPaths(ctx context.Context, paths []string) map[string]Time {
 		go func(i int, p string) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			if ctx == nil || ctx.Err() == nil {
-				if info, err := os.Stat(p); err == nil && info.Mode().IsRegular() {
-					if mtime := info.ModTime().UnixNano(); mtime > 0 {
-						values[i] = Time{NS: mtime, OK: true}
-					}
+			if ctx != nil && ctx.Err() != nil {
+				return
+			}
+			if statFn != nil {
+				if ns, ok := statFn(p); ok && ns > 0 {
+					values[i] = Time{NS: ns, OK: true}
+					return
 				}
+			}
+			info, err := os.Stat(p)
+			if err != nil || !info.Mode().IsRegular() {
+				return
+			}
+			if statFn == nil {
+				if ns, ok := birthTimeNS(p); ok && ns > 0 {
+					values[i] = Time{NS: ns, OK: true}
+					return
+				}
+			}
+			if mtime := info.ModTime().UnixNano(); mtime > 0 {
+				values[i] = Time{NS: mtime, OK: true}
 			}
 		}(i, p)
 	}

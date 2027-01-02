@@ -507,11 +507,15 @@ func (m *Manager) runJob(ctx context.Context, job *JobRecord) {
 		m.stopBeforeCommit(jobID, "cancel", work, nil)
 		return
 	}
+	// Capture the source's pre-repair birth time once so both the prepared and
+	// backup-ready commit rows keep it (a consecutive repair carries the
+	// already-recorded original btime forward when the preserved mtime matches).
+	originalBTimeNS := m.originalRepairBTimeNS(job, src)
 	snapshot := m.batchSnapshot(job)
 	snapshotRaw, _ := json.Marshal(snapshot)
 	commit := &CommitRecord{
 		// Before a digest exists only a disposable partial may be present.
-		JobID: jobID, Phase: "prepared", OriginalMeta: mustJSON(metaFromSourceStat(src.Stat, "")), OutputSHA256: outputSHA,
+		JobID: jobID, Phase: "prepared", OriginalMeta: originalMetaJSON(metaFromSourceStat(src.Stat, ""), originalBTimeNS), OutputSHA256: outputSHA,
 		BackupState: "none", CreatedAt: m.clock().UTC().Format(time.RFC3339),
 		PolicySnapshot: string(snapshotRaw), CheckVersion: CurrentCheckVersion,
 		ChecksJSON: string(checksRaw), PlanJSON: string(planRaw), WorkJobID: jobID,
@@ -561,7 +565,7 @@ func (m *Manager) runJob(ctx context.Context, job *JobRecord) {
 	}
 	// Persist the source digest before publishing the independently verified backup.
 	originalMeta := metaFromSourceStat(src.Stat, sourceSHA)
-	if err := m.store.UpdateCommit(jobID, map[string]any{"original_sha256": sourceSHA, "original_meta": mustJSON(originalMeta)}); err != nil {
+	if err := m.store.UpdateCommit(jobID, map[string]any{"original_sha256": sourceSHA, "original_meta": originalMetaJSON(originalMeta, originalBTimeNS)}); err != nil {
 		m.failJob(jobID, CodeStoreUnavailable, "备份摘要记账失败，原片未替换", "failed")
 		return
 	}
@@ -1357,6 +1361,39 @@ func (m *Manager) restoreJob(ctx context.Context, job *JobRecord, actorID string
 	keepBackup := true
 	_ = keepBackup
 	return map[string]any{"ok": true, "job_id": jobID, "status": "rolled_back"}, nil
+}
+
+// originalRepairBTimeNS returns the birth time persisted in
+// commits.original_meta. A consecutive repair of a file whose preserved mtime
+// still matches the previously recorded original mtime inherits that earlier
+// original btime_ns, so the film keeps its original library position instead
+// of the previous repair's new inode time.
+func (m *Manager) originalRepairBTimeNS(job *JobRecord, src *LockedSource) int64 {
+	if src == nil {
+		return 0
+	}
+	return m.inheritOriginalBTime(job, src.Stat.MTimeNS, sourceBTimeNS(src))
+}
+
+func (m *Manager) inheritOriginalBTime(job *JobRecord, srcMTimeNS, currentBTimeNS int64) int64 {
+	if currentBTimeNS <= 0 || job == nil || job.FilmID == "" || m.store == nil {
+		return currentBTimeNS
+	}
+	prev := m.store.PreviousOriginalMeta(job.FilmID, job.ID)
+	if prev == "" {
+		return currentBTimeNS
+	}
+	var prior struct {
+		BTimeNS int64 `json:"btime_ns"`
+		MTimeNS int64 `json:"mtime_ns"`
+	}
+	if json.Unmarshal([]byte(prev), &prior) != nil {
+		return currentBTimeNS
+	}
+	if prior.BTimeNS > 0 && prior.MTimeNS > 0 && prior.MTimeNS == srcMTimeNS {
+		return prior.BTimeNS
+	}
+	return currentBTimeNS
 }
 
 // sameMetaExact reports exact equality of every persisted identity and

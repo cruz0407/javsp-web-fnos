@@ -73,8 +73,9 @@ type TaskStore struct {
 	// short TTL.
 	revision atomic.Uint64
 
-	// mediaTimes resolves local media file mtimes for the overview added_at
-	// (最近入库) sort, sharing a short-TTL path cache across requests.
+	// mediaTimes resolves media creation times (and recorded repair original
+	// times) for the overview added_at (最近入库) sort, sharing a short-TTL
+	// cache across requests.
 	mediaTimes *mediatime.Resolver
 }
 
