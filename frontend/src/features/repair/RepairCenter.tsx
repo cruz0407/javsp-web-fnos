@@ -10,8 +10,8 @@ import { compatibilityPath, type VideoCompatSnapshot } from '../../video-compat'
 import {
   actionLabel, activeJobs, backupJobs, batchSummaryLabel,
   checksSummary, clearableJobs, formatBytes, formatDuration, formatTime,
-  historyJobs, isActiveJob, isUnmeasuredStage, jobIsRefreshing, newRequestId, progressLabel, queueJobs, repairActionsPath, repairClearConfirmText, repairClearPath,
-  repairClearSummary, repairJobPath, repairSettingsPath, repairsPath,
+  historyJobs, isUnmeasuredStage, jobIsRefreshing, newRequestId, progressLabel, queueJobs, repairActionsPath, repairAvailabilityNotice, repairClearConfirmText, repairClearPath,
+  repairClearSummary, repairJobPath, repairSessionPollInterval, repairSettingsPath, repairsPath,
   requiresConfirm, stageLabel, statusLabel, statusTone, type RepairClearResult, type RepairJob, type RepairJobDetail,
   type RepairBatch, type RepairsSession, yieldDetail, yieldLabel,
 } from '../../video-repair';
@@ -209,11 +209,7 @@ export function RepairCenter({ admin, compatSlot }: { admin: boolean; compatSlot
   const lastTerminal = useRef<string>('');
   const queueRef = useRef<HTMLElement>(null);
   const scrolledBatch = useRef('');
-  const session = useApi<RepairsSession>(admin ? repairsPath : null, data => {
-    if (!data) return false;
-    const hasActive = data.jobs.some(job => (isActiveJob(job) && job.status !== 'paused') || job.status === 'refresh_pending');
-    return hasActive ? 2000 : false;
-  }, 15);
+  const session = useApi<RepairsSession>(admin ? repairsPath : null, data => repairSessionPollInterval(data), 15);
   const compatibility = useApi<VideoCompatSnapshot>(admin ? compatibilityPath : null);
   const filmMeta = useMemo<FilmMetaMap>(() => {
     const map: FilmMetaMap = new Map();
@@ -355,6 +351,7 @@ export function RepairCenter({ admin, compatSlot }: { admin: boolean; compatSlot
   const emptyTitles: Record<string, string> = { history: '暂无历史任务', backups: '暂无保留的备份' };
   const orphanJobs = visibleJobs.filter(job => !batches.some(batch => batch.id === job.batch_id));
   const resources = data.resources;
+  const availabilityNotice = repairAvailabilityNotice(data);
   const setParamsSafe = (batch: string) => {
     const nextParams = new URLSearchParams(params);
     if (batch) nextParams.set('batch', batch); else nextParams.delete('batch');
@@ -368,9 +365,9 @@ export function RepairCenter({ admin, compatSlot }: { admin: boolean; compatSlot
       <strong>修复功能已被部署端强制禁用（DEPLOYMENT_DISABLED）</strong>
       <span>{data.reason || '部署端设置了 JAVSP_REPAIR_ENABLED=0；移除该强制禁用设置后，可由管理员在此开启，无需修改镜像或重新部署。'}</span>
     </div>}
-    {!data.available && data.reason_code !== 'DEPLOYMENT_DISABLED' && <div className="repair-banner repair-banner-danger" role="alert" data-repair-state="unavailable">
-      <strong>修复功能当前不可用（{data.reason_code || 'UNAVAILABLE'}）</strong>
-      <span>{data.reason || '运行环境未就绪；历史、恢复告警仍保留，禁止开启新任务。'}</span>
+    {availabilityNotice && data.reason_code !== 'DEPLOYMENT_DISABLED' && <div className="repair-banner repair-banner-danger" role="alert" data-repair-state="unavailable" data-tool-failure-kind={data.reason_kind || undefined}>
+      <strong>修复功能当前不可用（{availabilityNotice.code}）</strong>
+      <span>{availabilityNotice.detail}</span>
     </div>}
     {data.queue.recovery_notices?.map(notice => <div key={notice} className="repair-banner" role="status">{notice}</div>)}
 

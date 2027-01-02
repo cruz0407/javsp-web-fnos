@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -244,6 +246,86 @@ func TestVideoRepairAPIPermissionsCSRFAndClosedDefault(t *testing.T) {
 	resp, payload = admin.do(t, "GET", "/api/library/video-compatibility", nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("319 compatibility endpoint broken: %d %s", resp.StatusCode, payload)
+	}
+}
+
+func TestVideoRepairAPIReportsRuntimeToolRecoveryAfterRecheck(t *testing.T) {
+	t.Setenv("JAVSP_REPAIR_ENABLED", "")
+	t.Setenv("JAVSP_REPAIR_ROOT", "")
+	t.Setenv("JAVSP_REPAIR_TEST_SANDBOX", "1")
+	mediaDir := t.TempDir()
+	app := newTestApp(t)
+
+	type repairToolsTestClock struct {
+		mu  sync.Mutex
+		now time.Time
+	}
+	clock := &repairToolsTestClock{now: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
+	now := func() time.Time {
+		clock.mu.Lock()
+		defer clock.mu.Unlock()
+		return clock.now
+	}
+	advance := func(d time.Duration) {
+		clock.mu.Lock()
+		clock.now = clock.now.Add(d)
+		clock.mu.Unlock()
+	}
+	var calls atomic.Int64
+	manager := videorepair.NewManager(videorepair.Deps{
+		DataDir: t.TempDir(), Root: mediaDir, DeployGate: videorepair.DeployGateAuto,
+		MediaDirs: []string{mediaDir}, Clock: now,
+		CheckTools: func(ctx context.Context) videorepair.ToolsStatus {
+			if calls.Add(1) == 1 {
+				return videorepair.ToolsStatus{Available: false, ReasonCode: videorepair.CodeToolUnavailable,
+					Reason: "修复工具检查超时：ffmpeg", ReasonKind: videorepair.ToolFailureTimeout, FailedTool: "ffmpeg"}
+			}
+			return videorepair.ToolsStatus{Available: true, Versions: videorepair.ToolVersions{
+				FFmpeg: "ffmpeg version 8.0", FFprobe: "ffprobe version 8.0", Mkvmerge: "mkvmerge v104.0",
+			}}
+		},
+	})
+	manager.Start(context.Background())
+	t.Cleanup(manager.Close)
+	app.VideoRepair = manager
+	server := httptest.NewServer(app.Handler)
+	defer server.Close()
+	admin := login(t, server.URL)
+
+	resp, payload := admin.do(t, "GET", "/api/library/video-repairs", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET root = %d %s", resp.StatusCode, payload)
+	}
+	root := decodeRepairBody(t, payload)
+	if root["available"] != false || root["reason_code"] != "TOOLS_UNAVAILABLE" ||
+		root["reason_kind"] != "timeout" || root["failed_tool"] != "ffmpeg" {
+		t.Fatalf("startup failure payload = %v", root)
+	}
+	if strings.Contains(string(payload), mediaDir) {
+		t.Fatalf("repair API leaked media root path: %s", payload)
+	}
+	// Inside the failure backoff no extra probe is spawned.
+	advance(2 * time.Second)
+	resp, payload = admin.do(t, "GET", "/api/library/video-repairs", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET root inside backoff = %d %s", resp.StatusCode, payload)
+	}
+	if root = decodeRepairBody(t, payload); root["available"] != false || calls.Load() != 1 {
+		t.Fatalf("inside backoff root=%v calls=%d", root["available"], calls.Load())
+	}
+	// Once backoff elapses, refreshing the center re-probes and shows recovery
+	// without restarting the container.
+	advance(time.Second)
+	resp, payload = admin.do(t, "GET", "/api/library/video-repairs", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET root after recheck = %d %s", resp.StatusCode, payload)
+	}
+	root = decodeRepairBody(t, payload)
+	if root["available"] != true || root["reason_code"] != "" || root["reason_kind"] != "" || root["failed_tool"] != "" {
+		t.Fatalf("recovered payload = %v", root)
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("CheckTools calls = %d, want 2", calls.Load())
 	}
 }
 

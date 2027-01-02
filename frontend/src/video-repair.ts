@@ -100,6 +100,7 @@ export type RepairDeployment = {
 
 export type RepairsSession = {
   available: boolean; reason_code?: string; reason?: string;
+  reason_kind?: string; failed_tool?: string;
   deployment?: RepairDeployment;
   policy: RepairPolicy; resources: RepairResources; hardware: HardwareCaps;
   queue: RepairQueue; batches: RepairBatch[]; jobs: RepairJob[]; next_cursor?: string;
@@ -482,6 +483,28 @@ export function waitReasonText(session?: RepairsSession): string {
   if (!session) return '';
   if (!session.available) return session.reason || '修复功能当前不可用';
   return session.queue?.wait_reason || '';
+}
+
+// 355: unavailable banner view derived from the latest API snapshot. Once a
+// runtime tool recheck recovers, the refetched session hides the banner without
+// any page reload.
+export function repairAvailabilityNotice(session?: Pick<RepairsSession, 'available' | 'reason_code' | 'reason' | 'reason_kind' | 'failed_tool'>): { code: string; detail: string } | null {
+  if (!session || session.available) return null;
+  return {
+    code: session.reason_code || 'UNAVAILABLE',
+    detail: session.reason || '运行环境未就绪；历史、恢复告警仍保留，禁止开启新任务。',
+  };
+}
+
+// 355: poll cadence for the repair center session. Active jobs keep the live
+// progress cadence; a TOOLS_UNAVAILABLE state gets a bounded retry poll so a
+// runtime recovery surfaces in the UI; healthy idle stays silent.
+export function repairSessionPollInterval(data?: Pick<RepairsSession, 'available' | 'reason_code' | 'jobs'>): number | false {
+  if (!data) return false;
+  const hasActive = (data.jobs || []).some(job => (isActiveJob(job) && job.status !== 'paused') || job.status === 'refresh_pending');
+  if (hasActive) return 2000;
+  if (!data.available && data.reason_code === 'TOOLS_UNAVAILABLE') return 5000;
+  return false;
 }
 
 export function activeJobs(jobs: RepairJob[]): RepairJob[] {

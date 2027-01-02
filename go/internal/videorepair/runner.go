@@ -57,12 +57,27 @@ type ToolVersions struct {
 	Mkvmerge string `json:"mkvmerge"`
 }
 
+// ToolFailureKind is a safe, stable classification of why the runtime tool
+// check failed. It never carries a path, raw environment value or tool output.
+type ToolFailureKind string
+
+const (
+	ToolFailureMissing ToolFailureKind = "missing"
+	ToolFailureStart   ToolFailureKind = "start_failed"
+	ToolFailureTimeout ToolFailureKind = "timeout"
+	ToolFailureExit    ToolFailureKind = "exit_error"
+	ToolFailureVersion ToolFailureKind = "version_invalid"
+	ToolFailureOutput  ToolFailureKind = "output_invalid"
+)
+
 // ToolsStatus is the runtime capability gate (plan §2.4).
 type ToolsStatus struct {
-	Available  bool         `json:"available"`
-	ReasonCode Code         `json:"reason_code,omitempty"`
-	Reason     string       `json:"reason,omitempty"`
-	Versions   ToolVersions `json:"versions"`
+	Available  bool            `json:"available"`
+	ReasonCode Code            `json:"reason_code,omitempty"`
+	Reason     string          `json:"reason,omitempty"`
+	ReasonKind ToolFailureKind `json:"reason_kind,omitempty"`
+	FailedTool string          `json:"failed_tool,omitempty"`
+	Versions   ToolVersions    `json:"versions"`
 }
 
 // ExecSpec is one fixed-argv external tool invocation.
@@ -78,14 +93,14 @@ type ExecSpec struct {
 
 // Handshake is the launcher's observed state for one child process.
 type Handshake struct {
-	Nice       int               `json:"nice,omitempty"`
-	IOPrio     int               `json:"ioprio,omitempty"`
-	NiceState  string            `json:"nice_state,omitempty"`
-	IOPrioState string           `json:"ioprio_state,omitempty"`
-	Cgroup     string            `json:"cgroup,omitempty"`
-	CPUWeight  string            `json:"cpu_weight,omitempty"`
-	IOWeight   string            `json:"io_weight,omitempty"`
-	Errors     map[string]string `json:"errors,omitempty"`
+	Nice        int               `json:"nice,omitempty"`
+	IOPrio      int               `json:"ioprio,omitempty"`
+	NiceState   string            `json:"nice_state,omitempty"`
+	IOPrioState string            `json:"ioprio_state,omitempty"`
+	Cgroup      string            `json:"cgroup,omitempty"`
+	CPUWeight   string            `json:"cpu_weight,omitempty"`
+	IOWeight    string            `json:"io_weight,omitempty"`
+	Errors      map[string]string `json:"errors,omitempty"`
 }
 
 // ExecProc is a started child process (possibly a process group leader).
@@ -134,15 +149,32 @@ type Runner struct {
 	mu       sync.RWMutex
 	policy   Policy
 	versions ToolVersions
+	toolsOK  bool
 	hwMu     sync.Mutex
 	hwCaps   *HWCaps
+
+	// checkMu serializes direct runtime capability checks so concurrent
+	// callers never spawn duplicate version probes.
+	checkMu sync.Mutex
+
+	// Bounded tool-check policy (overridable in tests within this package).
+	toolAttemptTimeout time.Duration
+	toolCheckBudget    time.Duration
+	toolRetryDelay     time.Duration
+	toolTerminateGrace time.Duration
 }
 
 func NewRunner(paths ToolPaths, launcher Launcher) *Runner {
 	if launcher == nil {
 		launcher = NewPlatformLauncher()
 	}
-	return &Runner{Paths: paths, Launcher: launcher, policy: DefaultPolicy()}
+	return &Runner{
+		Paths: paths, Launcher: launcher, policy: DefaultPolicy(),
+		toolAttemptTimeout: toolCheckAttemptTimeout,
+		toolCheckBudget:    toolCheckTotalBudget,
+		toolRetryDelay:     toolCheckRetryDelay,
+		toolTerminateGrace: toolCheckTerminateGrace,
+	}
 }
 
 func (r *Runner) SetPolicy(policy Policy) {
@@ -198,19 +230,20 @@ type Progress struct {
 
 // RunSpec describes one tool run. Callers build fixed argv arrays only.
 type RunSpec struct {
-	Tool         string
-	Args         []string
-	Dir          string
-	ExtraFiles   []*os.File
-	Stage        string
-	ProgressKind string // "ffmpeg" | "mkvmerge" | ""
-	TotalFrames  int64
-	Stagnation   time.Duration
-	Capture      bool
-	MaxCapture   int64
-	MaxStderr    int
-	OnProgress   func(Progress)
-	OnLine       func(line []byte) error
+	Tool           string
+	Args           []string
+	Dir            string
+	ExtraFiles     []*os.File
+	Stage          string
+	ProgressKind   string // "ffmpeg" | "mkvmerge" | ""
+	TotalFrames    int64
+	Stagnation     time.Duration
+	Capture        bool
+	MaxCapture     int64
+	MaxStderr      int
+	TerminateGrace time.Duration // wait before SIGKILL after cancellation; 0 => 6s
+	OnProgress     func(Progress)
+	OnLine         func(line []byte) error
 }
 
 // RunResult is the bounded outcome of a tool invocation.
@@ -241,6 +274,10 @@ func (r *Runner) Run(ctx context.Context, spec RunSpec) (RunResult, error) {
 	maxCapture := spec.MaxCapture
 	if maxCapture <= 0 {
 		maxCapture = 4 << 20
+	}
+	terminateGrace := spec.TerminateGrace
+	if terminateGrace <= 0 {
+		terminateGrace = 6 * time.Second
 	}
 	policy := r.Policy()
 	low := policy.Priority == "low"
@@ -361,7 +398,7 @@ func (r *Runner) Run(ctx context.Context, spec RunSpec) (RunResult, error) {
 			proc.Terminate()
 			select {
 			case <-waitCh:
-			case <-time.After(6 * time.Second):
+			case <-time.After(terminateGrace):
 				proc.Kill()
 				<-waitCh
 			}
@@ -372,7 +409,7 @@ func (r *Runner) Run(ctx context.Context, spec RunSpec) (RunResult, error) {
 				proc.Terminate()
 				select {
 				case <-waitCh:
-				case <-time.After(6 * time.Second):
+				case <-time.After(terminateGrace):
 					proc.Kill()
 					<-waitCh
 				}
@@ -561,80 +598,265 @@ func (r *Runner) pumpMkvmerge(reader io.Reader, spec RunSpec, capture *bytes.Buf
 	}
 }
 
-// CheckTools runs the short-timeout runtime capability gate. It requires the
-// pinned mkvmerge v104.0 and working ffmpeg/ffprobe; missing tools disable new
-// jobs but never panic or silently install anything.
+// Bounded runtime tool-check policy. Each tool gets its own attempt timeout
+// and one finite retry for transient failures (timeout/nonzero exit/start
+// failure), so one unresponsive binary cannot consume the whole budget or
+// starve the remaining tools. Missing binaries and version mismatches fail
+// fast without retrying.
+const (
+	toolCheckAttemptTimeout = 2 * time.Second
+	toolCheckTotalBudget    = 8 * time.Second
+	toolCheckRetryDelay     = 150 * time.Millisecond
+	toolCheckTerminateGrace = 500 * time.Millisecond
+	toolCheckMaxAttempts    = 2
+)
+
+type toolCheckFailure struct {
+	tool   string
+	reason string
+	kind   ToolFailureKind
+}
+
+func (f *toolCheckFailure) status(versions ToolVersions) ToolsStatus {
+	return ToolsStatus{
+		Available: false, ReasonCode: CodeToolUnavailable, Reason: f.reason,
+		ReasonKind: f.kind, FailedTool: f.tool, Versions: versions,
+	}
+}
+
+func firstNonEmptyLine(raw []byte) string {
+	for _, line := range strings.Split(string(raw), "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
+}
+
+func waitToolRetry(ctx context.Context, delay time.Duration) bool {
+	if delay <= 0 {
+		return ctx.Err() == nil
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+func (r *Runner) hasHardwareCaps() bool {
+	r.hwMu.Lock()
+	defer r.hwMu.Unlock()
+	return r.hwCaps != nil
+}
+
+// classifyToolStartError maps a launcher/start error to a safe category. It
+// intentionally inspects only sentinel errors, never raw error strings.
+func classifyToolStartError(tool string, err error) (*toolCheckFailure, bool) {
+	switch {
+	case errors.Is(err, os.ErrNotExist), errors.Is(err, exec.ErrNotFound):
+		return &toolCheckFailure{tool: tool, reason: "缺少修复工具：" + tool, kind: ToolFailureMissing}, false
+	case errors.Is(err, os.ErrPermission):
+		return &toolCheckFailure{tool: tool, reason: "修复工具无法启动：" + tool + "（权限不足或不可执行）", kind: ToolFailureStart}, false
+	default:
+		return &toolCheckFailure{tool: tool, reason: "修复工具启动失败：" + tool, kind: ToolFailureStart}, true
+	}
+}
+
+// classifyToolExit maps a nonzero version-probe exit to a safe category.
+func (r *Runner) classifyToolExit(tool, path string, code int) (*toolCheckFailure, bool) {
+	switch code {
+	case 126:
+		// Internal launcher refused the fixed config/path (deterministic).
+		return &toolCheckFailure{tool: tool, reason: "修复工具无法启动：" + tool + "（启动配置失败）", kind: ToolFailureStart}, false
+	case 127:
+		// Linux launcher helper exec failed: distinguish a missing file from
+		// a present-but-not-executable binary so the user gets the right hint.
+		if path != "" {
+			if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+				return &toolCheckFailure{tool: tool, reason: "缺少修复工具：" + tool, kind: ToolFailureMissing}, false
+			} else if err != nil && errors.Is(err, os.ErrPermission) {
+				return &toolCheckFailure{tool: tool, reason: "修复工具无法启动：" + tool + "（权限不足或不可执行）", kind: ToolFailureStart}, false
+			} else if err == nil {
+				return &toolCheckFailure{tool: tool, reason: "修复工具启动失败：" + tool + "（执行失败）", kind: ToolFailureStart}, true
+			}
+		}
+		return &toolCheckFailure{tool: tool, reason: "缺少修复工具：" + tool, kind: ToolFailureMissing}, false
+	default:
+		return &toolCheckFailure{tool: tool, reason: fmt.Sprintf("修复工具退出异常：%s（退出码 %d）", tool, code), kind: ToolFailureExit}, true
+	}
+}
+
+// checkToolVersion runs one tool version probe with an independent attempt
+// timeout and at most one retry for transient failures.
+func (r *Runner) checkToolVersion(ctx context.Context, tool string, args []string) (string, *toolCheckFailure) {
+	attemptTimeout := r.toolAttemptTimeout
+	if attemptTimeout <= 0 {
+		attemptTimeout = toolCheckAttemptTimeout
+	}
+	retryDelay := r.toolRetryDelay
+	if retryDelay < 0 {
+		retryDelay = 0
+	}
+	grace := r.toolTerminateGrace
+	if grace <= 0 {
+		grace = toolCheckTerminateGrace
+	}
+	path := r.pathFor(tool)
+	var last *toolCheckFailure
+	for attempt := 0; attempt < toolCheckMaxAttempts; attempt++ {
+		if attempt > 0 {
+			if !waitToolRetry(ctx, retryDelay) {
+				return "", &toolCheckFailure{tool: tool, reason: "修复工具检查超时：" + tool, kind: ToolFailureTimeout}
+			}
+		}
+		attemptCtx, cancel := context.WithTimeout(ctx, attemptTimeout)
+		res, err := r.Run(attemptCtx, RunSpec{
+			Tool: tool, Args: args, Capture: true, MaxCapture: 64 << 10,
+			Stagnation: attemptTimeout, MaxStderr: 4 << 10, TerminateGrace: grace,
+		})
+		attemptDeadline := errors.Is(attemptCtx.Err(), context.DeadlineExceeded)
+		attemptCanceled := errors.Is(attemptCtx.Err(), context.Canceled)
+		cancel()
+		if err == nil {
+			if res.ExitCode == 0 {
+				first := firstNonEmptyLine(res.Stdout)
+				if first == "" {
+					return "", &toolCheckFailure{tool: tool, reason: "修复工具版本读取失败：" + tool, kind: ToolFailureOutput}
+				}
+				return first, nil
+			}
+			fail, retry := r.classifyToolExit(tool, path, res.ExitCode)
+			last = fail
+			if !retry {
+				return "", fail
+			}
+			if ctx.Err() != nil {
+				return "", &toolCheckFailure{tool: tool, reason: "修复工具检查超时：" + tool, kind: ToolFailureTimeout}
+			}
+			continue
+		}
+		// err != nil
+		if attemptDeadline || errors.Is(err, context.DeadlineExceeded) {
+			last = &toolCheckFailure{tool: tool, reason: "修复工具检查超时：" + tool, kind: ToolFailureTimeout}
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return "", last
+			}
+			continue
+		}
+		if attemptCanceled || errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
+			return "", &toolCheckFailure{tool: tool, reason: "修复工具检查已取消：" + tool, kind: ToolFailureTimeout}
+		}
+		fail, retry := classifyToolStartError(tool, err)
+		last = fail
+		if !retry {
+			return "", fail
+		}
+		if ctx.Err() != nil {
+			return "", &toolCheckFailure{tool: tool, reason: "修复工具检查超时：" + tool, kind: ToolFailureTimeout}
+		}
+	}
+	if last == nil {
+		last = &toolCheckFailure{tool: tool, reason: "修复工具启动失败：" + tool, kind: ToolFailureStart}
+	}
+	return "", last
+}
+
+func validateToolVersion(tool, first string) *toolCheckFailure {
+	switch tool {
+	case "ffmpeg":
+		if !strings.Contains(strings.ToLower(first), "ffmpeg version") {
+			return &toolCheckFailure{tool: tool, reason: "ffmpeg 版本输出异常", kind: ToolFailureVersion}
+		}
+	case "ffprobe":
+		if !strings.Contains(strings.ToLower(first), "ffprobe version") {
+			return &toolCheckFailure{tool: tool, reason: "ffprobe 版本输出异常", kind: ToolFailureVersion}
+		}
+	case "mkvmerge":
+		if !strings.Contains(first, "mkvmerge v104.0") {
+			return &toolCheckFailure{tool: tool, reason: "mkvmerge 版本不是锁定的 v104.0", kind: ToolFailureVersion}
+		}
+	}
+	return nil
+}
+
+// CheckTools runs the bounded runtime capability gate. It requires the pinned
+// mkvmerge v104.0 and working ffmpeg/ffprobe; missing tools disable new jobs
+// but never panic or silently install anything. Every tool is checked
+// independently with its own attempt timeout and one finite retry, so a
+// transient startup failure is reported as a retryable category rather than a
+// permanent state.
 func (r *Runner) CheckTools(ctx context.Context) ToolsStatus {
-	status := ToolsStatus{}
-	checkCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	r.checkMu.Lock()
+	defer r.checkMu.Unlock()
+
+	budget := r.toolCheckBudget
+	if budget <= 0 {
+		budget = toolCheckTotalBudget
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
-	type check struct {
+
+	checks := []struct {
 		tool string
 		args []string
-		key  string
+	}{
+		{"ffmpeg", []string{"-version"}},
+		{"ffprobe", []string{"-version"}},
+		{"mkvmerge", []string{"--version"}},
 	}
-	checks := []check{
-		{"ffmpeg", []string{"-version"}, "ffmpeg"},
-		{"ffprobe", []string{"-version"}, "ffprobe"},
-		{"mkvmerge", []string{"--version"}, "mkvmerge"},
-	}
+	status := ToolsStatus{}
+	var firstFailure *toolCheckFailure
 	for _, item := range checks {
 		path := r.pathFor(item.tool)
 		if path == "" {
-			status.ReasonCode = CodeToolUnavailable
-			status.Reason = "缺少修复工具：" + item.tool
-			return status
-		}
-		res, err := r.Run(checkCtx, RunSpec{
-			Tool: item.tool, Args: item.args, Capture: true, MaxCapture: 64 << 10,
-			Stagnation: 5 * time.Second, MaxStderr: 4 << 10,
-		})
-		if err != nil || res.ExitCode != 0 {
-			status.ReasonCode = CodeToolUnavailable
-			status.Reason = "修复工具启动失败：" + item.tool
-			return status
-		}
-		first := ""
-		for _, line := range strings.Split(string(res.Stdout), "\n") {
-			if strings.TrimSpace(line) != "" {
-				first = strings.TrimSpace(line)
-				break
+			if firstFailure == nil {
+				firstFailure = &toolCheckFailure{tool: item.tool, reason: "缺少修复工具：" + item.tool, kind: ToolFailureMissing}
 			}
+			continue
 		}
-		if first == "" {
-			status.ReasonCode = CodeToolUnavailable
-			status.Reason = "修复工具版本读取失败：" + item.tool
-			return status
+		first, fail := r.checkToolVersion(checkCtx, item.tool, item.args)
+		if fail == nil {
+			fail = validateToolVersion(item.tool, first)
 		}
-		switch item.key {
+		if fail != nil {
+			if firstFailure == nil {
+				firstFailure = fail
+			}
+			continue
+		}
+		switch item.tool {
 		case "ffmpeg":
 			status.Versions.FFmpeg = first
-			if !strings.Contains(strings.ToLower(first), "ffmpeg version") {
-				status.ReasonCode = CodeToolUnavailable
-				status.Reason = "ffmpeg 版本输出异常"
-				return status
-			}
 		case "ffprobe":
 			status.Versions.FFprobe = first
-			if !strings.Contains(strings.ToLower(first), "ffprobe version") {
-				status.ReasonCode = CodeToolUnavailable
-				status.Reason = "ffprobe 版本输出异常"
-				return status
-			}
 		case "mkvmerge":
 			status.Versions.Mkvmerge = first
-			if !strings.Contains(first, "mkvmerge v104.0") {
-				status.ReasonCode = CodeToolUnavailable
-				status.Reason = "mkvmerge 版本不是锁定的 v104.0"
-				return status
-			}
 		}
+	}
+	if firstFailure != nil {
+		r.mu.Lock()
+		r.toolsOK = false
+		r.mu.Unlock()
+		return firstFailure.status(status.Versions)
 	}
 	status.Available = true
 	r.mu.Lock()
+	wasOK := r.toolsOK
 	r.versions = status.Versions
+	r.toolsOK = true
 	r.mu.Unlock()
-	r.RefreshHardware(checkCtx)
+	// Re-probe hardware on first success or recovery, not on every healthy
+	// runtime cache refresh, to avoid extra ffmpeg/vainfo forks while healthy.
+	if !wasOK || !r.hasHardwareCaps() {
+		r.RefreshHardware(checkCtx)
+	}
 	return status
 }
 

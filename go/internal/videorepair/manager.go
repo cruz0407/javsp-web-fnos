@@ -35,7 +35,10 @@ type Deps struct {
 	IndexedPaths func() []string
 	Tools        ToolPaths
 	ToolsStatus  *ToolsStatus // test override; nil => real CheckTools
-	Clock        func() time.Time
+	// CheckTools is an optional test seam for the runtime capability gate;
+	// nil uses the Runner's real CheckTools.
+	CheckTools func(ctx context.Context) ToolsStatus
+	Clock      func() time.Time
 	// ResolveFilm maps a film_id to its indexed local video path + aliases.
 	ResolveFilm func(ctx context.Context, filmID string) (*FilmTarget, error)
 	// RefreshTarget forces a fresh Analyze of the replaced path, updates all
@@ -75,8 +78,12 @@ type Manager struct {
 	deployGate DeployGate
 	root       string
 	rootSource string
-	tools      ToolsStatus
 	clock      func() time.Time
+
+	toolsMu        sync.RWMutex
+	tools          ToolsStatus
+	toolsNextCheck time.Time
+	toolsCheckMu   sync.Mutex
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -135,25 +142,25 @@ func NewManager(deps Deps) *Manager {
 // the single background queue worker.
 func (m *Manager) Start(ctx context.Context) {
 	if m.store == nil {
-		m.tools = ToolsStatus{Available: false, ReasonCode: CodeStoreUnavailable, Reason: "修复数据库不可用"}
+		m.setToolsStatus(ToolsStatus{Available: false, ReasonCode: CodeStoreUnavailable, Reason: "修复数据库不可用"})
 		return
 	}
 	if m.deployGate == DeployGateForceOff {
 		// Explicit deployment kill switch (JAVSP_REPAIR_ENABLED=0): never spawn
 		// tools or touch media. Still inspect unfinished commits so the admin
 		// sees a warning.
-		m.tools = ToolsStatus{Available: false, ReasonCode: CodeDeploymentDisabled,
-			Reason: "修复功能已被部署端强制禁用（JAVSP_REPAIR_ENABLED=0）"}
+		m.setToolsStatus(ToolsStatus{Available: false, ReasonCode: CodeDeploymentDisabled,
+			Reason: "修复功能已被部署端强制禁用（JAVSP_REPAIR_ENABLED=0）"})
 		m.inspectPendingWithoutWrites()
 		m.wg.Add(1)
 		go m.workerLoop()
 		return
 	}
 	if m.deps.ToolsStatus != nil {
-		m.tools = *m.deps.ToolsStatus
+		m.setToolsStatus(*m.deps.ToolsStatus)
 	} else {
-		checkCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		m.tools = m.runner.CheckTools(checkCtx)
+		checkCtx, cancel := context.WithTimeout(ctx, toolsStartCheckTimeout)
+		m.setToolsStatus(m.runToolsCheck(checkCtx))
 		cancel()
 	}
 	m.recoverCommitted(ctx)
@@ -209,6 +216,88 @@ func (m *Manager) wakeWorker() {
 // Availability / policy / resources / hardware
 // ---------------------------------------------------------------------------
 
+// Runtime tool recheck policy. Startup still probes immediately; failures are
+// retried at runtime after a short backoff (single-flight, bounded check), and
+// healthy results are cached for a longer TTL so normal operation does not
+// fork tools repeatedly.
+const (
+	toolsSuccessTTL          = 30 * time.Second
+	toolsFailureBackoff      = 3 * time.Second
+	toolsRuntimeCheckTimeout = 6 * time.Second
+	toolsStartCheckTimeout   = 10 * time.Second
+)
+
+func (m *Manager) toolsRecheckEnabled() bool {
+	if m.deps.ToolsStatus != nil && m.deps.CheckTools == nil {
+		return false
+	}
+	return true
+}
+
+func (m *Manager) runToolsCheck(ctx context.Context) ToolsStatus {
+	if m.deps.CheckTools != nil {
+		return m.deps.CheckTools(ctx)
+	}
+	if m.runner == nil {
+		return ToolsStatus{Available: false, ReasonCode: CodeToolUnavailable,
+			Reason: "修复工具链未就绪", ReasonKind: ToolFailureStart}
+	}
+	return m.runner.CheckTools(ctx)
+}
+
+func (m *Manager) setToolsStatus(status ToolsStatus) {
+	now := m.clock()
+	next := now.Add(toolsFailureBackoff)
+	if status.Available {
+		next = now.Add(toolsSuccessTTL)
+	}
+	m.toolsMu.Lock()
+	m.tools = status
+	m.toolsNextCheck = next
+	m.toolsMu.Unlock()
+}
+
+func (m *Manager) toolsSnapshot() ToolsStatus {
+	m.toolsMu.RLock()
+	defer m.toolsMu.RUnlock()
+	return m.tools
+}
+
+// refreshToolsIfNeeded re-runs CheckTools at runtime after the failure
+// backoff or success TTL has elapsed. Concurrent callers serialize on
+// toolsCheckMu so only one probe runs; the others see the refreshed schedule.
+func (m *Manager) refreshToolsIfNeeded() {
+	if !m.toolsRecheckEnabled() || m.deployGate == DeployGateForceOff || m.store == nil || m.storeErr != nil {
+		return
+	}
+	if m.ctx != nil && m.ctx.Err() != nil {
+		return
+	}
+	m.toolsCheckMu.Lock()
+	defer m.toolsCheckMu.Unlock()
+	snapshot := m.toolsSnapshot()
+	m.toolsMu.RLock()
+	next := m.toolsNextCheck
+	m.toolsMu.RUnlock()
+	now := m.clock()
+	if !next.IsZero() {
+		if now.Before(next) {
+			return
+		}
+	} else if snapshot.Available {
+		// A directly injected healthy status without a schedule stays fresh.
+		return
+	}
+	parent := m.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	checkCtx, cancel := context.WithTimeout(parent, toolsRuntimeCheckTimeout)
+	fresh := m.runToolsCheck(checkCtx)
+	cancel()
+	m.setToolsStatus(fresh)
+}
+
 // Availability explains whether new repair work is possible right now.
 func (m *Manager) Availability() (bool, Code, string) {
 	if m.deployGate == DeployGateForceOff {
@@ -217,9 +306,11 @@ func (m *Manager) Availability() (bool, Code, string) {
 	if m.store == nil || m.storeErr != nil {
 		return false, CodeStoreUnavailable, "修复数据库不可用，需人工恢复"
 	}
-	if !m.tools.Available {
-		if m.tools.ReasonCode != "" {
-			return false, m.tools.ReasonCode, m.tools.Reason
+	m.refreshToolsIfNeeded()
+	tools := m.toolsSnapshot()
+	if !tools.Available {
+		if tools.ReasonCode != "" {
+			return false, tools.ReasonCode, tools.Reason
 		}
 		return false, CodeToolUnavailable, "修复工具链未就绪"
 	}
@@ -1103,6 +1194,7 @@ func (m *Manager) Snapshot(ctx context.Context, actorID, batchID, status, cursor
 		limit = 30
 	}
 	available, code, reason := m.Availability()
+	tools := m.toolsSnapshot()
 	policy, _ := m.store.Policy()
 	batchList, err := m.store.ListBatches(50)
 	if err != nil {
@@ -1155,6 +1247,7 @@ func (m *Manager) Snapshot(ctx context.Context, actorID, batchID, status, cursor
 	}
 	return map[string]any{
 		"available": available, "reason_code": string(code), "reason": reason,
+		"reason_kind": string(tools.ReasonKind), "failed_tool": tools.FailedTool,
 		"deployment": m.Deployment(),
 		"policy":     policy, "resources": m.Resources(), "hardware": m.Hardware(),
 		"queue": queue, "batches": batchViews, "jobs": jobViews, "next_cursor": next,

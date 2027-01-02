@@ -354,4 +354,7 @@ func TestCheckToolsFailsClosedWhenMissing(t *testing.T) {
 	if status.Available || status.ReasonCode == "" || status.Reason == "" {
 		t.Fatalf("missing tools must fail closed: %+v", status)
 	}
+	if status.ReasonKind != ToolFailureMissing || status.FailedTool != "ffmpeg" {
+		t.Fatalf("missing tools must be classified safely: %+v", status)
+	}
 }

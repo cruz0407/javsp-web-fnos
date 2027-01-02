@@ -4,8 +4,8 @@ import {
   actionLabel, activeJobs, backupJobs, batchSummaryLabel, capacityLabel, checksSummary, clearableJobs,
   eligibleBytes, eligibleItems, formatBytes, formatDuration, groupPreviewByRate,
   groupPreviewRatesByDisplay, hardwareDecodeLabel, deploymentGateLabel, hardwareEncodeLabel,
-  historyJobs, isActiveJob, newRequestId, queueJobs, rateFpsLabel, repairClearConfirmText,
-  repairClearSummary, repairConfirmationFields,
+  historyJobs, isActiveJob, newRequestId, queueJobs, rateFpsLabel, repairAvailabilityNotice, repairClearConfirmText,
+  repairClearSummary, repairConfirmationFields, repairSessionPollInterval,
   repairConsentText, repairDefaultNotice, repairDeploymentSummary, repairRetainNotice,
   isUnmeasuredStage, progressLabel, repairRootSourceLabel, requiresConfirm, resourceLines, skippedItems, stageLabel, statusLabel,
   statusTone, waitReasonText, yieldDetail, yieldLabel, type RepairClearResult, type RepairJob, type RepairPreview, type RepairResources, type RepairsSession,
@@ -235,6 +235,31 @@ test('327 deployment status labels distinguish UI control, explicit allow and ki
   } as unknown as RepairsSession);
   assert.match(summary, /管理员中心控制/);
   assert.match(summary, /自动推导（媒体目录）/);
+});
+
+test('355 TOOLS_UNAVAILABLE notice and poll reflect runtime recheck recovery', () => {
+  const unavailable = {
+    available: false, reason_code: 'TOOLS_UNAVAILABLE', reason_kind: 'timeout',
+    failed_tool: 'ffmpeg', reason: '修复工具检查超时：ffmpeg', jobs: [],
+  } as unknown as RepairsSession;
+  assert.deepEqual(repairAvailabilityNotice(unavailable), { code: 'TOOLS_UNAVAILABLE', detail: '修复工具检查超时：ffmpeg' });
+  assert.equal(repairSessionPollInterval(unavailable), 5000);
+  // After the backend runtime recheck succeeds, the next API payload clears the
+  // banner and stops the idle retry poll without a page reload.
+  const recovered = { available: true, jobs: [] } as unknown as RepairsSession;
+  assert.equal(repairAvailabilityNotice(recovered), null);
+  assert.equal(repairSessionPollInterval(recovered), false);
+  const active = {
+    available: true,
+    jobs: [{
+      id: 'j1', batch_id: 'b1', film_id: 'f1', version: 1, status: 'running', stage: '', stage_done: 0, stage_total: 0,
+      stage_pct: 0, overall_pct: 0, attempt: 1, code: '', backup_state: 'none', allowed_actions: [],
+    }],
+  } as unknown as RepairsSession;
+  assert.equal(repairSessionPollInterval(active), 2000);
+  const deployment = { available: false, reason_code: 'DEPLOYMENT_DISABLED', reason: '强制禁用', jobs: [] } as unknown as RepairsSession;
+  assert.deepEqual(repairAvailabilityNotice(deployment), { code: 'DEPLOYMENT_DISABLED', detail: '强制禁用' });
+  assert.equal(repairSessionPollInterval(deployment), false);
 });
 
 test('343: clear-list selection only matches terminal jobs without retained backups', () => {
