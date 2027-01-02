@@ -181,6 +181,13 @@ type App struct {
 	cancellingMu sync.Mutex
 	cancelling   map[string]time.Time
 
+	// previewSteps holds the internal local preview steps of running scrape
+	// primary tasks, keyed by task id (364: one step per task, never a separate
+	// task/card; started in onTaskStart, joined in onTaskFinish, released in
+	// onTaskStop).
+	previewStepsMu sync.Mutex
+	previewSteps   map[string]*scrapePreviewStep
+
 	// previewRecoveryStop bounds the delayed retries for preview recovery when
 	// the media mount is not ready at startup (271 06).
 	previewRecoveryMu     sync.Mutex
@@ -458,7 +465,13 @@ func New(opts Options) (*App, error) {
 			// full-scrape path.
 			Classifier: app.classifyIncrementalTask,
 			EnvBuilder: app.sidecarEnv,
+			// 364: the scrape primary's internal preview step starts when the task
+			// row becomes running (before the Python worker is spawned) so preview
+			// extraction runs in parallel with metadata/images, is joined by
+			// OnFinish before the terminal state and released by OnStop otherwise.
+			OnStart:    app.onTaskStart,
 			OnFinish:   app.onTaskFinish,
+			OnStop:     app.onTaskStop,
 			OnOperation: func(kind string, fields map[string]any) {
 				if app.MemoryMonitor != nil {
 					app.MemoryMonitor.RecordOperation(kind, fields)
@@ -1037,7 +1050,15 @@ func (a *App) onTaskFinish(task tasks.Task) {
 	if task.String("status") != string(contracts.TaskSucceeded) {
 		return
 	}
-	if a.queueLocalPreview(task) {
+	// 364: a preview step started in parallel when the scrape began is joined
+	// here (publish + logs); a task without one keeps the synchronous path.
+	stopped := false
+	if step := a.takeScrapePreviewStep(strings.TrimSpace(task.ID())); step != nil {
+		stopped = a.joinScrapePreviewStep(task, step)
+	} else {
+		stopped = a.queueLocalPreview(task)
+	}
+	if stopped {
 		// The task was cancelled/deleted while the internal preview ran: the
 		// manager's final persist will record cancelled (H-2), and post-success
 		// hooks (fnOS sync etc.) must not run for a stopped task.

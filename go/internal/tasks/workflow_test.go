@@ -674,3 +674,71 @@ func TestWorkflowForDoesNotMutateInput(t *testing.T) {
 		t.Fatal("workflow projection must not write back into the input record")
 	}
 }
+
+// TestWorkflowScrapeParallelPhaseNeverReportsImagesAsWholeTask covers 364: once
+// the preview step runs in parallel from the start of the scrape, the workflow
+// current stage must never fall back to "图片下载 · 已完成" while the task is
+// still running. With the preview branch settled and output evidence recorded
+// the organize node is running; without output evidence the completed parallel
+// preview branch (not images) is the latest finished stage.
+func TestWorkflowScrapeParallelPhaseNeverReportsImagesAsWholeTask(t *testing.T) {
+	parallelItem := func() map[string]any {
+		item := scrapeItem(TaskRunning)
+		item["progress"].(map[string]any)["images"] = map[string]any{
+			"cover_status": "completed", "cover_done": 1,
+			"fanart_done": 3, "fanart_total": 3, "fanart_status": "completed",
+			"failed": false, "errors": []any{},
+		}
+		item["preview_status"] = "done"
+		item["preview_stage"] = "done"
+		item["frames_done"] = 40
+		item["frames_total"] = 40
+		item["preview_columns"] = 4
+		return item
+	}
+
+	// Preview finished while the scrape worker still runs, output recorded:
+	// the workflow moves on to "整理输出", never back to images.
+	item := parallelItem()
+	item["progress"].(map[string]any)["output"] = map[string]any{"save_dir": "/media/ABC-123"}
+	wf := workflowPlain(t, item)
+	nodes := workflowNodesByID(t, wf)
+	if nodes["images"]["state"] != WorkflowDone || nodes["preview"]["state"] != WorkflowDone {
+		t.Fatalf("parallel branches = images %v preview %v", nodes["images"]["state"], nodes["preview"]["state"])
+	}
+	if nodes["organize"]["state"] != WorkflowRunning {
+		t.Fatalf("organize state = %v, want running once both branches settled", nodes["organize"])
+	}
+	if wf["current"] != WorkflowNodeOrganize {
+		t.Fatalf("current = %v, want organize", wf["current"])
+	}
+
+	// Preview finished but the output evidence has not arrived yet: the current
+	// stage is the preview branch, not the already finished images download.
+	item = parallelItem()
+	wf = workflowPlain(t, item)
+	nodes = workflowNodesByID(t, wf)
+	if wf["current"] == WorkflowNodeImages {
+		t.Fatalf("current = images (已完成) while the scrape is still running: %v", nodes["images"])
+	}
+	if wf["current"] != WorkflowNodePreview {
+		t.Fatalf("current = %v, want preview", wf["current"])
+	}
+
+	// The real parallel phase (preview running while images are still busy):
+	// the preview branch is the running stage, never images.
+	item = parallelItem()
+	item["preview_status"] = "running"
+	item["preview_stage"] = "extract"
+	item["frames_done"] = 12
+	item["frames_total"] = 40
+	item["progress"].(map[string]any)["images"] = map[string]any{
+		"cover_status": "completed", "cover_done": 1,
+		"fanart_done": 3, "fanart_total": 3, "fanart_status": "completed",
+		"failed": false, "errors": []any{},
+	}
+	wf = workflowPlain(t, item)
+	if wf["current"] != WorkflowNodePreview {
+		t.Fatalf("current = %v, want preview while it is extracting", wf["current"])
+	}
+}

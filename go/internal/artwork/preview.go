@@ -654,6 +654,14 @@ func (s *Service) previewPublicStatus(taskID string, item map[string]any) *https
 			Set("status", "done").Set("frames_done", framesDone).Set("frames_total", framesTotal).
 			Set("columns", columns).Set("error", errText).Set("stage", stage)
 	}
+	// 364: a staged collage is valid while the film's video content matches the
+	// staged source record, even though the organizer moved the file (path) and
+	// the task fingerprint/target move with the publish step.
+	if item != nil && s.previewStagedCurrent(state, video) {
+		return httpsrv.NewOrderedMap().
+			Set("status", "done").Set("frames_done", framesDone).Set("frames_total", framesTotal).
+			Set("columns", columns).Set("error", "").Set("stage", "done")
+	}
 	if item != nil && s.previewManualPreview(item, video, state) != "" {
 		return httpsrv.NewOrderedMap().
 			Set("status", "done").Set("frames_done", 0).Set("frames_total", 0).
@@ -678,6 +686,9 @@ func (s *Service) previewPath(taskID string, item map[string]any) string {
 	state := s.loadPreviewState(taskID)
 	video := s.previewResolveVideo(item)
 	if s.previewStateCurrent(state, item, video) {
+		return stringOf(state["target"])
+	}
+	if s.previewStagedCurrent(state, video) {
 		return stringOf(state["target"])
 	}
 	return s.previewManualPreview(item, video, state)
@@ -985,7 +996,17 @@ func (s *Service) generatePreview(taskID string, item map[string]any, force bool
 	return s.generatePreviewContext(context.Background(), taskID, item, force, columns, budget, logf)
 }
 
-func (s *Service) generatePreviewContext(ctx context.Context, taskID string, item map[string]any, force bool, columns int, budget float64, logf func(string)) (result PreviewResult, retErr error) {
+func (s *Service) generatePreviewContext(ctx context.Context, taskID string, item map[string]any, force bool, columns int, budget float64, logf func(string)) (PreviewResult, error) {
+	return s.generatePreviewContextTo(ctx, taskID, item, force, columns, budget, false, logf)
+}
+
+// generatePreviewContextTo is generatePreviewContext with a staged flag (364): a
+// staged extraction writes its collage to the task's preview cache entry instead
+// of the film folder and marks the terminal done state as staged, so the scrape
+// primary's parallel preview step never drops a preview.jpg into a folder the
+// file organizer is about to move the video out of. publishStagedTaskPreview
+// moves the collage to the film's final target once the scrape result is known.
+func (s *Service) generatePreviewContextTo(ctx context.Context, taskID string, item map[string]any, force bool, columns int, budget float64, staged bool, logf func(string)) (result PreviewResult, retErr error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -1053,6 +1074,9 @@ func (s *Service) generatePreviewContext(ctx context.Context, taskID string, ite
 		}, nil
 	}
 	target := s.previewTargetPath(taskID, item, video, source)
+	if staged {
+		target = s.previewCacheFile(taskID, source)
+	}
 	// Shared candidates only produce skip markers. RemoveAll remains the
 	// fallback for rejected, unread or undeletable private frames on all exits.
 	release := newTaskRelease(s, taskID, s.previewCacheRoot(), filepath.Dir(target), filepath.Dir(video))
@@ -1267,14 +1291,18 @@ func (s *Service) generatePreviewContext(ctx context.Context, taskID string, ite
 		logf(message)
 		return PreviewResult{}, &PreviewError{Message: message}
 	}
-	s.writePreviewState(taskID, map[string]any{
+	doneState := map[string]any{
 		"status": "done", "stage": "done", "error": "",
 		"frames_done": len(accepted), "frames_total": total,
 		"source": source, "task_fingerprint": fingerprint, "metadata": metadata,
 		"columns": columns, "target": target, "owner": "generated",
 		"output_digest": fileDigestHex(target),
 		"started_at":    startedAt, "finished_at": nowISOAt(s.now),
-	})
+	}
+	if staged {
+		doneState["staged"] = true
+	}
+	s.writePreviewState(taskID, doneState)
 	message := fmt.Sprintf("影片预览图已生成：%d/%d 帧", len(accepted), total)
 	if skipped > 0 {
 		message += fmt.Sprintf("，%d 段跳过", skipped)
@@ -1513,6 +1541,13 @@ func (s *Service) recoverPreviewState(path string) {
 	}
 	status := stringOf(state["status"])
 	if status != "pending" && status != "running" {
+		return
+	}
+	if tasks.ToBool(state["staged"]) {
+		// 364: a staged collage belongs to the scrape primary's own parallel
+		// preview step. The recovered task restarts that step (or the OnFinish
+		// fallback), so never queue an independent background preview that would
+		// publish a preview.jpg into a folder the film is about to leave.
 		return
 	}
 	taskID := stringOf(state["task_id"])

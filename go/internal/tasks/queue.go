@@ -58,6 +58,19 @@ type ManagerConfig struct {
 	OnEnqueue func(task Task)
 	// OnFinish runs after the task is persisted in a terminal state.
 	OnFinish func(task Task)
+	// OnStart runs once a scrape (Python worker) task row is persisted as running
+	// and before its worker process is spawned (364: the internal local preview
+	// step starts here so extraction runs in parallel with metadata/images). It
+	// must return promptly; the work belongs in a goroutine on the same task id.
+	OnStart func(task Task)
+	// OnStop runs when the worker phase of a task that saw OnStart has ended, for
+	// every outcome (success, failure, cancellation, startup failure). It runs
+	// after OnFinish and before the terminal state is persisted, so a released
+	// internal step can still append its log line; OnFinish already joined the
+	// internal preview step on success, so OnStop releases whatever is still
+	// running. Startup failures that return before the worker spawns call it on
+	// the way out.
+	OnStop func(task Task)
 	// Handlers register non-scrape task_type handlers.
 	Handlers map[string]TaskHandler
 
@@ -920,6 +933,28 @@ func (m *Manager) runTask(ctx context.Context, entry pendingTask) error {
 		return m.resolveUnstartedTask(ctx, task)
 	}
 
+	// 364: the scrape primary's internal preview step starts here, in parallel
+	// with the Python worker (metadata crawl + image download). The task row is
+	// already persisted as running so the step's task-gone watcher can see a
+	// cancellation/deletion while the worker runs.
+	started := false
+	if m.cfg.OnStart != nil {
+		m.cfg.OnStart(task)
+		started = true
+	}
+	stopStarted := func() {
+		if !started {
+			return
+		}
+		started = false
+		if m.cfg.OnStop != nil {
+			m.cfg.OnStop(task)
+		}
+	}
+	// Startup failures below (command/env/pipe/start) return before the join
+	// point, so the deferred release guarantees no preview ffmpeg is left behind.
+	defer stopStarted()
+
 	command, args, err := m.defaultCommand(task)
 	if err != nil {
 		return m.failTask(ctx, task, "启动失败: "+err.Error(), false)
@@ -1057,6 +1092,10 @@ func (m *Manager) runTask(ctx context.Context, entry pendingTask) error {
 	if m.cfg.OnFinish != nil && !cancelled {
 		m.cfg.OnFinish(task)
 	}
+	// 364: release an internal parallel preview step OnFinish did not join (a
+	// failed or cancelled scrape) before the terminal state is persisted, so the
+	// stop is recorded and no ffmpeg outlives the task.
+	stopStarted()
 
 	// H-2: re-confirm cancellation/deletion after OnFinish and persist under
 	// the manager lock so a Cancel that returned true can never be overwritten

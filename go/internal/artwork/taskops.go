@@ -86,6 +86,14 @@ func (s *Service) GenerateTaskPreview(taskID string, item map[string]any, force 
 // state. It keeps the same film single-flight, gap re-check and ffmpeg slot
 // cap as the background queue.
 func (s *Service) GenerateTaskPreviewContext(ctx context.Context, taskID string, item map[string]any, force bool, logf func(string)) (PreviewResult, error) {
+	return s.generateTaskPreviewTo(ctx, taskID, item, force, false, logf)
+}
+
+// generateTaskPreviewTo is the shared entry point of the task-owned preview
+// step: staged=false is GenerateTaskPreviewContext (target in the film folder or
+// cache), staged=true is GenerateTaskPreviewStaged (364, extraction into the
+// task's preview cache entry for the scrape primary's parallel step).
+func (s *Service) generateTaskPreviewTo(ctx context.Context, taskID string, item map[string]any, force, staged bool, logf func(string)) (PreviewResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -122,7 +130,7 @@ func (s *Service) GenerateTaskPreviewContext(ctx context.Context, taskID string,
 	case <-ctx.Done():
 		return PreviewResult{}, &PreviewError{Message: "预览图生成已停止"}
 	}
-	return s.generatePreviewContext(ctx, taskID, item, force, previewFrameColumns, previewDefaultBudget, logf)
+	return s.generatePreviewContextTo(ctx, taskID, item, force, previewFrameColumns, previewDefaultBudget, staged, logf)
 }
 
 // ResumeTaskPreview schedules the missing preview for a task recovered after a
@@ -135,6 +143,12 @@ func (s *Service) ResumeTaskPreview(taskID string, item map[string]any) bool {
 	}
 	taskID, item = s.resolveAuxiliaryPreviewTarget(context.Background(), taskID, item)
 	if strings.TrimSpace(taskID) == "" {
+		return false
+	}
+	// 364: a scrape whose parallel preview step extracted into the staged cache
+	// before the restart already has its collage; publish it to the film's final
+	// target instead of queueing a second extraction.
+	if published, ok := s.PublishStagedTaskPreview(taskID, item); ok && published.Path != "" {
 		return false
 	}
 	if s.previewPath(taskID, item) != "" {
