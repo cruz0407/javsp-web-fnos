@@ -1,194 +1,78 @@
-/* Direct-play compatibility wall (high-risk films only) for the merged
-   conversion & repair workspace and the read-only operator view. Every colour
-   comes from the Lumen Glass tokens in style.css so light, dark and
-   high-contrast stay legible. */
-.compat-panel { display: grid; gap: 14px; min-width: 0; }
-.compat-section { scroll-margin-top: 16px; }
-
-.compat-section-head {
-  display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
-  gap: 10px 16px; min-width: 0;
+.compat-panel, .compat-section-title, .compat-progress { display: grid; gap: 4px; min-width: 0; }
+.compat-panel { gap: 12px; scroll-margin-top: 16px; }
+.compat-section-head, .repair-selection-bar, .compat-controls, .compat-progress-head,
+.compat-selection-info, .compat-search-wrap, .compat-card-actions {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0;
 }
-.compat-section-title { display: grid; gap: 4px; min-width: 0; }
-.compat-section-title h2 { font-size: 1.28rem; line-height: 1.25; }
-.compat-section-title p { margin: 0; max-width: 68ch; color: var(--muted); font-size: 13px; line-height: 1.55; }
-.compat-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
-.compat-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
-
-/* Compact summary strip: one surface with two metrics instead of stacked cards. */
-.compat-summary {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0;
-  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
-  box-shadow: var(--shadow-card); overflow: hidden;
+.compat-section-head, .repair-selection-bar, .compat-controls, .compat-progress-head { justify-content: space-between; }
+.compat-section-title h2 { font-size: 1.25rem; line-height: 1.25; }
+.compat-section-title p, .compat-note, .compat-method p {
+  margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere;
 }
-.compat-stat { display: grid; gap: 2px; min-width: 0; padding: 11px 15px; }
-.compat-stat + .compat-stat { border-left: 1px solid var(--hairline); }
-.compat-stat > span { color: var(--muted); font-size: 12px; }
-.compat-stat > strong { color: var(--ink); font-size: 23px; line-height: 1.15; font-variant-numeric: tabular-nums; }
-.compat-stat > small { color: var(--label3); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
-.compat-stat-danger { background: var(--danger-bg); }
-.compat-stat-danger > strong, .compat-stat-danger > span { color: var(--danger); }
-.compat-stat-danger > small { color: var(--danger); }
-
-.compat-progress { display: grid; gap: 6px; }
-.compat-progress-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
 .compat-progress progress { width: 100%; height: 8px; accent-color: var(--accent); }
+.compat-select-all { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; font-size: 13px; }
+.compat-selected-count { color: var(--muted); font-size: 13px; }
+.compat-search-wrap { flex: 1 1 300px; }
+.compat-search { flex: 1 1 160px; max-width: 340px; min-width: 0; }
+.compat-search-wrap select { width: auto; min-width: 112px; padding: 4px 8px; font-size: 13px; }
+.compat-view-toggle .button { gap: 4px; }
 
-/* Selection / batch action bar above the wall. */
-.repair-selection-bar.repair-card {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px;
-  padding: 10px 13px; min-width: 0;
-}
-.compat-selection-info { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
-.compat-select-all { min-height: 36px; padding: 0 2px; font-weight: 600; }
-.compat-selected-count {
-  display: inline-flex; align-items: center; min-height: 26px; padding: 2px 9px;
-  border: 1px solid var(--accent-line); border-radius: var(--radius-tag);
-  background: var(--selected); color: var(--selected-ink); font-size: 12px; font-weight: 650;
-}
-.compat-selection-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
-
-/* Search / sort / view controls. */
-.compat-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-width: 0; }
-.compat-search-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 300px; min-width: 0; }
-.compat-search { flex: 1 1 200px; max-width: 340px; min-width: 0; }
-.compat-search-wrap .sort-control { display: flex; align-items: center; }
-.compat-search-wrap select { width: auto; min-width: 112px; min-height: 38px; padding: 6px 10px; font-size: 13px; }
-.compat-view-toggle { flex: none; }
-.compat-view-toggle .button { gap: 6px; }
-
-/* Poster wall. */
 .compat-list {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr));
-  gap: 14px; align-items: start; margin: 0; padding: 0; list-style: none; min-width: 0;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(184px, 100%), 1fr)); align-items: start;
+  gap: 16px; margin: 0; padding: 0; list-style: none; min-width: 0;
 }
-.compat-card {
-  display: grid; min-width: 0; overflow: hidden;
-  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-poster);
-  box-shadow: var(--shadow-card);
-  transition: border-color var(--motion), box-shadow var(--motion), transform var(--motion);
-}
-.compat-card:hover { border-color: var(--accent-line); }
-.compat-card-selected {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-line), var(--shadow-card);
-}
-.compat-poster { position: relative; aspect-ratio: 7 / 10; min-width: 0; overflow: hidden; background: var(--rail); }
+.compat-card { display: grid; min-width: 0; gap: 8px; }
+.compat-poster { position: relative; aspect-ratio: 7 / 10; min-width: 0; overflow: hidden; background: var(--rail); border-radius: var(--radius-poster); }
+.compat-card-selected .compat-poster { outline: 2px solid var(--accent); outline-offset: 2px; }
 .compat-poster-link { display: block; width: 100%; height: 100%; }
 .compat-poster-overlay {
-  position: absolute; inset: 0; pointer-events: none;
-  display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; padding: 8px;
+  position: absolute; inset: 0; pointer-events: none; padding: 8px;
+  display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 4px;
 }
-.compat-select {
-  pointer-events: auto; display: inline-flex; align-items: center; gap: 5px;
-  min-height: 30px; padding: 4px 8px; cursor: pointer;
-  border: 1px solid var(--media-badge-line); border-radius: var(--radius-tag);
-  background: var(--media-badge-bg); color: var(--on-media); font-size: 12px; font-weight: 600;
-  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+.compat-select, .compat-badge {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: var(--radius-tag);
+  font-size: 12px; font-weight: 600; border: 1px solid var(--media-badge-line);
 }
-.compat-select input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent-fill); }
-.compat-badge {
-  pointer-events: auto; display: inline-flex; align-items: center; gap: 4px;
-  padding: 3px 8px; border-radius: var(--radius-tag); font-size: 11px; font-weight: 650; line-height: 1.25;
-  background: var(--surface); color: var(--ink); border: 1px solid var(--hairline);
-  box-shadow: var(--shadow-control);
-}
+.compat-select { pointer-events: auto; cursor: pointer; min-height: 32px; background: var(--media-badge-bg); color: var(--on-media); }
+.compat-select input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent-fill); }
 .compat-badge-risk { color: var(--danger); border-color: var(--danger-line); background: var(--danger-bg); }
-.compat-badge-warn { color: var(--warn); border-color: var(--warn-line); background: var(--warn-bg); }
-.compat-badge-muted { color: var(--muted); }
-
-.compat-card-body { display: grid; gap: 6px; align-content: start; min-width: 0; padding: 9px 12px 12px; }
-.compat-card-top { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; min-width: 0; }
-.compat-code { color: var(--label3); font-size: 11px; font-weight: 600; letter-spacing: .02em; overflow-wrap: anywhere; }
-.compat-status-text { flex: none; color: var(--label3); font-size: 11px; white-space: nowrap; }
-.compat-status-risk { color: var(--danger); font-weight: 650; }
-.compat-item-title {
-  margin: 0; font-family: var(--font-display); font-size: 15px; font-weight: 700; line-height: 1.32;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
-}
-.compat-item-title a, .compat-item-title span { color: var(--ink); text-decoration: none; }
+.compat-card-body { display: grid; gap: 4px; align-content: start; min-width: 0; overflow-wrap: anywhere; }
+.compat-code, .compat-filename, .compat-meta { margin: 0; color: var(--muted); font-size: 12px; }
+.compat-item-title { margin: 0; font-size: 15px; line-height: 1.4; }
+.compat-item-title a { color: var(--ink); text-decoration: none; }
 .compat-item-title a:hover { color: var(--accent); }
-.compat-reason {
-  margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
-}
-.compat-item-risk .compat-reason { color: var(--danger); }
-.compat-chips { gap: 4px; min-width: 0; }
-.compat-chips .chip { padding: 2px 7px; font-size: 11px; line-height: 1.35; gap: 4px; overflow-wrap: anywhere; }
-.compat-chip-risk { gap: 5px; color: var(--danger); background: var(--danger-bg); border-color: var(--danger-line); }
-.compat-submeta { display: grid; gap: 1px; margin: 0; color: var(--label3); font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; }
-.compat-filename { display: flex; gap: 6px; align-items: baseline; margin: 0; min-width: 0; color: var(--muted); font-size: 11px; }
-.compat-filename span { flex: none; color: var(--label3); }
-.compat-filename code { color: var(--ink); font-size: 11px; overflow-wrap: anywhere; word-break: break-all; }
-.compat-details { border-top: 1px dashed var(--hairline); padding-top: 6px; min-width: 0; }
-.compat-details > summary { color: var(--muted); cursor: pointer; font-size: 11px; font-weight: 600; }
-.compat-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 10px; margin: 6px 0 0; }
-.compat-meta > div { display: grid; gap: 1px; min-width: 0; }
-.compat-meta dt { color: var(--label3); font-size: 10px; }
-.compat-meta dd { margin: 0; color: var(--ink); font-size: 11px; overflow-wrap: anywhere; }
-.compat-meta .compat-path-full { grid-column: 1 / -1; }
-.compat-meta code { color: var(--muted); font-size: 11px; white-space: pre-wrap; word-break: break-all; }
-.compat-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 2px; }
-.compat-card-actions .button { min-height: 34px; padding: 5px 10px; font-size: 12px; flex: 1 1 auto; }
-.compat-card-hint { margin: 0; font-size: 11px; line-height: 1.4; }
+.compat-filename, .compat-meta { display: flex; gap: 4px 8px; }
+.compat-filename span { flex: none; }
+.compat-details > summary, .compat-method > summary { cursor: pointer; color: var(--muted); font-size: 13px; line-height: 2; }
+.compat-meta { flex-wrap: wrap; }
+.compat-meta dd { margin: 0; color: var(--ink); }
+.compat-meta code { white-space: pre-wrap; }
+.compat-card-actions .button { min-height: 36px; padding: 4px 8px; font-size: 12px; flex: 1 1 auto; }
+.compat-list[data-view="list"] { grid-template-columns: minmax(0, 1fr); }
+.compat-list[data-view="list"] .compat-card { grid-template-columns: 104px minmax(0, 1fr); gap: 16px; }
+.compat-list[data-view="list"] .compat-card-actions .button { flex: none; }
+.compat-panel .state { margin: 0; padding: 16px; }
 
-/* List view keeps the same card markup with a compact poster thumbnail. */
-.compat-list[data-view="list"] { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-.compat-list[data-view="list"] .compat-card { grid-template-columns: 102px minmax(0, 1fr); align-items: stretch; }
-.compat-list[data-view="list"] .compat-poster { aspect-ratio: auto; height: 100%; min-height: 146px; border-right: 1px solid var(--hairline); }
-.compat-list[data-view="list"] .compat-card-body { padding: 10px 12px; gap: 5px; }
-.compat-list[data-view="list"] .compat-item-title { -webkit-line-clamp: 1; }
-.compat-list[data-view="list"] .compat-reason { -webkit-line-clamp: 2; }
-.compat-list[data-view="list"] .compat-submeta { display: flex; flex-wrap: wrap; gap: 2px 10px; }
-.compat-list[data-view="list"] .compat-card-actions { justify-content: flex-start; }
-.compat-list[data-view="list"] .compat-card-actions .button { flex: 0 1 auto; }
-
-
-.compat-method {
-  padding: 10px 12px; background: var(--surface); border: 1px solid var(--hairline);
-  border-radius: var(--radius-control);
-}
-.compat-method > summary { color: var(--muted); cursor: pointer; font-size: 13px; font-weight: 600; }
-.compat-method > p { margin: 8px 0 0; color: var(--muted); font-size: 12px; line-height: 1.65; }
-
-.compat-panel .state { margin-top: 0; padding: 22px 16px; border-radius: var(--radius); }
-.compat-panel-loading .state { padding: 26px 16px; }
-
-@media (max-width: 960px) {
-  .compat-list { grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr)); gap: 12px; }
-}
 @media (max-width: 700px) {
-  .compat-section-head { align-items: flex-start; }
-  .compat-section-title h2 { font-size: 1.16rem; }
-  .compat-actions { width: 100%; }
-  .compat-actions .button { width: 100%; }
-  .compat-readonly-note { width: 100%; }
-  .compat-controls { display: grid; grid-template-columns: minmax(0, 1fr); }
-  .compat-search-wrap { width: 100%; }
-  .compat-search { max-width: none; }
-  .compat-view-toggle { width: 100%; }
-  .compat-view-toggle .button { flex: 1 1 0; }
-  .compat-selection-actions { width: 100%; }
-  .compat-selection-actions .button { flex: 1 1 auto; }
-  .compat-list[data-view="list"] .compat-card { grid-template-columns: 82px minmax(0, 1fr); }
-  .compat-list[data-view="list"] .compat-poster { min-height: 122px; }
-  .compat-stat { padding: 10px 12px; }
-  .compat-stat > strong { font-size: 21px; }
-}
-@media (max-width: 430px) {
-  .compat-list { grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 10px; }
-  .compat-card-body { padding: 8px 10px 10px; }
-  .compat-item-title { font-size: 14px; }
-  .compat-chips .chip { font-size: 10px; padding: 2px 6px; }
-  .compat-card-actions .button { padding: 5px 8px; }
-  .compat-view-toggle .button { min-width: 0; }
+  .compat-section-head { display: grid; grid-template-columns: 1fr auto; }
+  .compat-section-title { display: contents; }
+  .compat-section-title h2 { font-size: 1.125rem; }
+  .compat-section-title p, .compat-readonly-note { grid-row: 2; grid-column: 1 / -1; }
+  .compat-actions:has(.compat-readonly-note) { grid-column: 1 / -1; grid-row: 3; }
+  .compat-search, .compat-selection-actions, .compat-selection-actions .button, .compat-view-toggle { width: 100%; max-width: none; }
+  .compat-view-toggle .button { flex: 1; }
+  .compat-list { grid-template-columns: repeat(auto-fill, minmax(min(148px, 100%), 1fr)); gap: 16px 12px; }
+  .compat-list[data-view="list"] .compat-card { grid-template-columns: 88px minmax(0, 1fr); gap: 12px; }
+  .compat-poster-overlay { padding: 4px; }
+  .compat-badge { font-size: 11px; padding: 4px; }
+  .compat-card-actions { gap: 4px; }
+  .compat-card-actions .button { padding: 4px; }
 }
 @media (max-width: 820px), (pointer: coarse) {
-  .compat-actions .button, .compat-card-actions .button, .compat-select, .compat-select-all, .compat-selection-actions .button { min-height: var(--touch); }
-  .compat-view-toggle .button, .compat-search-wrap select, .compat-search input[type=search] { min-height: var(--touch); }
-  .compat-select { padding: 6px 10px; }
+  .compat-panel .button, .compat-select, .compat-select-all, .compat-search-wrap select, .compat-search input[type=search],
+  .compat-details summary, .compat-method summary { min-height: var(--touch); }
+  .compat-details summary, .compat-method summary { line-height: var(--touch); }
 }
 @media (prefers-contrast: more) {
-  .compat-card, .compat-stat, .compat-method, .compat-summary { border-color: var(--line-control); }
-  .compat-card-selected { border-color: var(--selected-ink); }
+  .compat-card-selected .compat-poster { outline-color: var(--selected-ink); }
 }

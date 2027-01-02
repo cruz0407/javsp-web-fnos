@@ -201,7 +201,7 @@ function makeHolder({ failedBatch = true, activeJobs = true, backupJob = true } 
   }
   if (activeJobs) {
     jobs.push(
-      makeJob('j_running', 'b_active', 'running', { stage: 'verify', stage_pct: 42, overall_pct: 52, finished_at: '' }),
+      makeJob('j_running', 'b_active', 'running', { stage: 'verify', stage_pct: 42, overall_pct: 52, eta_seconds: 90, allowed_actions: ['pause', 'cancel'], finished_at: '' }),
       makeJob('j_queued', 'b_active', 'queued', { finished_at: '' }),
     );
     batches.push({ id: 'b_active', created_at: '2026-12-30T08:10:00Z', order_mode: 'selected', schedule: 'now', paused: false, cancel_requested: false, version: 1 });
@@ -256,7 +256,7 @@ function snapshot(holder) {
       cpu_cap: { requested: 'off', observed: 'off', state: 'off' },
       io_cap: { requested: 'off', observed: 'off', state: 'off' },
       rss_watch: { requested: '512 MiB', observed: 'monitor-only', state: 'applied' },
-      summary: '低优先级 · 全天可运行', yielding: false,
+      summary: '低优先级 · 全天可运行', yielding: !!counts.running, yield: counts.running ? { reason: 'io', io_pressure_avg10: 36, yielding: true } : { reason: 'idle' },
     },
     hardware: {
       decode: { requested: 'auto', available: false, backend: 'cpu', state: 'unsupported', reason: '未发现 /dev/dri/renderD*', h264: false, hevc_main8: false, hevc_main10: false, av1: false },
@@ -264,7 +264,7 @@ function snapshot(holder) {
     },
     queue: {
       active, busy_job_id: visibleJobs.some(job => job.status === 'running') ? 'j_running' : '',
-      counts, wait_reason: '正在处理队列中的任务', window: '全天可运行', enabled: true,
+      counts, wait_reason: counts.running ? '正在处理队列中的任务' : '队列空闲', window: '全天可运行', enabled: true,
       free_bytes: 80 * 1024 ** 3, retained_bytes: retainedBytes, recovery_notices: [],
     },
     batches, jobs: visibleJobs, next_cursor: '',
@@ -309,6 +309,18 @@ async function installMock(page, assets, logo, holder) {
       } });
       return true;
     }
+    if (url.pathname === `${repairsPath}/actions` && request.method() === 'POST') {
+      const payload = request.postDataJSON();
+      holder.posts.push(payload);
+      if (holder.posts.length === 1) {
+        await route.fulfill({ status: 409, json: { detail: '版本冲突' } });
+      } else {
+        await new Promise(resolve => setTimeout(resolve, 300));
+        Object.assign(holder.jobs.find(job => job.id === payload.id), { backup_state: 'deleted', allowed_actions: ['retry'] });
+        await route.fulfill({ json: { ok: true } });
+      }
+      return true;
+    }
     if (url.pathname === `${repairsPath}/clear` && request.method() === 'POST') {
       const payload = request.postDataJSON();
       holder.posts.push({ payload, headers: request.headers() });
@@ -341,7 +353,7 @@ async function newRepairsPage(browser, assets, logo, holder, { viewport, colorSc
   page.on('pageerror', error => pageErrors.push(error.message));
   await installMock(page, assets, logo, holder);
   await page.goto(`${origin}/next#/repairs`);
-  await page.locator('.repair-summary-grid').waitFor({ timeout: 15000 });
+  await page.locator('#repair-queue-controls').waitFor({ timeout: 15000 });
   return { context, page, pageErrors };
 }
 
@@ -381,6 +393,18 @@ async function main() {
     const mainHolder = makeHolder();
     const main = await newRepairsPage(browser, assets, logo, mainHolder, { viewport: { width: 1440, height: 900 }, colorScheme: 'light', storageState: storage });
     const page = main.page;
+    assert.equal(await page.locator('#repair-queue [data-job-status="failed"]').count(), 0, 'terminal rows belong in history');
+    const controls = page.locator('#repair-queue-controls');
+    assert.equal(await controls.locator('progress').count(), 1);
+    assert.match(await controls.innerText(), /正在让出：其他应用磁盘 I\/O 压力 36%/);
+    assert.match(await controls.innerText(), /总进度约 52%.*预计剩余/s);
+    await controls.getByRole('button', { name: '暂停', exact: true }).waitFor();
+    await controls.getByRole('button', { name: '取消', exact: true }).click();
+    await controls.getByRole('alertdialog').getByRole('button', { name: '取消', exact: true }).click();
+    await page.getByRole('button', { name: '取消批次' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '返回' }).click();
+    await shot(page, 'current-light-1440');
+    await controls.getByRole('button', { name: /3 项异常/ }).click();
     await page.locator('[data-batch-id="b_c151507e93222255"]').waitFor({ timeout: 15000 });
     const clearButton = page.locator('[data-repair-clear]');
     await clearButton.waitFor({ timeout: 10000 });
@@ -399,7 +423,7 @@ async function main() {
     assert.match(confirmText, /只清除列表中的已完成\/失败\/已取消等终态记录/);
     assert.match(confirmText, /不删除原片、备份和备份记录/);
     assert.match(confirmText, /不影响正在运行、排队中的任务/);
-    assert.match(confirmText, /本次将清除 5 条列表记录/);
+    assert.match(confirmText, /所有批次共将清除 5 条列表记录/);
     assert.equal(await page.locator('.repair-dialog').count(), 0, '343 must not reuse the 340 batch dialog');
     assert.equal(mainHolder.posts.length, 0, 'opening confirmation must not send a request');
     await assertContrast(page, ['.repair-clear-confirm > span', '.repair-clear-confirm .button.primary'], 'clear-confirm-light');
@@ -440,8 +464,12 @@ async function main() {
     assert.match(resultText, /原片与备份均未删除/);
     // Active + backup-retained rows survive; queue/history tabs recount correctly.
     const queueSection = page.locator('#repair-queue');
+    await page.getByRole('tab', { name: /历史/ }).press('ArrowLeft');
+    await queueSection.locator('[data-job-status="running"]').waitFor();
     assert.equal(await queueSection.locator('[data-job-status="running"]').count(), 1, 'running job must stay');
     assert.equal(await queueSection.locator('[data-job-status="queued"]').count(), 1, 'queued job must stay');
+    await page.getByRole('tab', { name: /备份/ }).click();
+    await queueSection.locator('[data-job-status="success_retained"]').waitFor();
     assert.equal(await queueSection.locator('[data-job-status="success_retained"]').count(), 1, 'backup-retained job must stay');
     assert.equal(await queueSection.locator('[data-job-status="success"]').count(), 0, 'cleaned success row is cleared');
     assert.match(await page.locator('.repair-tabs').innerText(), /队列 \(2\)/);
@@ -470,6 +498,7 @@ async function main() {
     // Dark populated + confirm screens for visual parity.
     const darkHolder = makeHolder();
     const dark = await newRepairsPage(browser, assets, logo, darkHolder, { viewport: { width: 1440, height: 900 }, colorScheme: 'dark', storageState: storage });
+    await dark.page.getByRole('tab', { name: /历史/ }).click();
     await dark.page.locator('[data-batch-id="b_c151507e93222255"]').waitFor({ timeout: 15000 });
     await assertContrast(dark.page, ['.repair-clear-button'], 'clear-button-dark');
     await assertNoOverflow(dark.page, 'clear-list-dark-1440');
@@ -485,6 +514,8 @@ async function main() {
     for (const scheme of ['light', 'dark']) {
       const holder = makeHolder();
       const mobile = await newRepairsPage(browser, assets, logo, holder, { viewport: { width: 390, height: 844 }, colorScheme: scheme, storageState: storage });
+      await shot(mobile.page, `current-${scheme}-390`);
+      await mobile.page.getByRole('tab', { name: /历史/ }).click();
       await mobile.page.locator('[data-batch-id="b_c151507e93222255"]').waitFor({ timeout: 15000 });
       await assertNoOverflow(mobile.page, `clear-list-${scheme}-390`);
       await shot(mobile.page, `clear-list-${scheme}-390`);
@@ -511,6 +542,37 @@ async function main() {
       await shot(mobile.page, `clear-result-${scheme}-390`);
       await mobile.context.close();
     }
+
+    // 351: the button comes from allowed_actions, never from the status alone.
+    const retained = makeHolder({ activeJobs: false, backupJob: false });
+    Object.assign(retained.jobs[0], { code: 'CONFLICT', detail: '待替换文件扩展属性与源文件冲突', backup_state: 'ready', backup_bytes: 5 * 1024 ** 3, allowed_actions: ['retry', 'cleanup'] });
+    const cleanup = await newRepairsPage(browser, assets, logo, retained, { viewport: { width: 390, height: 844 }, colorScheme: 'dark', storageState: storage });
+    await cleanup.page.getByRole('tab', { name: /历史/ }).click();
+    const row = cleanup.page.locator('[data-job-id="j_failed_1"]');
+    const button = row.getByRole('button', { name: '清理备份', exact: true });
+    await button.press('Enter');
+    assert.equal(await cleanup.page.getByRole('button', { name: '清理备份', exact: true }).count(), 1);
+    assert.match(await row.innerText(), /永久删除本次临时原片备份，不改动当前影片文件/);
+    assert.ok((await button.boundingBox()).height >= 44);
+    await assertNoOverflow(cleanup.page, 'failed cleanup');
+    await shot(cleanup.page, 'failed-cleanup-dark-390');
+    await row.getByRole('button', { name: '取消' }).click();
+    assert.equal(retained.posts.length, 0);
+    await button.click();
+    const confirm = row.getByRole('button', { name: '确认清理备份' });
+    await confirm.click();
+    await row.getByText(/操作失败/).waitFor();
+    await confirm.click();
+    await row.getByText('处理中…').first().waitFor();
+    await row.getByText('备份：已删除').waitFor();
+    assert.equal(retained.posts.length, 2);
+    const { request_id, ...payload } = retained.posts[1];
+    assert.ok(request_id && request_id !== retained.posts[0].request_id);
+    assert.deepEqual(payload, { action: 'cleanup', version: 2, id: 'j_failed_1', scope: 'job', confirm: true });
+    assert.equal(await button.count(), 0);
+    await row.getByRole('button', { name: '重试' }).waitFor();
+    assert.deepEqual(cleanup.pageErrors, []);
+    await cleanup.context.close();
 
     // ---- Empty/disabled state: only active jobs, no terminal list rows ----
     const emptyHolder = makeHolder({ failedBatch: false, activeJobs: true, backupJob: false });

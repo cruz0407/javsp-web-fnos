@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -997,7 +998,7 @@ func allowedActions(job *JobRecord, commit *CommitRecord, policy Policy) []strin
 		}
 	case "failed", "interrupted", "rolled_back", "cancelled":
 		actions = append(actions, "retry")
-		if job.Status == "rolled_back" && commit != nil && commit.BackupState == "ready" {
+		if commit != nil && commit.BackupState == "ready" {
 			actions = append(actions, "cleanup")
 		}
 	case "awaiting_playback":
@@ -1211,7 +1212,7 @@ func (m *Manager) JobDetail(jobID string) (*JobDetail, error) {
 			"postchecked_at": commit.PostCheckedAt,
 			"retained":       commit.BackupState != "deleted" && commit.BackupState != "none",
 			"restorable":     commit.BackupState == "ready" && (job.Status == "success_retained" || job.Status == "cleanup_failed" || job.Status == "needs_attention" || job.Status == "awaiting_playback" || job.Status == "failed"),
-			"can_cleanup":    commit.BackupState == "ready" && (job.Status == "success_retained" || job.Status == "cleanup_failed"),
+			"can_cleanup":    commit.BackupState == "ready" && slices.Contains(view.AllowedActions, "cleanup"),
 		}
 	}
 	policy, _ := m.Policy()
@@ -1526,7 +1527,11 @@ func (m *Manager) actionJob(ctx context.Context, actorID string, req ActionReque
 		if req.Action == "cleanup" {
 			nextStatus = "cleaning"
 		}
-		updated, uerr := m.store.UpdateJobCAS(job.ID, job.Version, map[string]any{"status": nextStatus, "error_detail": ""})
+		fields := map[string]any{"status": nextStatus}
+		if req.Action == "restore" {
+			fields["error_detail"] = ""
+		}
+		updated, uerr := m.store.UpdateJobCAS(job.ID, job.Version, fields)
 		if uerr != nil {
 			return nil, uerr
 		}

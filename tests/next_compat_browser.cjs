@@ -53,7 +53,7 @@ async function buildBundle() {
   const viteEntry = require.resolve('vite', { paths: [path.join(root, 'frontend')] });
   const { build } = await import(pathToFileURL(viteEntry).href);
   const bundle = await build({ root: path.join(root, 'frontend'), logLevel: 'error', build: { write: false } });
-  return new Map(bundle.output.map(file => ['/assets/next/' + file.fileName, file]));
+  return new Map(bundle.output.map(file => [`/assets/next/${file.fileName}`, file]));
 }
 
 async function startBackend() {
@@ -247,14 +247,15 @@ async function main() {
     await adminPage.locator('.compat-item').first().waitFor();
     assert.equal(await adminPage.locator('.compat-item').count(), 2, 'only the two high-risk films are listed');
     assert.match(await adminPage.locator('.compat-item-title').first().innerText(), /风险片/);
-    assert.match(await adminPage.locator('.compat-item').first().innerText(), /高风险：缺 ctts \+ B 帧/);
-    assert.match(await adminPage.locator('.compat-item').first().innerText(), /检测到 B 帧/);
+    assert.match(await adminPage.locator('.compat-item').first().innerText(), /高风险/);
+    assert.match(await adminPage.locator('.compat-section-title').innerText(), /缺少 ctts 且检测到 B 帧/);
     assert.match(await adminPage.locator('.compat-item').first().innerText(), /DEMO-501\.mp4/);
     assert.equal(await adminPage.locator('.compat-rescan').count(), 1);
-    assert.equal(await adminPage.locator('.compat-stat').count(), 2);
-    assert.match(await adminPage.locator('.compat-summary').innerText(), /已检测视频\s*6/);
-    assert.match(await adminPage.locator('.compat-summary').innerText(), /高风险\s*2/);
+    assert.equal(await adminPage.locator('.compat-stat').count(), 0);
+    assert.match(await adminPage.locator('.compat-section-title').innerText(), /已检测 6 个视频/);
+    assert.match(await adminPage.locator('.compat-section-title').innerText(), /高风险影片 \(2\)/);
     // Cover posters reuse the authenticated artwork endpoint; titles are visible under each poster.
+    await adminPage.waitForFunction(() => document.querySelector('.compat-item[data-film-id="compat-risky-h264"] .film-cover img')?.naturalWidth > 0);
     const coverState = await adminPage.evaluate(() => {
       const card = document.querySelector('.compat-item[data-film-id="compat-risky-h264"]');
       const img = card?.querySelector('.film-cover img');
@@ -272,7 +273,7 @@ async function main() {
       assert.ok(!wallText.includes(other), `non-high-risk entry ${other} must not appear in the list`);
     }
     await assertNoOverflow(adminPage, 'compatibility-light');
-    await assertContrast(adminPage, ['.compat-chip-risk', '.compat-item-risk .compat-reason', '.compat-stat-danger > strong'], 'compatibility-light');
+    await assertContrast(adminPage, ['.compat-badge-risk', '.compat-section-title p', '.compat-section-title h2'], 'compatibility-light');
     await shot(adminPage, 'compatibility-light-1440');
 
     // Search narrows the high-risk wall; list view keeps poster + title; clearing restores both.
@@ -320,7 +321,7 @@ async function main() {
 
     // Dark and mobile captures while the 2-risky fixture is intact.
     const storage = await adminContext.storageState();
-    async function capture(viewport, colorScheme, prefix) {
+    const capture = async (viewport, colorScheme, prefix) => {
       const context = await browser.newContext({ storageState: storage, viewport, colorScheme, reducedMotion: 'reduce', serviceWorkers: 'block' });
       const page = await context.newPage();
       page.on('pageerror', error => failures.push(error.message));
@@ -328,7 +329,7 @@ async function main() {
       await page.goto(`${origin}/next#/compatibility`);
       await page.locator('.compat-item').first().waitFor({ timeout: 10000 });
       await assertNoOverflow(page, `${prefix}-compatibility`);
-      await assertContrast(page, ['.compat-chip-risk', '.compat-item-risk .compat-reason', '.compat-stat-danger > strong'], prefix);
+      await assertContrast(page, ['.compat-badge-risk', '.compat-section-title p', '.compat-section-title h2'], prefix);
       await shot(page, `compatibility-${prefix}`);
       await page.goto(`${origin}/next#/film/compat-risky-hevc`);
       await page.locator('.film-compat-alert').waitFor({ timeout: 10000 });
@@ -340,7 +341,7 @@ async function main() {
       await assertContrast(page, ['.warning-badge'], prefix);
       await shot(page, `library-${prefix}`);
       await context.close();
-    }
+    };
     await capture({ width: 1440, height: 900 }, 'dark', 'dark-1440');
     await capture({ width: 1440, height: 900 }, 'light', 'light-1440');
     await capture({ width: 768, height: 1024 }, 'light', 'tablet-light-768');
@@ -403,7 +404,7 @@ async function main() {
     await operatorPage.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
 
     // Loading/empty/error/zero-risk states via isolated API overrides.
-    async function statePage(handler) {
+    const statePage = async handler => {
       const page = await operatorContext.newPage();
       page.on('pageerror', error => failures.push(error.message));
       await installRoutes(page, assets, logo, handler);

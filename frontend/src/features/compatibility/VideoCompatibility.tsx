@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import {
-  AlertTriangle, CircleSlash, LayoutGrid, List, RefreshCw, Search, ShieldAlert, Wrench,
+  LayoutGrid, List, RefreshCw, Search, ShieldAlert, Wrench,
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { errorMessage, post } from '../../api';
@@ -9,7 +9,7 @@ import { FilmCover } from '../../film-cover';
 import { useApi } from '../../query';
 import { Button, Failure, State, filmRoute } from '../../ui';
 import {
-  compatCodecLabel, compatItemFilmId, compatMethodLabel, compatRiskSummary, compatStateLabel,
+  compatCodecLabel, compatItemFilmId, compatMethodLabel,
   compatTimeLabel, compatibilityPath, compatibilitySorts, filterRiskyCompatItems,
   riskyCompatItems, sortCompatItems, type CompatSort, type VideoCompatItem,
   type VideoCompatScan, type VideoCompatSnapshot,
@@ -21,16 +21,6 @@ import './compatibility.css';
 type RescanResponse = { started: boolean; scan: VideoCompatScan };
 type CompatView = 'grid' | 'list';
 
-function SummaryCard({ tone, label, value, detail }: {
-  tone?: 'danger' | 'warn'; label: string; value: number; detail: string;
-}) {
-  return <article className={`compat-stat${tone ? ` compat-stat-${tone}` : ''}`}>
-    <span>{label}</span>
-    <strong>{value}</strong>
-    <small>{detail}</small>
-  </article>;
-}
-
 function CompatItemCard({ item, repairEnabled, selected, onToggle, onRepair }: {
   item: VideoCompatItem; repairEnabled: boolean; selected: boolean;
   onToggle: (id: string) => void; onRepair: (id: string) => void;
@@ -38,8 +28,7 @@ function CompatItemCard({ item, repairEnabled, selected, onToggle, onRepair }: {
   const title = item.title || item.dvdid || '未命名影片';
   const filmId = compatItemFilmId(item);
   const selectable = repairEnabled && filmId;
-  const risk = item.risk;
-  return <li className={`compat-card compat-item${risk ? ' compat-item-risk' : ''}${selected ? ' compat-card-selected' : ''}`}
+  return <li className={`compat-card compat-item${selected ? ' compat-card-selected' : ''}`}
     data-film-id={filmId || undefined} data-compat-state={item.state} data-selected={selected ? 'true' : undefined}>
     <div className="compat-poster">
       {filmId
@@ -53,56 +42,32 @@ function CompatItemCard({ item, repairEnabled, selected, onToggle, onRepair }: {
             onChange={() => onToggle(filmId)} />
           <span>选择</span>
         </label>}
-        {risk
-          ? <span className="compat-badge compat-badge-risk"><ShieldAlert size={12} aria-hidden />高风险</span>
-          : item.state === 'ok' && item.missing_ctts
-            ? <span className="compat-badge compat-badge-warn"><AlertTriangle size={12} aria-hidden />仅缺 ctts</span>
-            : <span className="compat-badge compat-badge-muted"><CircleSlash size={12} aria-hidden />{compatStateLabel(item)}</span>}
+        <span className="compat-badge compat-badge-risk"><ShieldAlert size={12} aria-hidden />高风险</span>
       </div>
     </div>
     <div className="compat-card-body">
-      <div className="compat-card-top">
-        {item.dvdid && <span className="compat-code">{item.dvdid}</span>}
-        <span className={`compat-status-text${risk ? ' compat-status-risk' : ''}`}>
-          {risk ? '需修复' : item.state === 'ok' ? (item.missing_ctts ? '仅缺 ctts（非高风险）' : '未发现风险') : compatStateLabel(item)}
-        </span>
-      </div>
+      {item.dvdid && <span className="compat-code">{item.dvdid}</span>}
       <h3 className="compat-item-title">
         {filmId ? <Link to={filmRoute(filmId)}>{title}</Link> : <span>{title}</span>}
       </h3>
-      <p className="compat-reason">{compatRiskSummary(item)}</p>
-      <div className="chips compat-chips">
-        {risk
-          ? <span className="chip compat-chip-risk"><ShieldAlert size={13} aria-hidden />高风险：缺 ctts + B 帧</span>
-          : <span className={`chip${item.state === 'ok' && item.missing_ctts ? ' warning' : ''}`}>
-            {item.state === 'ok' ? (item.missing_ctts ? '缺 ctts 但无 B 帧' : '未发现风险') : compatStateLabel(item)}
-          </span>}
-        {item.state === 'ok' && item.has_b_frames && <span className="chip">检测到 B 帧</span>}
-        {!risk && item.state === 'ok' && item.missing_ctts && <span className="chip">缺少 ctts</span>}
-        {item.state === 'ok' && <span className="chip">{compatCodecLabel(item.video_codec)}</span>}
-        {item.container && <span className="chip">{item.container.toUpperCase()}</span>}
-      </div>
-      <p className="compat-submeta">
-        <span>{compatMethodLabel(item.detect_method)}</span>
-        <span>检测于 {compatTimeLabel(item.checked_at)}</span>
-      </p>
       {item.file_name && <p className="compat-filename"><span>文件</span><code>{item.file_name}</code></p>}
-      {item.path && <details className="compat-details compat-path">
-        <summary>路径与技术详情</summary>
+      <details className={`compat-details${item.path ? ' compat-path' : ''}`}>
+        <summary>{item.path ? '路径与技术详情' : '技术详情'}</summary>
         <dl className="compat-meta">
           <div><dt>容器</dt><dd>{item.container ? item.container.toUpperCase() : '未知'}</dd></div>
           <div><dt>编码</dt><dd>{compatCodecLabel(item.video_codec)}</dd></div>
           <div><dt>检测方式</dt><dd>{compatMethodLabel(item.detect_method)}</dd></div>
-          <div className="compat-path-full"><dt>路径</dt><dd><code>{item.path}</code></dd></div>
+          <div><dt>检测时间</dt><dd>{compatTimeLabel(item.checked_at)}</dd></div>
+          {item.path && <div className="compat-path-full"><dt>路径</dt><dd><code>{item.path}</code></dd></div>}
         </dl>
-      </details>}
+      </details>
       <div className="compat-card-actions">
         {filmId && <Link className="button" to={filmRoute(filmId)}>查看影片</Link>}
-        {risk && repairEnabled && filmId && <Button className="primary" onClick={() => onRepair(filmId)}>
+        {selectable && <Button onClick={() => onRepair(filmId)}>
           <Wrench size={14} aria-hidden />无损修复
         </Button>}
       </div>
-      {risk && !filmId && repairEnabled && <p className="repair-note">该条目缺少影片 ID，无法发起修复。</p>}
+      {!filmId && repairEnabled && <p className="repair-note">该条目缺少影片 ID，无法发起修复。</p>}
     </div>
   </li>;
 }
@@ -198,24 +163,16 @@ export function VideoCompatibilityPanel({ admin, focusFilmId }: { admin: boolean
   return <section className="compat-panel compat-section" aria-label="播放兼容性清单" id="compatibility-list">
     <div className="compat-section-head">
       <div className="compat-section-title">
-        <h2>高风险影片清单</h2>
-        <p>{admin
-          ? '只展示「缺少 ctts + B 帧」的高风险影片；按封面与片名确认影片，勾选后预检并无损修复。'
-          : '只读清单：只展示「缺少 ctts + B 帧」的高风险影片；封面与片名用于确认影片，修复与重新扫描仅管理员可用。'}</p>
+        <h2>高风险影片 ({summary.risky})</h2>
+        <p>已检测 {summary.total} 个视频 · 只列缺少 ctts 且检测到 B 帧的影片，直放可能抽搐。</p>
       </div>
       <div className="compat-actions">
         {admin
-          ? <Button className="primary compat-rescan" onClick={() => rescan.mutate()} disabled={rescan.isPending || scan.running}>
+          ? <Button className="compat-rescan" onClick={() => rescan.mutate()} disabled={rescan.isPending || scan.running}>
             <RefreshCw size={15} aria-hidden />{scan.running ? '扫描中…' : rescan.isPending ? '正在启动…' : '重新扫描'}
           </Button>
           : <p className="compat-note compat-readonly-note">只读清单，来自最近一次后台检测；重新扫描与修复仅管理员可操作。</p>}
       </div>
-    </div>
-
-    <div className="compat-summary" aria-label="高风险检测摘要">
-      <SummaryCard tone={summary.risky > 0 ? 'danger' : undefined} label="高风险" value={summary.risky}
-        detail="缺 ctts + B 帧，直连播放可能抽搐" />
-      <SummaryCard label="已检测视频" value={summary.total} detail="来自已索引/已关联的媒体库视频；此处只列高风险" />
     </div>
 
     {scan.running && <div className="notice compat-progress" role="status">
@@ -230,7 +187,7 @@ export function VideoCompatibilityPanel({ admin, focusFilmId }: { admin: boolean
       <Button onClick={() => void snapshot.refetch()}>重试</Button></div>}
     {rescan.isError && <p className="error-text" role="alert">重新扫描失败：{errorMessage(rescan.error)}</p>}
 
-    {repairEnabled && riskySelectable.length > 0 && <div className="repair-selection-bar repair-card" aria-label="批量无损修复选择">
+    {repairEnabled && riskySelectable.length > 0 && <div className="repair-selection-bar" aria-label="批量无损修复选择">
       <div className="compat-selection-info">
         <label className="compat-select-all"><input type="checkbox" checked={allSelected}
           onChange={event => setSelected(event.target.checked ? selectableIds : [])} />
@@ -241,11 +198,10 @@ export function VideoCompatibilityPanel({ admin, focusFilmId }: { admin: boolean
         <Button className="primary" disabled={selectedValid.length === 0} onClick={() => setDialogFilmIds(selectedValid)}>
           <Wrench size={14} aria-hidden />预检并无损修复所选 ({selectedValid.length})
         </Button>
-        <span className="repair-note">预检后可核对帧率分组与磁盘峰值；只对高风险项生效。</span>
       </div>
     </div>}
 
-    <div className="compat-controls">
+    {risky.length > 0 && <div className="compat-controls">
       <div className="compat-search-wrap">
         <label className="search-box compat-search">
           <Search size={15} aria-hidden />
@@ -262,7 +218,7 @@ export function VideoCompatibilityPanel({ admin, focusFilmId }: { admin: boolean
         <Button aria-pressed={view === 'grid'} onClick={() => setView('grid')}><LayoutGrid size={15} aria-hidden />封面</Button>
         <Button aria-pressed={view === 'list'} onClick={() => setView('list')}><List size={15} aria-hidden />列表</Button>
       </div>
-    </div>
+    </div>}
 
     {listBody}
 

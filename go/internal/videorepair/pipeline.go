@@ -558,13 +558,8 @@ func (m *Manager) runJob(ctx context.Context, job *JobRecord) {
 	}
 	m.event(jobID, "", "backing_up", "backup_ready", backupSize, sourceSize)
 
-	// After backup_ready the commit is inside the critical section for pause;
-	// an explicit cancel before the replace intent still aborts safely and
-	// removes the temporary backup because the original target is untouched.
+	// A published backup must go through confirmed cleanup, not an untracked unlink.
 	if cur := m.reloadJob(jobID); cur != nil && cur.CancelRequested {
-		_ = m.fs.VerifyParent(src)
-		_ = m.fs.RemoveWorkFile(work, "original.bak")
-		keepBackup = false
 		m.stopBeforeCommit(jobID, "cancel", work, &keepBackup)
 		return
 	}
@@ -1297,6 +1292,13 @@ func (m *Manager) cleanupJob(ctx context.Context, job *JobRecord) error {
 		return failf(CodeRecoveryRequired, "无法读取目标摘要")
 	}
 	originalTarget := sha == commit.OriginalSHA256
+	if originalTarget && commit.Phase != "rolled_back" {
+		var original FileMeta
+		if json.Unmarshal([]byte(commit.OriginalMeta), &original) != nil || !sameReplacedIdentity(targetMeta, original) {
+			m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeSourceChanged), "error_detail": "原片身份变化，备份保留"})
+			return failf(CodeSourceChanged, "原片身份变化")
+		}
+	}
 	if !originalTarget {
 		if !sameReplacedIdentity(targetMeta, outputMeta) || sha != commit.OutputSHA256 {
 			m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodePayloadChanged), "error_detail": "目标摘要或身份不符，清理中止"})
@@ -1319,33 +1321,47 @@ func (m *Manager) cleanupJob(ctx context.Context, job *JobRecord) error {
 		return failf(CodeCleanupFailed, "备份身份不符")
 	}
 	if originalTarget {
-		if bsha, bsize, bherr := m.fs.HashWorkFile(work, "original.bak", bucket, nil); bherr != nil || bsha != commit.OriginalSHA256 || bsize != backupNow.Size {
+		if bsha, bsize, bherr := m.fs.HashWorkFile(work, "original.bak", bucket, nil); bherr != nil || bsha != commit.OriginalSHA256 || bsize != backupNow.Size || !privateBackup(backupNow, targetSrc.Stat) {
 			m.finishJob(jobID, "cleanup_failed", map[string]any{"error_code": string(CodeCleanupFailed), "error_detail": "备份摘要核对失败，保留待核"})
 			return failf(CodeCleanupFailed, "备份摘要核对失败")
 		}
 	}
+	// Hashing or verifying a large backup can outlast an external rename.
+	if err := m.fs.VerifyParent(targetSrc); err != nil {
+		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeSourceChanged), "error_detail": "清理期间目标变化，备份保留"})
+		return err
+	}
 	if err := m.store.UpdateCommit(jobID, map[string]any{"phase": "cleanup_intent", "backup_state": "cleanup_intent", "cleanup_intent_at": now}); err != nil {
-		m.finishJob(jobID, "success_retained", map[string]any{"error_code": "", "error_detail": "清理意图落库失败，备份保留"})
+		m.finishJob(jobID, "cleanup_failed", map[string]any{"error_code": string(CodeStoreUnavailable), "error_detail": "清理意图落库失败，备份保留"})
 		return err
 	}
 	if err := m.fs.DeleteBackup(work, backupNow, targetMeta); err != nil {
-		if CodeOf(err) == CodeCleanupUnknown {
+		remaining, statErr := m.fs.StatWorkFile(work, "original.bak")
+		if CodeOf(err) == CodeCleanupUnknown || statErr != nil || remaining != backupNow {
 			_ = m.store.UpdateCommit(jobID, map[string]any{"phase": "cleanup_unknown", "backup_state": "cleanup_unknown", "cleanup_code": "cleanup_unknown"})
 			m.finishJob(jobID, "cleanup_unknown", map[string]any{"error_code": string(CodeCleanupUnknown), "error_detail": "删除结果待核，暂不可恢复"})
 			return err
 		}
-		_ = m.store.UpdateCommit(jobID, map[string]any{"phase": "verified_installed", "backup_state": "cleanup_failed", "cleanup_code": string(CodeCleanupFailed)})
-		m.finishJob(jobID, "cleanup_failed", map[string]any{"error_code": string(CodeCleanupFailed), "error_detail": "修复通过，删除失败，原片备份仍在"})
+		_ = m.store.UpdateCommit(jobID, map[string]any{"phase": commit.Phase, "backup_state": "ready", "cleanup_code": string(CodeCleanupFailed)})
+		m.finishJob(jobID, "cleanup_failed", map[string]any{"error_code": string(CodeCleanupFailed), "error_detail": "删除失败，原片备份仍在"})
 		return err
 	}
 	if err := m.store.UpdateCommit(jobID, map[string]any{"phase": "cleaned", "backup_state": "deleted", "deleted_at": now, "cleanup_code": "deleted"}); err != nil {
 		_, _ = m.store.UpdateJob(jobID, map[string]any{"status": "cleanup_unknown", "error_code": string(CodeCleanupUnknown), "error_detail": "删除后记账失败，结果待核"})
 		return err
 	}
-	if originalTarget {
-		m.finishJob(jobID, "rolled_back", map[string]any{"error_code": "RESTORED", "error_detail": "原片已恢复，临时原片备份已清理", "finished_at": now})
-	} else {
+	// Cleaning a failed attempt is not a successful repair or a rollback.
+	switch {
+	case !originalTarget:
 		m.finishJob(jobID, "success", map[string]any{"error_code": "", "error_detail": ""})
+	case commit.Phase == "rolled_back":
+		m.finishJob(jobID, "rolled_back", map[string]any{"error_code": "RESTORED", "error_detail": "原片已恢复，临时原片备份已清理"})
+	case job.ErrorCode == "CANCELLED":
+		m.finishJob(jobID, "cancelled", map[string]any{"error_detail": "已取消（原件未动），临时原片备份已清理"})
+	case job.ErrorCode == "INTERRUPTED":
+		m.finishJob(jobID, "interrupted", map[string]any{"error_detail": "重启中断（原件未动），临时原片备份已清理，可重试"})
+	default:
+		m.finishJob(jobID, "failed", map[string]any{"error_detail": strings.TrimSpace(job.ErrorDetail + " 原片未替换，临时原片备份已清理")})
 	}
 	m.event(jobID, "", "cleanup", "deleted", backupNow.Size, backupNow.Size)
 	keepBackup = false

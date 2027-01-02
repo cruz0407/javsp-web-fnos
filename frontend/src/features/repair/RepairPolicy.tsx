@@ -3,7 +3,7 @@ import { errorMessage, request } from '../../api';
 import { Button } from '../../ui';
 import {
   capabilityStateLabel, capabilityTone, hardwareDecodeLabel, hardwareEncodeLabel,
-  newRequestId, repairSettingsPath, resourceLines, yieldDetail, yieldLabel, type RepairPolicy as RepairPolicyValue,
+  formatBytes, newRequestId, repairDeploymentSummary, repairSettingsPath, resourceLines, yieldDetail, yieldLabel, type RepairPolicy as RepairPolicyValue,
   type RepairsSession,
 } from '../../video-repair';
 import './repair.css';
@@ -44,23 +44,14 @@ export function RepairPolicyPanel({ session, onSaved }: { session: RepairsSessio
   }
 
   const resources = session.resources;
-  const decodeShort = session.hardware?.decode?.available ? '硬解 VAAPI 可用'
-    : session.hardware?.decode?.state === 'off' ? '硬解：CPU 解码'
-      : '硬解：回退 CPU';
-  const yieldShort = resources?.adaptive_yield
-    ? (resources.adaptive_yield.state === 'applied' ? 'PSI 自适应让步已生效' : `PSI：${capabilityStateLabel(resources.adaptive_yield.state)}`)
-    : 'PSI 未启用';
-  return <details className="repair-card repair-policy">
+  return <details className="repair-policy">
     <summary>
-      <span className="repair-policy-summary-title"><strong>修复策略与资源能力</strong>
-        <span className="repair-note">展开查看低优先级、硬解、PSI 与备份策略</span></span>
-      <span className="repair-chips">
-        <span className="repair-chip repair-chip-info">{resources?.summary || '资源能力未确认'}</span>
-        <span className="repair-chip">{decodeShort}</span>
-        <span className="repair-chip">{yieldShort}</span>
-      </span>
+      <strong>策略与资源</strong>
+      <span className="repair-note">{policy.priority === 'low' ? '低优先级' : '正常优先级'} · 剩余空间 {formatBytes(session.queue.free_bytes)} · 备份 {formatBytes(session.queue.retained_bytes)}</span>
     </summary>
     <div className="repair-policy-form">
+      <p className="repair-note" data-deployment-gate={session.deployment?.gate || 'auto'}>{repairDeploymentSummary(session)} · {resources?.summary || '资源能力未确认'} · {policy.window_enabled ? `${policy.window_start}–${policy.window_end}` : '全天'} · 活动 {session.queue.active} {session.queue.busy_job_id}</p>
+      <p className="repair-note">写前按源文件大小的 4.2 倍加磁盘保留线预检。暂停领取后，当前片完成当前阶段再停止。</p>
       <div className="repair-policy-grid">
         <label>修复功能/队列总开关
           <select value={form.enabled ? '1' : '0'} onChange={event => update('enabled', event.target.value === '1')} disabled={!session.available}>

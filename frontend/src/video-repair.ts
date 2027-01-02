@@ -183,7 +183,7 @@ const statusNames: Record<string, string> = {
   success_retained: '已完成（备份保留）', failed: '失败', skipped: '不适用', cancelled: '已取消',
   interrupted: '中断（可重试）', refresh_pending: '已替换，标记更新中', awaiting_playback: '等待实际直放确认',
   paused: '已暂停', restoring: '恢复中', rolled_back: '已回滚到原片', needs_attention: '需人工核对',
-  cleanup_failed: '已修复，删除备份失败', cleanup_unknown: '删除结果待核', cleanup_failed_retained: '已修复，备份保留',
+  cleanup_failed: '清理备份失败', cleanup_unknown: '删除结果待核', cleanup_failed_retained: '已修复，备份保留',
 };
 export const statusLabel = (status: string) => statusNames[status] || status || '未知';
 
@@ -480,11 +480,11 @@ export function activeJobs(jobs: RepairJob[]): RepairJob[] {
 }
 
 export function queueJobs(jobs: RepairJob[]): RepairJob[] {
-  return jobs.filter(job => ['queued', 'paused', 'running', 'verifying', 'backing_up', 'replacing', 'post_verifying', 'refreshing', 'cleaning', 'restoring', 'awaiting_playback'].includes(job.status));
+  return jobs.filter(isActiveJob);
 }
 
 export function historyJobs(jobs: RepairJob[]): RepairJob[] {
-  return jobs.filter(job => !queueJobs([job]).length);
+  return jobs.filter(job => !isActiveJob(job));
 }
 
 export function backupJobs(jobs: RepairJob[], details: Record<string, RepairJobDetail | undefined>): RepairJob[] {

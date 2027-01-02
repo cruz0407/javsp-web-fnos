@@ -107,7 +107,7 @@ test('formatting and labels are stable', () => {
   assert.match(quick, /展示 85 帧/);
   assert.doesNotMatch(quick, /全片验证通过|解码帧数|载荷一致/);
   assert.equal(statusLabel('success_retained'), '已完成（备份保留）');
-  assert.equal(statusLabel('cleanup_failed'), '已修复，删除备份失败');
+  assert.equal(statusLabel('cleanup_failed'), '清理备份失败');
   assert.equal(statusTone('failed'), 'danger');
   assert.equal(statusTone('success'), 'ok');
   assert.equal(actionLabel('restore'), '恢复原片');
@@ -255,6 +255,15 @@ test('343: clear-list selection only matches terminal jobs without retained back
   assert.deepEqual(clearableJobs(jobs).map(item => item.id),
     ['failed', 'success', 'cancelled', 'skipped', 'interrupted']);
   assert.deepEqual(clearableJobs([job('running', 'running', 'none')]).length, 0);
+  for (const status of ['failed', 'interrupted', 'cancelled', 'rolled_back']) {
+    const retained = { ...job('351', status, 'ready'), allowed_actions: ['retry', 'cleanup'] };
+    assert.deepEqual(queueJobs([retained]), []);
+    assert.deepEqual(historyJobs([retained]), [retained]);
+    assert.deepEqual(backupJobs([retained], {}), [retained]);
+    assert.deepEqual(clearableJobs([retained]), []);
+    assert.deepEqual(retained.allowed_actions.map(actionLabel), ['重试', '清理备份']);
+    assert.deepEqual(backupJobs([{ ...retained, backup_state: 'deleted' }], {}), []);
+  }
   assert.match(repairClearConfirmText, /不删除原片、备份/);
   assert.match(repairClearConfirmText, /不影响正在运行/);
 });

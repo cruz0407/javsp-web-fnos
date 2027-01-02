@@ -311,7 +311,8 @@ async function main() {
     assert.equal(await adminPage.locator('.sidebar nav a', { hasText: '转换与修复' }).count(), 1);
     await adminPage.goto(`${origin}/next#/compatibility`);
     await adminPage.locator('.compat-item').first().waitFor({ timeout: 15000 });
-    await adminPage.getByText('修复功能未启用（默认关闭，管理员可开启）').waitFor({ timeout: 10000 });
+    await adminPage.locator('#repair-queue-controls').waitFor({ timeout: 10000 });
+    assert.match(await adminPage.locator('.repair-center').innerText(), /修复队列 · 未启用/);
     assert.equal(await adminPage.locator('.compat-item input[type=checkbox]').count(), 0, 'no repair selection before queue enabled');
     assert.equal(await adminPage.getByRole('button', { name: '无损修复' }).count(), 0);
 
@@ -321,29 +322,33 @@ async function main() {
     // 327: no env required; default state is clearly "not enabled, admin can enable".
     await adminPage.locator('[data-repair-state="disabled"]').waitFor({ timeout: 10000 });
     const defaultBanner = await adminPage.locator('[data-repair-state="disabled"]').innerText();
-    assert.match(defaultBanner, /修复功能未启用（默认关闭，管理员可开启）/);
-    assert.match(defaultBanner, /无需修改部署参数/);
+    assert.match(defaultBanner, /未启用/);
+    assert.equal(await adminPage.locator('.repair-policy').getAttribute('open'), null);
+    assert.equal(await adminPage.locator('.repair-summary-grid, .compat-stat').count(), 0);
     assert.doesNotMatch(defaultBanner, /JAVSP_REPAIR_ENABLED=0/, 'default-off must not blame deployment env');
-    await adminPage.getByText('修复队列总开关（未启用 · 管理员可开启）').waitFor({ timeout: 10000 });
+    await adminPage.getByLabel('修复队列总开关').waitFor({ timeout: 10000 });
     assert.equal(await adminPage.locator('[data-deployment-gate]').getAttribute('data-deployment-gate'), 'auto');
-    assert.match(await adminPage.locator('[data-deployment-gate]').innerText(), /由管理员中心控制/);
-    assert.match(await adminPage.locator('[data-deployment-gate]').innerText(), /自动推导（媒体目录）/);
+    assert.match(await adminPage.locator('[data-deployment-gate]').textContent(), /由管理员中心控制.*自动推导（媒体目录）/);
     assertNoOverflow(adminPage, 'repairs-default-disabled-1440');
     await shot(adminPage, 'repairs-default-disabled-light-1440');
     await adminPage.locator('.repair-toggle input[type=checkbox]').first().click();
     try {
       await adminPage.locator('[data-repair-state="enabled"]').waitFor({ timeout: 10000 });
-      await adminPage.getByText('修复队列总开关（已开启）').waitFor({ timeout: 10000 });
+      await adminPage.getByText('修复队列 · 已启用').waitFor({ timeout: 10000 });
     } catch (error) {
       console.error('queue toggle failed; page text:', (await adminPage.locator('main').innerText()).slice(0, 1200));
       throw error;
     }
-    await adminPage.locator('details.repair-policy summary').click();
+    await Promise.all([
+      adminPage.waitForResponse(response => new URL(response.url()).pathname === repairsPath && response.ok()),
+      adminPage.getByRole('button', { name: '刷新', exact: true }).click(),
+    ]);
+    await adminPage.locator('details.repair-policy summary').press('Enter');
     assert.match(await adminPage.locator('details.repair-policy').innerText(), /硬解|VAAPI|CPU/);
     assert.match(await adminPage.locator('details.repair-policy').innerText(), /硬编/);
-    assert.match(await adminPage.locator('.repair-summary-grid').innerText(), /剩余空间/);
+    assert.match(await adminPage.locator('.repair-policy summary').innerText(), /剩余空间/);
     assertNoOverflow(adminPage, 'repairs-light-1440');
-    await assertContrast(adminPage, ['.repair-stat > strong', '.repair-note', '.repair-chip-info'], 'repairs-light');
+    await assertContrast(adminPage, ['.repair-toggle', '.repair-note', '.repair-policy summary strong'], 'repairs-light');
     await shot(adminPage, 'repairs-policy-light-1440');
 
     // Film detail deep link opens the merged workspace with that film preselected.
@@ -377,14 +382,14 @@ async function main() {
     assert.match(mergedCovers.src, /\/api\/tasks\/repair-risky-high\/cover\/0/, 'merged wall loads covers through the existing artwork API');
     assert.ok(mergedCovers.width > 0, 'cover poster rendered');
     assert.match(mergedCovers.title, /海岸待修片/);
-    await assertContrast(adminPage, ['.compat-item-title a', '.compat-reason', '.compat-code', '.compat-chip-risk', '.compat-status-risk', '.compat-badge-risk'], 'merged-light');
+    await assertContrast(adminPage, ['.compat-item-title a', '.compat-section-title p', '.compat-code', '.compat-badge-risk'], 'merged-light');
     await shot(adminPage, 'redesign-merged-light-1440');
     const preRow = adminPage.locator('.compat-item', { hasText: 'DEMO-701' });
     await preRow.locator('input[type=checkbox]').check();
     await adminPage.locator('.compat-card-selected').waitFor({ timeout: 5000 });
     assert.match(await adminPage.locator('.compat-selected-count').innerText(), /已选 1 个/);
     assert.match(await adminPage.locator('.compat-item[data-selected="true"]').innerText(), /海岸待修片/);
-    await assertContrast(adminPage, ['.compat-selected-count', '.compat-chip-risk'], 'merged-selected-light');
+    await assertContrast(adminPage, ['.compat-selected-count', '.compat-badge-risk'], 'merged-selected-light');
     await shot(adminPage, 'redesign-selected-light-1440');
     await adminPage.getByRole('button', { name: /无损修复所选 \(1\)/ }).click();
     const previewDialog = adminPage.locator('.repair-dialog');
@@ -423,8 +428,10 @@ async function main() {
     await assertDialogNoOverflow(adminPage, 'dialog-light-320');
     await shot(adminPage, 'redesign-dialog-light-320', false);
     await adminPage.setViewportSize({ width: 1440, height: 900 });
-    await previewDialog.getByRole('button', { name: '关闭确认框' }).click();
+    await previewDialog.getByRole('button', { name: '关闭确认框' }).focus();
+    await adminPage.keyboard.press('Escape');
     await adminPage.locator('.repair-dialog').waitFor({ state: 'detached', timeout: 5000 });
+    assert.equal(await adminPage.getByRole('button', { name: /预检并无损修复所选/ }).evaluate(button => document.activeElement === button), true);
     await preRow.locator('input[type=checkbox]').uncheck();
     await adminPage.locator('.compat-card-selected').waitFor({ state: 'detached', timeout: 5000 });
 
@@ -440,7 +447,7 @@ async function main() {
     assert.match(textA, /快速校验不逐帧解码/);
     assert.match(textA, /保留原片备份/);
     assert.match(textA, /不重新编码/);
-    assert.match(textA, /低优先级/);
+    assert.match(await adminPage.locator('.repair-policy summary').textContent(), /低优先级/);
     assert.match(textA, /29\.97 fps/);
     assert.match(textA, /可修复 1 个/);
     assert.match(textA, /源 /);
@@ -455,7 +462,7 @@ async function main() {
     const rootA = await pollRepairs(adminContext.request, r => r.jobs.some(j => j.batch_id === batchA && j.status === 'success_retained'), 'quick success');
     const jobA = rootA.jobs.find(j => j.batch_id === batchA);
     assert.equal(jobA.backup_state, 'ready');
-    await adminPage.goto(`${origin}/next#/repairs?batch=${batchA}`);
+    await adminPage.goto(`${origin}/next#/repairs?batch=${batchA}&tab=history`);
     await adminPage.locator('[data-job-status="success_retained"]').waitFor({ timeout: 15000 });
     await adminPage.getByRole('button', { name: '详情' }).first().click();
     await adminPage.getByText(/快速校验通过：展示/).first().waitFor({ timeout: 10000 });
@@ -504,7 +511,7 @@ async function main() {
     await repairOneViaDialog(adminPage, 'DEMO-702');
     const batchC = await confirmDialog(adminPage, { autoDelete: false });
     await pollRepairs(adminContext.request, r => r.jobs.some(j => j.batch_id === batchC && j.status === 'success_retained'), 'retained second success');
-    await adminPage.goto(`${origin}/next#/repairs?batch=${batchC}`);
+    await adminPage.goto(`${origin}/next#/repairs?batch=${batchC}&tab=backups`);
     await adminPage.locator('[data-job-status="success_retained"]').waitFor({ timeout: 20000 });
     await adminPage.getByRole('button', { name: '清理备份' }).click();
     await adminPage.getByRole('button', { name: '确认清理备份' }).click();
@@ -635,13 +642,13 @@ async function main() {
       return false;
     });
     await statePage.goto(`${origin}/next#/repairs`);
-    await statePage.getByText('已完成，删除备份失败', { exact: false }).first().waitFor({ timeout: 10000 }).catch(() => null);
+    await statePage.getByRole('tab', { name: /历史/ }).click();
     await statePage.locator('[data-job-status="cleanup_failed"]').waitFor({ timeout: 10000 });
     await statePage.locator('[data-batch-id="b_partial"]').waitFor({ timeout: 10000 });
     assert.match(await statePage.locator('[data-batch-id="b_partial"]').innerText(), /部分完成/);
     await statePage.locator('[data-job-status="awaiting_playback"]').first().waitFor({ timeout: 10000 });
     await statePage.getByRole('button', { name: '确认实际直放通过' }).first().waitFor({ timeout: 10000 });
-    assert.match(await statePage.locator('.repair-summary-grid').innerText(), /正为其他应用让出资源|低优先级/);
+    assert.match(await statePage.locator('#repair-queue-controls').innerText(), /正为其他应用让出资源|低优先级/);
     await assertNoOverflow(statePage, 'repairs-states-1440');
     await shot(statePage, 'repairs-states-light-1440');
     await statePage.locator('details.repair-policy summary').click();
@@ -686,9 +693,9 @@ async function main() {
     assert.match(disabledBanner, /修复功能已被部署端强制禁用（DEPLOYMENT_DISABLED）/);
     assert.match(disabledBanner, /JAVSP_REPAIR_ENABLED=0/);
     assert.equal(await disabledPage.locator('.repair-toggle input[type=checkbox]').isDisabled(), true, 'kill switch disables the admin toggle');
-    assert.match(await disabledPage.locator('[data-deployment-gate]').innerText(), /强制禁用/);
+    assert.match(await disabledPage.locator('[data-deployment-gate]').textContent(), /强制禁用/);
     assertNoOverflow(disabledPage, 'repairs-deployment-disabled-1440');
-    await assertContrast(disabledPage, ['.repair-banner-danger strong', '.repair-banner-danger span', '.repair-chip-muted'], 'repairs-deployment-disabled');
+    await assertContrast(disabledPage, ['.repair-banner-danger strong', '.repair-banner-danger span', '.repair-toggle'], 'repairs-deployment-disabled');
     await shot(disabledPage, 'repairs-deployment-disabled-light-1440');
     await disabledPage.close();
 
@@ -727,17 +734,27 @@ async function main() {
       auto_delete_verified_backup: true, require_playback: true, policy_version: 3,
     };
     let richBatchPayload = null;
+    let failPreview = true;
+    let releasePreview;
+    const previewPending = new Promise(resolve => { releasePreview = resolve; });
+    let releaseSubmit;
+    const submitPending = new Promise(resolve => { releaseSubmit = resolve; });
     await installRoutes(richPage, assets, logo, async (route, url) => {
       if (url.pathname === compatPath && route.request().method() === 'GET') {
         await route.fulfill({ json: richCompat });
         return true;
       }
       if (url.pathname === `${repairsPath}/preview` && route.request().method() === 'POST') {
-        await route.fulfill({ json: richPreview });
+        if (failPreview) {
+          await previewPending;
+          failPreview = false;
+          await route.fulfill({ status: 503, json: { detail: '预检服务暂不可用' } });
+        } else await route.fulfill({ json: richPreview });
         return true;
       }
       if (url.pathname === `${repairsPath}/batches` && route.request().method() === 'POST') {
         richBatchPayload = route.request().postDataJSON();
+        await submitPending;
         await route.fulfill({ status: 202, json: { batch_id: 'b_340_rich', jobs: [] } });
         return true;
       }
@@ -748,6 +765,12 @@ async function main() {
     await richPage.locator('.compat-item', { hasText: 'DEMO-340' }).locator('input[type=checkbox]').check();
     await richPage.getByRole('button', { name: /预检并无损修复所选 \(1\)/ }).click();
     const richDialog = richPage.locator('.repair-dialog');
+    await richDialog.getByText('正在进行修复预检').waitFor();
+    await shot(richPage, 'preview-loading-light-1440', false);
+    releasePreview();
+    await richDialog.getByText('预检失败', { exact: true }).waitFor();
+    await shot(richPage, 'preview-error-light-1440', false);
+    await richDialog.getByRole('button', { name: '重试预检' }).click();
     await richDialog.locator('.repair-dialog-summary-line').waitFor({ timeout: 15000 });
     const richText = await richDialog.innerText();
     assert.match(richText, /可修复 6 个/);
@@ -798,7 +821,11 @@ async function main() {
     await richCheck.check();
     assert.equal(await richSubmit.isDisabled(), false);
     await richSubmit.click();
-    await richPage.waitForTimeout(300);
+    await richDialog.getByText('正在提交…').waitFor();
+    await richPage.keyboard.press('Escape');
+    assert.equal(await richDialog.isVisible(), true, 'cannot dismiss an in-flight submission');
+    releaseSubmit();
+    await richDialog.waitFor({ state: 'detached' });
     assert.ok(richBatchPayload, '340: batch submit request for 6 films must be sent');
     assert.deepEqual(richBatchPayload.film_ids, ['f1', 'f2', 'f3', 'f4', 'f5', 'f6']);
     assert.equal(richBatchPayload.preview_id, 'p_340_rich');
@@ -816,13 +843,13 @@ async function main() {
       page.on('pageerror', error => failures.push(error.message));
       await installRoutes(page, assets, logo);
       await page.goto(`${origin}/next#/repairs`);
-      await page.locator('.repair-summary-grid').waitFor({ timeout: 15000 });
+      await page.locator('#repair-queue-controls').waitFor({ timeout: 15000 });
       await page.locator('.compat-item').first().waitFor({ timeout: 15000 });
       await assertNoOverflow(page, `${prefix}-repairs`);
       await assertContrast(page, [
-        '.repair-stat > strong', '.repair-note', '.repair-chip-info',
-        '.compat-item-title a', '.compat-reason', '.compat-code', '.compat-chip-risk',
-        '.compat-status-risk', '.compat-badge-risk', '.compat-selected-count',
+        '.repair-toggle', '.repair-policy summary .repair-note', '.repair-policy summary strong',
+        '.compat-item-title a', '.compat-section-title p', '.compat-code',
+        '.compat-badge-risk', '.compat-selected-count',
       ], `${prefix}-repairs`);
       // Keyboard focus stays visible (global :focus-visible ring, never an underline).
       await page.keyboard.press('Tab');

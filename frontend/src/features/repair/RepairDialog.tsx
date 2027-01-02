@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ShieldCheck, Wrench, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { AlertTriangle, ShieldCheck, X } from 'lucide-react';
 import { errorMessage, request } from '../../api';
-import { Button, State } from '../../ui';
+import { Button, Modal, State } from '../../ui';
 import {
   eligibleBytes, eligibleItems, formatBytes, groupPreviewRatesByDisplay, newRequestId,
   repairBatchesPath, repairConfirmationFields, repairConsentText, repairDefaultNotice,
@@ -24,7 +24,6 @@ export function RepairDialog({ filmIds, filmLabels, onClose, onCreated }: {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<unknown>(null);
   const requestId = useRef(newRequestId());
-  const previousFocus = useRef<Element | null>(null);
 
   const loadPreview = () => {
     setLoading(true);
@@ -35,15 +34,13 @@ export function RepairDialog({ filmIds, filmLabels, onClose, onCreated }: {
       .finally(() => setLoading(false));
   };
 
+  useLayoutEffect(() => {
+    const trigger = document.activeElement;
+    return () => { if (trigger instanceof HTMLElement) queueMicrotask(() => trigger.focus()); };
+  }, []);
+
   useEffect(() => {
-    previousFocus.current = document.activeElement;
     loadPreview();
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !submitting) onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      if (previousFocus.current instanceof HTMLElement) previousFocus.current.focus();
-    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -89,17 +86,9 @@ export function RepairDialog({ filmIds, filmLabels, onClose, onCreated }: {
     }).catch(error => setSubmitError(error)).finally(() => setSubmitting(false));
   }
 
-  return <div className="repair-dialog-backdrop" onClick={event => { if (event.target === event.currentTarget && !submitting) onClose(); }}>
-    <div className="repair-dialog" role="dialog" aria-modal="true" aria-labelledby="repair-dialog-title">
-      <header className="repair-dialog-head">
-        <span className="repair-dialog-icon" aria-hidden><Wrench size={18} /></span>
-        <div className="repair-dialog-title">
-          <h2 id="repair-dialog-title">无损修复确认</h2>
-          <p>无损重建时间戳，不重新编码、不改音频载荷；低优先级后台执行。</p>
-        </div>
-        <Button className="repair-dialog-close" autoFocus aria-label="关闭确认框"
-          onClick={() => { if (!submitting) onClose(); }} disabled={submitting}><X size={16} aria-hidden /></Button>
-      </header>
+  return <Modal className="repair-dialog" title="无损修复确认" onClose={() => { if (!submitting) onClose(); }}>
+      <Button className="repair-dialog-close" aria-label="关闭确认框" onClick={onClose} disabled={submitting}><X size={16} aria-hidden /></Button>
+      <div className="repair-dialog-title"><p>只重建时间戳，不重新编码、不改音频载荷。</p></div>
 
       {loading && <State mode="loading" title="正在进行修复预检" detail="只做有界本地读取，不会修改或转换视频。" />}
       {!loading && loadError != null && <div className="repair-banner repair-banner-danger" role="alert">
@@ -130,7 +119,7 @@ export function RepairDialog({ filmIds, filmLabels, onClose, onCreated }: {
         </ul>}
         <details className="repair-dialog-more">
           <summary>备份与调度细节</summary>
-          <p>调度：现在排队 · 低优先级（单并发；全天可运行，系统忙时自动让出）。</p>
+          <p>调度：现在排队，按当前策略串行处理。</p>
           <p>备份：原片同卷受保护目录（<code>.javsp-repair/&lt;任务ID&gt;/</code>，权限 0700/0600；不对外提供下载）。</p>
         </details>
 
@@ -152,6 +141,5 @@ export function RepairDialog({ filmIds, filmLabels, onClose, onCreated }: {
           <div className="repair-actions repair-dialog-actions"><Button onClick={onClose}>关闭</Button></div>
         </section>}
       </>}
-    </div>
-  </div>;
+  </Modal>;
 }
