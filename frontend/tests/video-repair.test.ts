@@ -7,7 +7,7 @@ import {
   historyJobs, isActiveJob, newRequestId, queueJobs, rateFpsLabel, repairAvailabilityNotice, repairClearConfirmText,
   repairClearSummary, repairConfirmationFields, repairSessionPollInterval,
   repairConsentText, repairDefaultNotice, repairDeploymentSummary, repairRetainNotice,
-  isUnmeasuredStage, progressLabel, repairRootSourceLabel, requiresConfirm, resourceLines, skippedItems, stageLabel, statusLabel,
+  isUnmeasuredStage, progressLabel, progressSegments, repairRootSourceLabel, repairStageWindows, requiresConfirm, resourceLines, skippedItems, stageLabel, statusLabel,
   statusTone, waitReasonText, yieldDetail, yieldLabel, type RepairClearResult, type RepairJob, type RepairPreview, type RepairResources, type RepairsSession,
 } from '../src/video-repair.ts';
 
@@ -107,7 +107,8 @@ test('formatting and labels are stable', () => {
   // 354: cleaning shows its own stage without the stale percentage or overall bar.
   assert.equal(isUnmeasuredStage('cleaning'), true);
   assert.equal(isUnmeasuredStage('verify'), false);
-  assert.equal(progressLabel({ stage: 'verify', stage_pct: 42, overall_pct: 52 }), '快速校验 42% · 总进度约 52%');
+  assert.equal(progressLabel({ stage: 'verify', stage_pct: 42, overall_pct: 65 }), '快速校验 42% · 总进度约 65%');
+  assert.equal(progressLabel({ stage: 'remux', stage_pct: 42, overall_pct: 49 }), '回封 42% · 总进度约 49%');
   assert.equal(progressLabel({ stage: 'cleaning', stage_pct: 0, overall_pct: 99 }), '清理备份中…');
   assert.doesNotMatch(progressLabel({ stage: 'cleaning', stage_pct: 0, overall_pct: 99 }), /原子替换|总进度约|99%/);
   const quick = checksSummary({ quick: true, passed: true, presentation_frames: 85, candidate_frames: 0 }).join(' ');
@@ -316,4 +317,171 @@ test('343: clear-list summary explains cleared and kept records', () => {
   assert.doesNotMatch(noop, /原片与备份均未删除/);
   const other = repairClearSummary({ ...base, kept_other: 1 });
   assert.match(other, /保留 1 条其他记录/);
+});
+
+test('359: stage windows mirror backend stageWeights and stay contiguous to 100', () => {
+  assert.deepEqual(repairStageWindows, [
+    { stage: 'preflight', start: 0, end: 3 }, { stage: 'extract', start: 3, end: 19 },
+    { stage: 'rebuild', start: 19, end: 39 }, { stage: 'remux', start: 39, end: 65 },
+    { stage: 'verify', start: 65, end: 67 }, { stage: 'output_digest', start: 67, end: 75 },
+    { stage: 'backing_up', start: 75, end: 85 }, { stage: 'backup_digest', start: 85, end: 93 },
+    { stage: 'replacing', start: 93, end: 95 }, { stage: 'post_verify', start: 95, end: 97 },
+    { stage: 'refresh', start: 97, end: 99 }, { stage: 'cleaning', start: 99, end: 100 },
+  ]);
+  let cursor = 0;
+  for (const window of repairStageWindows) {
+    assert.equal(window.start, cursor, `${window.stage} must start at previous end`);
+    assert.ok(window.end > window.start, `${window.stage} must have positive width`);
+    cursor = window.end;
+  }
+  assert.equal(cursor, 100);
+  // 345 quick verify keeps both quick checks at 2% and uses the new wording.
+  const verify = repairStageWindows.find(window => window.stage === 'verify')!;
+  const post = repairStageWindows.find(window => window.stage === 'post_verify')!;
+  assert.equal(verify.end - verify.start, 2);
+  assert.equal(post.end - post.start, 2);
+  assert.equal(stageLabel(verify.stage), '快速校验');
+  assert.equal(stageLabel(post.stage), '替换后快速校验');
+  assert.equal(stageLabel('cleaning'), '清理备份');
+});
+
+test('359: remux 42% fills completed segments, current segment and leaves later ones empty', () => {
+  const view = progressSegments({ stage: 'remux', stage_pct: 42, overall_pct: 49 });
+  assert.equal(view.known, true);
+  assert.equal(view.currentIndex, 3);
+  assert.equal(view.stagePct, 42);
+  assert.equal(view.overallPct, 49);
+  assert.equal(view.completed, 3);
+  assert.equal(view.total, 12);
+  assert.equal(progressLabel({ stage: 'remux', stage_pct: 42, overall_pct: 49 }), '回封 42% · 总进度约 49%');
+  assert.deepEqual(view.segments.map(segment => segment.stage), repairStageWindows.map(window => window.stage));
+  assert.deepEqual(view.segments.map(segment => segment.weight), [3, 16, 20, 26, 2, 8, 10, 8, 2, 2, 2, 1]);
+  let cursor = 0;
+  for (const segment of view.segments) {
+    assert.equal(segment.start, cursor);
+    assert.equal(segment.end, cursor + segment.weight);
+    cursor = segment.end;
+  }
+  for (const [index, segment] of view.segments.entries()) {
+    if (index < 3) {
+      assert.equal(segment.state, 'complete');
+      assert.equal(segment.pct, 100);
+      assert.equal(segment.fillPct, 100);
+      assert.equal(segment.ariaValueNow, 100);
+      assert.equal(segment.stateText, '已完成');
+      assert.equal(segment.ariaLabel, `${segment.label}：已完成`);
+      assert.equal(segment.title, segment.ariaLabel);
+    } else if (index === 3) {
+      assert.equal(segment.state, 'current');
+      assert.equal(segment.pct, 42);
+      assert.equal(segment.fillPct, 42);
+      assert.equal(segment.ariaValueNow, 42);
+      assert.equal(segment.stateText, '当前 42%');
+      assert.equal(segment.ariaLabel, '回封：当前 42%');
+      assert.equal(segment.title, '回封：当前 42%');
+    } else {
+      assert.equal(segment.state, 'pending');
+      assert.equal(segment.pct, 0);
+      assert.equal(segment.fillPct, 0);
+      assert.equal(segment.ariaValueNow, 0);
+      assert.equal(segment.stateText, '未开始');
+      assert.equal(segment.ariaLabel, `${segment.label}：未开始`);
+    }
+  }
+  assert.equal(view.segments[0].ariaLabel, '预检：已完成');
+  assert.equal(view.segments[1].ariaLabel, '抽流：已完成');
+  assert.equal(view.segments[3].label, '回封');
+  assert.equal(view.segments[4].ariaLabel, '快速校验：未开始');
+  assert.equal(view.segments[11].ariaLabel, '清理备份：未开始');
+});
+
+test('359: every weighted stage, aliases, overall fallback and unmeasured cleaning map safely', () => {
+  for (const [index, window] of repairStageWindows.entries()) {
+    const weight = window.end - window.start;
+    if (window.stage === 'cleaning') {
+      const cleaning = progressSegments({ stage: 'cleaning', stage_pct: 0, overall_pct: 99 });
+      assert.equal(cleaning.unmeasured, true);
+      assert.equal(cleaning.currentIndex, index);
+      assert.equal(cleaning.completed, index);
+      const segment = cleaning.segments[index];
+      assert.equal(segment.state, 'current');
+      assert.equal(segment.unmeasured, true);
+      assert.equal(segment.fillPct, null);
+      assert.equal(segment.ariaValueNow, null);
+      assert.equal(segment.stateText, '进行中');
+      assert.equal(segment.ariaLabel, '清理备份：进行中');
+      assert.equal(progressLabel({ stage: 'cleaning', stage_pct: 0, overall_pct: 99 }), '清理备份中…');
+      continue;
+    }
+    const overall = window.start + Math.floor(weight * 50 / 100);
+    const view = progressSegments({ stage: window.stage, stage_pct: 50, overall_pct: overall });
+    assert.equal(view.known, true, window.stage);
+    assert.equal(view.currentIndex, index, window.stage);
+    assert.equal(view.completed, index, window.stage);
+    assert.equal(view.overallPct, overall, window.stage);
+    assert.equal(view.segments[index].state, 'current');
+    assert.equal(view.segments[index].pct, 50);
+    assert.equal(view.segments[index].ariaLabel, `${stageLabel(window.stage)}：当前 50%`);
+    for (const [segmentIndex, segment] of view.segments.entries()) {
+      if (segmentIndex < index) assert.equal(segment.state, 'complete');
+      if (segmentIndex > index) assert.equal(segment.state, 'pending');
+    }
+  }
+  // Legacy internal names reuse the same window without changing the wording.
+  for (const [alias, canonical, overall] of [
+    ['verify_source', 'verify', 66], ['verify_candidate', 'verify', 66], ['post_verifying', 'post_verify', 96],
+  ] as const) {
+    const view = progressSegments({ stage: alias, stage_pct: 50, overall_pct: overall });
+    assert.equal(view.known, true, alias);
+    assert.equal(view.canonicalStage, canonical);
+    assert.equal(view.segments[view.currentIndex].label, stageLabel(canonical));
+    assert.equal(progressLabel({ stage: alias, stage_pct: 50, overall_pct: overall }), `${stageLabel(canonical)} 50% · 总进度约 ${overall}%`);
+  }
+  // overall_pct missing / zero / out of range falls back to the weight math.
+  for (const overall of [0, Number.NaN, 120]) {
+    assert.equal(progressSegments({ stage: 'remux', stage_pct: 42, overall_pct: overall }).overallPct, 49);
+  }
+  assert.equal(progressSegments({ stage: 'verify', stage_pct: 42, overall_pct: 52 }).overallPct, 65);
+  // A valid in-window API overall stays authoritative.
+  assert.equal(progressSegments({ stage: 'remux', stage_pct: 42, overall_pct: 52 }).overallPct, 52);
+  const missingStagePct = progressSegments({ stage: 'remux', stage_pct: Number.NaN, overall_pct: 49 });
+  assert.equal(missingStagePct.stagePct, 38);
+  assert.equal(missingStagePct.overallPct, 49);
+  assert.equal(progressLabel({ stage: 'remux', stage_pct: Number.NaN, overall_pct: 49 }), '回封 38% · 总进度约 49%');
+  // Unknown newer stage never throws and keeps overall progress visible.
+  assert.equal(progressSegments({ stage: 'future_phase', stage_pct: 50, overall_pct: 0 }).overallPct, 50);
+  const unknown = progressSegments({ stage: 'future_phase', stage_pct: 50, overall_pct: 50 });
+  assert.equal(unknown.known, false);
+  assert.equal(unknown.overallPct, 50);
+  assert.equal(unknown.segments.filter(segment => segment.state === 'complete').length, 3);
+  assert.equal(unknown.segments[3].state, 'current');
+  assert.equal(unknown.segments[3].label, 'future_phase');
+  assert.equal(unknown.segments[3].pct, 42);
+  assert.equal(unknown.segments.slice(4).every(segment => segment.state === 'pending'), true);
+  // Empty/queued stage, zero-width windows, paused and completed states.
+  const empty = progressSegments({ stage: '', stage_pct: 0, overall_pct: 0 });
+  assert.equal(empty.currentIndex, -1);
+  assert.equal(empty.completed, 0);
+  assert.equal(empty.segments.every(segment => segment.state === 'pending'), true);
+  assert.equal(progressLabel({ stage: '', stage_pct: 0, overall_pct: 0 }), '等待 0% · 总进度约 0%');
+  const zeroWidth = progressSegments({ stage: 'skip', stage_pct: 50, overall_pct: 50 }, [
+    { stage: 'a', start: 0, end: 50 }, { stage: 'skip', start: 50, end: 50 }, { stage: 'b', start: 50, end: 100 },
+  ]);
+  assert.deepEqual(zeroWidth.segments.map(segment => segment.stage), ['a', 'b']);
+  assert.equal(zeroWidth.total, 2);
+  assert.equal(zeroWidth.segments[0].state, 'complete');
+  assert.equal(zeroWidth.segments[1].state, 'current');
+  for (const status of ['paused', 'failed', 'cancelled', 'interrupted', 'rolled_back', 'needs_attention']) {
+    const view = progressSegments({ stage: 'verify', stage_pct: 50, overall_pct: 66, status });
+    assert.equal(view.currentIndex, 4, status);
+    assert.equal(view.overallPct, 66, status);
+    assert.equal(view.segments[4].pct, 50, status);
+    assert.equal(view.segments[3].state, 'complete', status);
+    assert.equal(view.segments[5].state, 'pending', status);
+  }
+  const done = progressSegments({ stage: 'cleaning', stage_pct: 0, overall_pct: 99, status: 'success' });
+  assert.equal(done.completed, 12);
+  assert.equal(done.overallPct, 100);
+  assert.equal(done.unmeasured, false);
+  assert.equal(done.segments.every(segment => segment.state === 'complete'), true);
 });

@@ -201,7 +201,7 @@ function makeHolder({ failedBatch = true, activeJobs = true, backupJob = true } 
   }
   if (activeJobs) {
     jobs.push(
-      makeJob('j_running', 'b_active', 'running', { stage: 'verify', stage_pct: 42, overall_pct: 52, eta_seconds: 90, allowed_actions: ['pause', 'cancel'], finished_at: '' }),
+      makeJob('j_running', 'b_active', 'running', { stage: 'remux', stage_pct: 42, overall_pct: 49, eta_seconds: 90, allowed_actions: ['pause', 'cancel'], finished_at: '' }),
       makeJob('j_queued', 'b_active', 'queued', { finished_at: '' }),
     );
     batches.push({ id: 'b_active', created_at: '2026-12-30T08:10:00Z', order_mode: 'selected', schedule: 'now', paused: false, cancel_requested: false, version: 1 });
@@ -395,9 +395,12 @@ async function main() {
     const page = main.page;
     assert.equal(await page.locator('#repair-queue [data-job-status="failed"]').count(), 0, 'terminal rows belong in history');
     const controls = page.locator('#repair-queue-controls');
-    assert.equal(await controls.locator('progress').count(), 1);
+    assert.equal(await controls.locator('.repair-progress-segments').count(), 1);
+    assert.equal(await controls.locator('.repair-progress-segment').count(), 12);
+    assert.equal(await controls.locator('.repair-progress-segment.is-complete').count(), 3);
+    assert.equal(await controls.locator('.repair-progress-segment.is-current').getAttribute('data-stage'), 'remux');
     assert.match(await controls.innerText(), /正在让出：其他应用磁盘 I\/O 压力 36%/);
-    assert.match(await controls.innerText(), /总进度约 52%.*预计剩余/s);
+    assert.match(await controls.innerText(), /总进度约 49%.*预计剩余/s);
     await controls.getByRole('button', { name: '暂停', exact: true }).waitFor();
     await controls.getByRole('button', { name: '取消', exact: true }).click();
     await controls.getByRole('alertdialog').getByRole('button', { name: '取消', exact: true }).click();
@@ -588,10 +591,11 @@ async function main() {
     assert.match(cleaningText, /清理中/);
     assert.match(cleaningText, /清理备份中…/);
     assert.doesNotMatch(cleaningText, /原子替换|总进度约|预计剩余/);
-    const cleaningProgress = cleaningControls.locator('progress');
+    const cleaningProgress = cleaningControls.locator('.repair-progress-segments');
     assert.equal(await cleaningProgress.count(), 1);
-    assert.equal(await cleaningProgress.getAttribute('value'), null, 'cleaning progress must be indeterminate');
     assert.equal(await cleaningProgress.getAttribute('aria-label'), '清理备份中');
+    assert.equal(await cleaningControls.locator('.repair-progress-segment[data-stage="cleaning"]').getAttribute('data-unmeasured'), 'true');
+    assert.equal(await cleaningControls.locator('.repair-progress-segment[data-stage="cleaning"]').getAttribute('aria-valuenow'), null, 'cleaning segment must stay indeterminate');
     await assertNoOverflow(cleaning.page, 'cleaning-dark-390');
     await shot(cleaning.page, 'cleaning-dark-390');
     assert.deepEqual(cleaning.pageErrors, []);
