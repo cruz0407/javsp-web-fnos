@@ -277,31 +277,129 @@ func meanTicksParts(timescale int64, rate Rate) (q, rem int64, ok bool) {
 // ---------------------------------------------------------------------------
 
 const (
-	mp4MaxMoovBytes = 128 << 20
-	mp4MaxSamples   = 4_000_000
+	// mp4MaxMoovBytes is the minimum adaptive moov payload cap (small files
+	// keep the historical 128 MiB bound). Larger sources scale with size/32 up
+	// to mp4MaxMoovBytesHard, see mp4LimitsForSourceSize.
+	mp4MaxMoovBytes     = 128 << 20
+	mp4MaxMoovBytesHard = 512 << 20
+
+	// mp4MaxSamples is the base sample budget (historical 4M cap). Sources
+	// above 16 GiB (4M samples * 4096 bytes) derive a larger budget at 4096
+	// bytes per sample up to mp4MaxHardSamples.
+	mp4MaxSamples        = 4_000_000
+	mp4MinBytesPerSample = 4096
+
+	// mp4MaxSourceSize is the single absolute support ceiling shared by
+	// Probe, pipeline execution and container parsing. 256 GiB / 4096 bytes
+	// equals mp4MaxHardSamples (64 Mi samples) so the source ceiling, sample
+	// budget and memory bounds stay consistent.
+	mp4MaxSourceSize  = 256 << 30
+	mp4MaxHardSamples = mp4MaxSourceSize / mp4MinBytesPerSample
+
 	// stts entries may legally be one per frame (the 29.97 family is often
 	// timebase-quantised into alternating 33/34 ms deltas), so they scale with
-	// the legal sample count, not with the tiny box count. At the ~30 fps
-	// whitelist ceiling a 6 h video has ~648k frames; allowing up to 4M entries
-	// (32 MiB of sttsEntry) covers long recordings while the payload-length
-	// check in parseStts bounds allocation to what the moov actually contains
-	// (moov itself is capped at 128 MiB). mp4MaxBoxCount remains only for the
-	// number of container boxes.
+	// the legal sample count, not with the tiny box count. mp4MaxSttsEntries is
+	// the base floor; per-file limits derive from the source size and the
+	// payload-length check in parseStts still bounds allocation to what the
+	// moov actually contains. mp4MaxBoxCount remains only for the number of
+	// container boxes.
 	mp4MaxSttsEntries = mp4MaxSamples
 	mp4MaxBoxCount    = 200_000
 	// Long legal recordings write one stsc run per chunk (or even redundant
-	// one-chunk entries). At the whitelisted ~30 fps ceiling a 6-hour video has
-	// at most ~648k frames/chunks, so 1,000,000 entries leaves headroom while
-	// bounding the in-memory table to 12 MiB (12 bytes/entry). The payload length
-	// check in parseStsc is still done before this cap so a malicious count can
-	// never drive an allocation larger than the box actually contains.
-	mp4MaxStsc = 1_000_000
-	// One chunk per sample is legal; 1,000,000 chunks keeps the immutable chunk
-	// offset table bounded to 8 MiB (int64/entry) and covers every processed
-	// (<= 6 h at the whitelisted rate) file. Payload length is checked first.
-	mp4MaxChunks     = 1_000_000
-	mp4MaxSourceSize = 64 << 30
+	// one-chunk entries). mp4MaxStsc/mp4MaxChunks are base floors; the
+	// per-file limits follow the sample budget and the payload-length checks
+	// in parseStsc/parseChunks still run before allocation.
+	mp4MaxStsc   = 1_000_000
+	mp4MaxChunks = 1_000_000
+
+	// Duration is bounded by the sample budget at the slowest supported rate
+	// (2997/100 fps), with the historical 6 h floor and a 7-day hard ceiling.
+	mp4BaseMaxDurationSec = 6 * 3600
+	mp4HardMaxDurationSec = 7 * 24 * 3600
 )
+
+// mp4Limits are the parser/validation limits derived from the source file
+// size. Probe, candidate parsing in Build/Verify and source parsing in Verify
+// all use the same derivation so probe and execution cannot disagree.
+type mp4Limits struct {
+	MaxMoovBytes   int64
+	MaxSamples     int64
+	MaxSttsEntries int64
+	MaxStsc        int64
+	MaxChunks      int64
+	MaxDurationSec int64
+}
+
+// mp4LimitsForSourceSize derives finite, size-aware limits. Base floors keep
+// historical small-file behavior; the per-sample and moov formulas only grow
+// with the source until the hard safety ceilings, and every table allocation
+// is additionally checked against the real box payload length before make().
+func mp4LimitsForSourceSize(size int64) mp4Limits {
+	if size < 0 {
+		size = 0
+	}
+	rawSamples := size / mp4MinBytesPerSample
+	samples := rawSamples
+	if samples < mp4MaxSamples {
+		samples = mp4MaxSamples
+	}
+	if samples > mp4MaxHardSamples {
+		samples = mp4MaxHardSamples
+	}
+	moov := size / 32
+	if moov < mp4MaxMoovBytes {
+		moov = mp4MaxMoovBytes
+	}
+	if moov > mp4MaxMoovBytesHard {
+		moov = mp4MaxMoovBytesHard
+	}
+	// Maximum media duration covered by the sample budget at 29.97 fps.
+	duration := samples * 1001 / 30000
+	if duration < mp4BaseMaxDurationSec {
+		duration = mp4BaseMaxDurationSec
+	}
+	if duration > mp4HardMaxDurationSec {
+		duration = mp4HardMaxDurationSec
+	}
+	stsc := rawSamples
+	if stsc < mp4MaxStsc {
+		stsc = mp4MaxStsc
+	}
+	if stsc > mp4MaxHardSamples {
+		stsc = mp4MaxHardSamples
+	}
+	chunks := rawSamples
+	if chunks < mp4MaxChunks {
+		chunks = mp4MaxChunks
+	}
+	if chunks > mp4MaxHardSamples {
+		chunks = mp4MaxHardSamples
+	}
+	return mp4Limits{
+		MaxMoovBytes:   moov,
+		MaxSamples:     samples,
+		MaxSttsEntries: samples,
+		MaxStsc:        stsc,
+		MaxChunks:      chunks,
+		MaxDurationSec: duration,
+	}
+}
+
+func sourceSizeSupported(size int64) bool {
+	return size > 0 && size <= mp4MaxSourceSize
+}
+
+// durationLimitExceeded rejects non-finite/negative durations and durations
+// beyond the size-derived sample budget.
+func durationLimitExceeded(containerDur, mediaDur float64, lim mp4Limits) bool {
+	if math.IsNaN(containerDur) || math.IsNaN(mediaDur) ||
+		math.IsInf(containerDur, 0) || math.IsInf(mediaDur, 0) ||
+		containerDur < 0 || mediaDur < 0 {
+		return true
+	}
+	limit := float64(lim.MaxDurationSec)
+	return containerDur > limit || mediaDur > limit
+}
 
 type boxRef struct {
 	typ    string
@@ -487,11 +585,21 @@ type trackBox struct {
 	esds            []byte
 	drefSelf        bool
 	hasDref         bool
+	maxSamples      int64
 }
 
 type mvhdInfo struct {
 	Timescale int64
 	Duration  int64
+}
+
+// sampleLimit returns the custom track sample limit or the base safety floor
+// for synthetic trackBox values built by tests.
+func (t *trackBox) sampleLimit() int64 {
+	if t != nil && t.maxSamples > 0 {
+		return t.maxSamples
+	}
+	return mp4MaxSamples
 }
 
 func parseFullBoxVersion(payload []byte) int {
@@ -569,6 +677,10 @@ func parseElst(moov []byte, ref boxRef) (*elstInfo, error) {
 }
 
 func parseStts(moov []byte, ref boxRef) ([]sttsEntry, int64, int64, error) {
+	return parseSttsWithLimits(moov, ref, mp4LimitsForSourceSize(0))
+}
+
+func parseSttsWithLimits(moov []byte, ref boxRef, lim mp4Limits) ([]sttsEntry, int64, int64, error) {
 	payload := moov[ref.start+int(ref.header) : ref.end]
 	if len(payload) < 8 {
 		return nil, 0, 0, failf(CodeCorrupt, "stts 过短")
@@ -581,7 +693,7 @@ func parseStts(moov []byte, ref boxRef) ([]sttsEntry, int64, int64, error) {
 	if count64 > maxByPayload {
 		return nil, 0, 0, failf(CodeCorrupt, "stts 表被截断")
 	}
-	if count64 > mp4MaxSttsEntries {
+	if count64 > lim.MaxSttsEntries {
 		return nil, 0, 0, failf(CodeCorrupt, "stts 条目数超出上限")
 	}
 	count := int(count64)
@@ -602,7 +714,7 @@ func parseStts(moov []byte, ref boxRef) ([]sttsEntry, int64, int64, error) {
 			return nil, 0, 0, failf(CodeCorrupt, "stts 时长溢出")
 		}
 		totalTicks += term
-		if int64(c) > mp4MaxSamples-totalCount {
+		if int64(c) > lim.MaxSamples-totalCount {
 			return nil, 0, 0, failf(CodeCorrupt, "stts 样本数异常")
 		}
 		totalCount += int64(c)
@@ -611,6 +723,10 @@ func parseStts(moov []byte, ref boxRef) ([]sttsEntry, int64, int64, error) {
 }
 
 func parseCtts(moov []byte, ref boxRef, sampleCount int64) (*cttsInfo, error) {
+	return parseCttsWithLimits(moov, ref, sampleCount, mp4LimitsForSourceSize(0))
+}
+
+func parseCttsWithLimits(moov []byte, ref boxRef, sampleCount int64, lim mp4Limits) (*cttsInfo, error) {
 	payload := moov[ref.start+int(ref.header) : ref.end]
 	if len(payload) < 8 {
 		return nil, failf(CodeCorrupt, "ctts 过短")
@@ -619,20 +735,20 @@ func parseCtts(moov []byte, ref boxRef, sampleCount int64) (*cttsInfo, error) {
 	if ver != 0 && ver != 1 {
 		return nil, failf(CodeCorrupt, "ctts 版本不受支持")
 	}
-	count := int(binary.BigEndian.Uint32(payload[4:8]))
-	if count < 0 || 8+count*8 > len(payload) {
+	count64 := int64(binary.BigEndian.Uint32(payload[4:8]))
+	maxByPayload := int64(len(payload)-8) / 8
+	if count64 > maxByPayload {
 		return nil, failf(CodeCorrupt, "ctts 条目异常")
 	}
+	if count64 > lim.MaxSamples {
+		return nil, failf(CodeCorrupt, "ctts 条目数超出上限")
+	}
+	count := int(count64)
 	info := &cttsInfo{Version: ver, Min: math.MaxInt64, Max: math.MinInt64}
 	for i := 0; i < count; i++ {
 		at := 8 + i*8
 		c := binary.BigEndian.Uint32(payload[at : at+4])
-		var off int32
-		if ver == 1 {
-			off = int32(binary.BigEndian.Uint32(payload[at+4 : at+8]))
-		} else {
-			off = int32(binary.BigEndian.Uint32(payload[at+4 : at+8]))
-		}
+		off := int32(binary.BigEndian.Uint32(payload[at+4 : at+8]))
 		info.Entries = append(info.Entries, cttsEntry{Count: c, Offset: off})
 		info.Total += int64(c)
 		if int64(off) < info.Min {
@@ -644,7 +760,7 @@ func parseCtts(moov []byte, ref boxRef, sampleCount int64) (*cttsInfo, error) {
 		if off != 0 {
 			info.NonZero = true
 		}
-		if info.Total > mp4MaxSamples {
+		if info.Total > lim.MaxSamples {
 			return nil, failf(CodeCorrupt, "ctts 样本数异常")
 		}
 	}
@@ -659,13 +775,17 @@ func parseCtts(moov []byte, ref boxRef, sampleCount int64) (*cttsInfo, error) {
 }
 
 func parseStsz(moov []byte, ref boxRef) (uint32, int64, []uint32, error) {
+	return parseStszWithLimits(moov, ref, mp4LimitsForSourceSize(0))
+}
+
+func parseStszWithLimits(moov []byte, ref boxRef, lim mp4Limits) (uint32, int64, []uint32, error) {
 	payload := moov[ref.start+int(ref.header) : ref.end]
 	if len(payload) < 12 {
 		return 0, 0, nil, failf(CodeCorrupt, "stsz 过短")
 	}
 	sampleSize := binary.BigEndian.Uint32(payload[4:8])
 	count := int64(binary.BigEndian.Uint32(payload[8:12]))
-	if count < 0 || count > mp4MaxSamples {
+	if count < 0 || count > lim.MaxSamples {
 		return 0, 0, nil, failf(CodeCorrupt, "stsz 样本数异常")
 	}
 	if sampleSize != 0 {
@@ -683,6 +803,10 @@ func parseStsz(moov []byte, ref boxRef) (uint32, int64, []uint32, error) {
 }
 
 func parseStsc(moov []byte, ref boxRef) ([]stscEntry, error) {
+	return parseStscWithLimits(moov, ref, mp4LimitsForSourceSize(0))
+}
+
+func parseStscWithLimits(moov []byte, ref boxRef, lim mp4Limits) ([]stscEntry, error) {
 	payload := moov[ref.start+int(ref.header) : ref.end]
 	if len(payload) < 8 {
 		return nil, failf(CodeCorrupt, "stsc 过短")
@@ -698,7 +822,7 @@ func parseStsc(moov []byte, ref boxRef) ([]stscEntry, error) {
 	if count64 == 0 {
 		return nil, failf(CodeCorrupt, "stsc 条目为空")
 	}
-	if count64 > mp4MaxStsc {
+	if count64 > lim.MaxStsc {
 		return nil, failf(CodeCorrupt, "stsc 条目数超出上限")
 	}
 	count := int(count64)
@@ -753,6 +877,10 @@ func validateStscMapping(stsc []stscEntry, chunkCount, sampleDescCount int) erro
 }
 
 func parseChunks(moov []byte, stco, co64 *boxRef) ([]int64, error) {
+	return parseChunksWithLimits(moov, stco, co64, mp4LimitsForSourceSize(0))
+}
+
+func parseChunksWithLimits(moov []byte, stco, co64 *boxRef, lim mp4Limits) ([]int64, error) {
 	var ref boxRef
 	wide := false
 	if stco != nil {
@@ -778,7 +906,7 @@ func parseChunks(moov []byte, stco, co64 *boxRef) ([]int64, error) {
 	if count64 > maxByPayload {
 		return nil, failf(CodeCorrupt, "%s 表被截断", boxType)
 	}
-	if count64 > mp4MaxChunks {
+	if count64 > lim.MaxChunks {
 		return nil, failf(CodeCorrupt, "%s 条目数超出上限", boxType)
 	}
 	count := int(count64)
@@ -918,6 +1046,10 @@ func avcDefaultExtension(ext []byte) bool {
 }
 
 func parseTracks(moov []byte) ([]*trackBox, error) {
+	return parseTracksWithLimits(moov, mp4LimitsForSourceSize(0))
+}
+
+func parseTracksWithLimits(moov []byte, lim mp4Limits) ([]*trackBox, error) {
 	var tracks []*trackBox
 	for _, trakRef := range parseChildBoxes(moov, 0, len(moov)) {
 		if trakRef.typ != "trak" {
@@ -935,7 +1067,7 @@ func parseTracks(moov []byte) ([]*trackBox, error) {
 		if len(hdlrPayload) < 12 {
 			continue
 		}
-		track := &trackBox{handler: string(hdlrPayload[8:12])}
+		track := &trackBox{handler: string(hdlrPayload[8:12]), maxSamples: lim.MaxSamples}
 
 		// dref self-contained check (minf/dinf/dref).
 		if minf, ok := findChildBox(moov, mdiaRef.start+int(mdiaRef.header), mdiaRef.end, "minf"); ok {
@@ -1014,7 +1146,7 @@ func parseTracks(moov []byte) ([]*trackBox, error) {
 			return nil, err
 		}
 		if sttsRef != nil {
-			stts, count, ticks, err := parseStts(moov, *sttsRef)
+			stts, count, ticks, err := parseSttsWithLimits(moov, *sttsRef, lim)
 			if err != nil {
 				return nil, err
 			}
@@ -1025,7 +1157,7 @@ func parseTracks(moov []byte) ([]*trackBox, error) {
 			return nil, failf(CodeCorrupt, "stts 缺失")
 		}
 		if stszRef != nil {
-			sampleSize, sampleCnt, sizes, err := parseStsz(moov, *stszRef)
+			sampleSize, sampleCnt, sizes, err := parseStszWithLimits(moov, *stszRef, lim)
 			if err != nil {
 				return nil, err
 			}
@@ -1036,20 +1168,20 @@ func parseTracks(moov []byte) ([]*trackBox, error) {
 			return nil, failf(CodeCorrupt, "stsz 缺失")
 		}
 		if track.handler == "vide" && cttsRef != nil {
-			ctts, err := parseCtts(moov, *cttsRef, track.sampleCnt)
+			ctts, err := parseCttsWithLimits(moov, *cttsRef, track.sampleCnt, lim)
 			if err != nil {
 				return nil, err
 			}
 			track.ctts = ctts
 		}
 		if stscRef != nil {
-			stsc, err := parseStsc(moov, *stscRef)
+			stsc, err := parseStscWithLimits(moov, *stscRef, lim)
 			if err != nil {
 				return nil, err
 			}
 			track.stsc = stsc
 		}
-		chunks, err := parseChunks(moov, stcoRef, co64Ref)
+		chunks, err := parseChunksWithLimits(moov, stcoRef, co64Ref, lim)
 		if err != nil {
 			return nil, err
 		}
@@ -1228,33 +1360,36 @@ func avcUniqueParamSets(list [][]byte, nalType byte) ([][]byte, bool) {
 	return out, true
 }
 
-// avcParamSetsEqual compares two deduplicated parameter set collections as
-// sets, independent of list order or repetition.
-func avcParamSetsEqual(a, b [][]byte) bool {
-	if len(a) == 0 || len(a) != len(b) {
-		return false
+// avcSPSHeader is the profile/compat/level triple carried by an SPS NAL unit.
+type avcSPSHeader struct {
+	Profile byte
+	Compat  byte
+	Level   byte
+}
+
+// avcSPSFields parses profile_idc/constraint_flags/level_idc from a normalized
+// SPS NAL unit (NAL header 0x67, bytes [1]=profile, [2]=constraint, [3]=level).
+func avcSPSFields(nal []byte) (avcSPSHeader, bool) {
+	if len(nal) < 4 || nal[0]&0x80 != 0 || nal[0]&0x1f != 7 {
+		return avcSPSHeader{}, false
 	}
-	seen := make(map[string]bool, len(a))
-	for _, nal := range a {
-		seen[string(nal)] = true
-	}
-	for _, nal := range b {
-		if !seen[string(nal)] {
-			return false
-		}
-	}
-	return true
+	return avcSPSHeader{Profile: nal[1], Compat: nal[2], Level: nal[3]}, true
 }
 
 // avcParamsCompatible compares SPS/PPS by normalized content and rejects
 // unknown changes. Each list is reduced to a unique set after stripping
-// trailing_zero padding, so duplicated or padding-variant parameter sets are
-// equivalent while any genuinely different or missing set still rejects.
+// trailing_zero padding (349). A candidate may select a subset of the source
+// parameter sets (multi-parameter-set/adaptive streams such as HMN-485), so
+// every candidate SPS/PPS must exist in the source set; source-only extra
+// sets are allowed. New/changed candidate sets still reject. The candidate
+// avcC header profile/compat/level must match one of the source SPS headers
+// (or the source avcC header as the legacy compatibility fallback) instead of
+// being hard-equal to the source header.
 func avcParamsCompatible(src, cand *avcConfig) bool {
 	if src == nil || cand == nil {
 		return src == nil && cand == nil
 	}
-	if src.Profile != cand.Profile || src.Compat != cand.Compat || src.Level != cand.Level || src.LengthSize != cand.LengthSize {
+	if src.LengthSize != cand.LengthSize {
 		return false
 	}
 	srcSPS, ok := avcUniqueParamSets(src.SPS, 7)
@@ -1262,7 +1397,29 @@ func avcParamsCompatible(src, cand *avcConfig) bool {
 		return false
 	}
 	candSPS, ok := avcUniqueParamSets(cand.SPS, 7)
-	if !ok || !avcParamSetsEqual(srcSPS, candSPS) {
+	if !ok {
+		return false
+	}
+	srcSPSSet := make(map[string]bool, len(srcSPS))
+	srcHeaders := make(map[avcSPSHeader]bool, len(srcSPS))
+	for _, nal := range srcSPS {
+		header, ok := avcSPSFields(nal)
+		if !ok {
+			return false
+		}
+		srcSPSSet[string(nal)] = true
+		srcHeaders[header] = true
+	}
+	for _, nal := range candSPS {
+		if _, ok := avcSPSFields(nal); !ok {
+			return false
+		}
+		if !srcSPSSet[string(nal)] {
+			return false
+		}
+	}
+	candHeader := avcSPSHeader{Profile: cand.Profile, Compat: cand.Compat, Level: cand.Level}
+	if !srcHeaders[candHeader] && candHeader != (avcSPSHeader{Profile: src.Profile, Compat: src.Compat, Level: src.Level}) {
 		return false
 	}
 	srcPPS, ok := avcUniqueParamSets(src.PPS, 8)
@@ -1270,8 +1427,17 @@ func avcParamsCompatible(src, cand *avcConfig) bool {
 		return false
 	}
 	candPPS, ok := avcUniqueParamSets(cand.PPS, 8)
-	if !ok || !avcParamSetsEqual(srcPPS, candPPS) {
+	if !ok {
 		return false
+	}
+	srcPPSSet := make(map[string]bool, len(srcPPS))
+	for _, nal := range srcPPS {
+		srcPPSSet[string(nal)] = true
+	}
+	for _, nal := range candPPS {
+		if !srcPPSSet[string(nal)] {
+			return false
+		}
 	}
 	if src.HasExtension || cand.HasExtension {
 		if !avcDefaultExtension(src.Extension) || !avcDefaultExtension(cand.Extension) {
@@ -1343,7 +1509,7 @@ func analyzeVideoStts(track *trackBox, rate Rate) (*rateEvidence, error) {
 			if abs > worst {
 				worst = abs
 			}
-			if k > mp4MaxSamples {
+			if k > track.sampleLimit() {
 				return nil, failf(CodeRateUncertain, "样本数超出上限")
 			}
 		}
@@ -1397,8 +1563,8 @@ func derivedNearConstantRate(track *trackBox) (Rate, error) {
 		return Rate{}, failf(CodeRateUncertain, "样本时长存在跳变（VFR 或时间跳变）")
 	}
 	// Exact mean rate from the totals: frames*timescale/ticks, reduced.
-	// sttsCount <= mp4MaxSamples and mdhdTS <= maxRateTimescale so the product
-	// fits int64 (4e6 * 1e7 = 4e13).
+	// sttsCount <= sampleLimit() (<= 64M) and mdhdTS <= maxRateTimescale so the
+	// product fits int64 (6.7e7 * 1e7 = 6.7e14).
 	rate := Rate{Num: track.sttsCount * track.mdhdTS, Den: track.sttsTicks}
 	g := gcd(rate.Num, rate.Den)
 	rate.Num /= g
@@ -1545,7 +1711,7 @@ func firstDisplayTimeAtOrAfter(track *trackBox, mediaTime int64) (index, display
 			}
 			at += int64(entry.Delta)
 			k++
-			if k > mp4MaxSamples {
+			if k > track.sampleLimit() {
 				return 0, 0, false
 			}
 		}
@@ -1703,8 +1869,11 @@ func candidateDisplayTimes(track *trackBox) (sorted []int64, maxEnd int64, err e
 	if track.ctts == nil || track.ctts.Total != track.sampleCnt || len(track.ctts.Entries) == 0 {
 		return nil, 0, failf(CodePTSInvalid, "候选 ctts 覆盖不足")
 	}
+	if track.sampleCnt > track.sampleLimit() {
+		return nil, 0, failf(CodePTSInvalid, "候选样本数异常")
+	}
 	n := int(track.sampleCnt)
-	if n <= 0 || n > mp4MaxSamples {
+	if n <= 0 {
 		return nil, 0, failf(CodePTSInvalid, "候选样本数异常")
 	}
 	sorted = make([]int64, 0, n)
@@ -1810,8 +1979,11 @@ func displayTimeline(track *trackBox, rate Rate, skipFrames int64) (first, last 
 	if track.mdhdTS <= 0 {
 		return 0, 0, 0, 0, failf(CodePTSInvalid, "候选时基无效")
 	}
+	if track.sampleCnt > track.sampleLimit() {
+		return 0, 0, 0, 0, failf(CodePTSInvalid, "候选样本数异常")
+	}
 	n := int(track.sampleCnt)
-	if n <= 0 || n > mp4MaxSamples {
+	if n <= 0 {
 		return 0, 0, 0, 0, failf(CodePTSInvalid, "候选样本数异常")
 	}
 	if skipFrames < 0 || skipFrames >= int64(n) {
@@ -1970,34 +2142,10 @@ func parseContainerFile(f *os.File) (moov []byte, fileSize int64, top []boxRef, 
 		return nil, 0, nil, failf(CodeCorrupt, "无法读取文件信息")
 	}
 	fileSize = info.Size()
-	if fileSize <= 0 || fileSize > mp4MaxSourceSize {
-		return nil, 0, nil, failf(CodeTooLarge, "文件大小超出修复范围")
-	}
-	top, err = readTopBoxes(f, fileSize)
+	lim := mp4LimitsForSourceSize(fileSize)
+	moov, _, top, err = parseContainerFileFromReaderWithLimits(f, fileSize, lim)
 	if err != nil {
 		return nil, 0, nil, err
-	}
-	var moovRef *boxRef
-	for i := range top {
-		switch top[i].typ {
-		case "moov":
-			if moovRef == nil {
-				moovRef = &top[i]
-			}
-		case "moof":
-			return nil, 0, nil, failf(CodeFragmented, "分片 MP4 不受支持")
-		}
-	}
-	if moovRef == nil {
-		return nil, 0, nil, failf(CodeCorrupt, "未找到 moov")
-	}
-	if moovRef.payloadSize() <= 0 || moovRef.payloadSize() > mp4MaxMoovBytes {
-		return nil, 0, nil, failf(CodeCorrupt, "moov 大小异常")
-	}
-	moov = make([]byte, moovRef.payloadSize())
-	n, rerr := f.ReadAt(moov, moovRef.offset+moovRef.header)
-	if rerr != nil && int64(n) != int64(len(moov)) {
-		return nil, 0, nil, failf(CodeCorrupt, "读取 moov 失败")
 	}
 	return moov, fileSize, top, nil
 }

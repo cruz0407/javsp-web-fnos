@@ -198,7 +198,11 @@ func (r *Runner) applyCandidateVideoEditSkip(path string, plan *Plan) error {
 	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 {
 		return failf(CodeSourceChanged, "候选产物无效")
 	}
-	moov, _, top, err := parseContainerFileFromReader(f, info.Size())
+	limits := mp4LimitsForSourceSize(plan.SizeBytes)
+	if plan.SizeBytes <= 0 {
+		limits = mp4LimitsForSourceSize(info.Size())
+	}
+	moov, _, top, err := parseContainerFileFromReaderWithLimits(f, info.Size(), limits)
 	if err != nil {
 		return ensureErrorCode(err, CodePTSInvalid)
 	}
@@ -217,7 +221,7 @@ func (r *Runner) applyCandidateVideoEditSkip(path string, plan *Plan) error {
 	if err != nil {
 		return ensureErrorCode(err, CodePTSInvalid)
 	}
-	tracks, err := parseTracks(moov)
+	tracks, err := parseTracksWithLimits(moov, limits)
 	if err != nil {
 		return ensureErrorCode(err, CodePTSInvalid)
 	}
@@ -278,11 +282,11 @@ func (r *Runner) applyCandidateVideoEditSkip(path string, plan *Plan) error {
 		return failf(CodeRecoveryRequired, "候选编辑表落盘失败")
 	}
 	// Re-parse the patched file and require the rewrite to be visible.
-	patched, _, _, err := parseContainerFileFromReader(f, info.Size())
+	patched, _, _, err := parseContainerFileFromReaderWithLimits(f, info.Size(), limits)
 	if err != nil {
 		return ensureErrorCode(err, CodePTSInvalid)
 	}
-	patchedTracks, err := parseTracks(patched)
+	patchedTracks, err := parseTracksWithLimits(patched, limits)
 	if err != nil {
 		return ensureErrorCode(err, CodePTSInvalid)
 	}

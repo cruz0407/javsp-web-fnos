@@ -264,39 +264,39 @@ type AudioInfo struct {
 // Plan is the complete output of Probe. Only the safe JSON fields are stored
 // in checks/audit; raw tags/probes never leave the engine.
 type Plan struct {
-	CheckVersion           int          `json:"check_version"`
-	Code                   Code         `json:"code,omitempty"`
-	Detail                 string       `json:"detail,omitempty"`
-	Variant                string       `json:"variant,omitempty"`
-	Rate                   Rate         `json:"rate"`
-	RateDerived            bool         `json:"rate_derived,omitempty"`
-	RateText               string       `json:"rate_text"`
-	Timescale              int64        `json:"timescale"`
-	FrameCount             int64        `json:"frame_count"`
-	EditSkipFrames         int64        `json:"edit_skip_frames,omitempty"`
-	EditSkipTicks          int64        `json:"edit_skip_ticks,omitempty"`
-	Video                  VideoInfo    `json:"video"`
-	Audio                  AudioInfo    `json:"audio"`
-	AudioPriming           int64        `json:"audio_priming"`
-	AudioTailDiscard       int64        `json:"audio_tail_discard"`
-	AudioPackets           int64        `json:"audio_packets"`
-	AudioTotalSamples      int64        `json:"audio_total_samples"`
-	AudioEffectiveStartSec float64      `json:"audio_effective_start_seconds"`
-	AudioEffectiveEndSec   float64      `json:"audio_effective_end_seconds"`
-	VideoPlannedStartSec   float64      `json:"video_planned_start_seconds"`
-	VideoPlannedEndSec     float64      `json:"video_planned_end_seconds"`
-	ContainerDurationSec   float64      `json:"container_duration_seconds"`
-	DurationSec            float64      `json:"duration_seconds"`
-	SizeBytes              int64        `json:"size_bytes"`
-	SourceKey              string       `json:"source_key"`
-	SourceStat             SourceStat   `json:"source_stat"`
+	CheckVersion           int               `json:"check_version"`
+	Code                   Code              `json:"code,omitempty"`
+	Detail                 string            `json:"detail,omitempty"`
+	Variant                string            `json:"variant,omitempty"`
+	Rate                   Rate              `json:"rate"`
+	RateDerived            bool              `json:"rate_derived,omitempty"`
+	RateText               string            `json:"rate_text"`
+	Timescale              int64             `json:"timescale"`
+	FrameCount             int64             `json:"frame_count"`
+	EditSkipFrames         int64             `json:"edit_skip_frames,omitempty"`
+	EditSkipTicks          int64             `json:"edit_skip_ticks,omitempty"`
+	Video                  VideoInfo         `json:"video"`
+	Audio                  AudioInfo         `json:"audio"`
+	AudioPriming           int64             `json:"audio_priming"`
+	AudioTailDiscard       int64             `json:"audio_tail_discard"`
+	AudioPackets           int64             `json:"audio_packets"`
+	AudioTotalSamples      int64             `json:"audio_total_samples"`
+	AudioEffectiveStartSec float64           `json:"audio_effective_start_seconds"`
+	AudioEffectiveEndSec   float64           `json:"audio_effective_end_seconds"`
+	VideoPlannedStartSec   float64           `json:"video_planned_start_seconds"`
+	VideoPlannedEndSec     float64           `json:"video_planned_end_seconds"`
+	ContainerDurationSec   float64           `json:"container_duration_seconds"`
+	DurationSec            float64           `json:"duration_seconds"`
+	SizeBytes              int64             `json:"size_bytes"`
+	SourceKey              string            `json:"source_key"`
+	SourceStat             SourceStat        `json:"source_stat"`
 	GlobalTags             map[string]string `json:"-"`
-	Tools                  ToolVersions `json:"tools,omitempty"`
-	MovieTimescale         int64        `json:"-"`
-	VideoEdit              *elstInfo    `json:"-"`
-	AudioEdit              *elstInfo    `json:"-"`
-	VideoTrack             *trackBox    `json:"-"`
-	AudioTrack             *trackBox    `json:"-"`
+	Tools                  ToolVersions      `json:"tools,omitempty"`
+	MovieTimescale         int64             `json:"-"`
+	VideoEdit              *elstInfo         `json:"-"`
+	AudioEdit              *elstInfo         `json:"-"`
+	VideoTrack             *trackBox         `json:"-"`
+	AudioTrack             *trackBox         `json:"-"`
 }
 
 // Media info field values shared by Probe and Verify.
@@ -388,10 +388,11 @@ func (r *Runner) Probe(ctx context.Context, src *Source) (*Plan, error) {
 	if src.Size <= 0 {
 		return fail(CodeCorrupt, "文件大小无效")
 	}
-	if src.Size > mp4MaxSourceSize {
-		return fail(CodeTooLarge, "源文件超过 64 GiB 上限")
+	if !sourceSizeSupported(src.Size) {
+		return fail(CodeTooLarge, "源文件超过 %d GiB 支持上限", mp4MaxSourceSize>>30)
 	}
-	moov, fileSize, top, err := parseContainerFileFromReader(reader, src.Size)
+	limits := mp4LimitsForSourceSize(src.Size)
+	moov, fileSize, top, err := parseContainerFileFromReaderWithLimits(reader, src.Size, limits)
 	if err != nil {
 		return fail(CodeOf(err), "%s", DetailOf(err))
 	}
@@ -409,7 +410,7 @@ func (r *Runner) Probe(ctx context.Context, src *Source) (*Plan, error) {
 		return fail(CodeOf(err), "%s", DetailOf(err))
 	}
 	plan.MovieTimescale = movieTS
-	tracks, err := parseTracks(moov)
+	tracks, err := parseTracksWithLimits(moov, limits)
 	if err != nil {
 		return fail(CodeOf(err), "%s", DetailOf(err))
 	}
@@ -637,8 +638,8 @@ func (r *Runner) Probe(ctx context.Context, src *Source) (*Plan, error) {
 	presentationFrames := videoTrack.sampleCnt - edit.SkipFrames
 	plan.VideoPlannedEndSec = float64(presentationFrames) * float64(rate.Den) / float64(rate.Num)
 	plan.ContainerDurationSec = containerDur
-	if containerDur > 6*3600 {
-		return fail(CodeTooLarge, "视频时长超过 6 小时上限")
+	if durationLimitExceeded(containerDur, plan.DurationSec, limits) {
+		return fail(CodeTooLarge, "视频时长异常或超过上限（%d 小时）", limits.MaxDurationSec/3600)
 	}
 	plan.GlobalTags = map[string]string{}
 	for key, value := range defView.Format.Tags {
@@ -763,8 +764,18 @@ func parseCompactFields(line string) map[string]string {
 	return out
 }
 
-// parseContainerFileFromReader mirrors parseContainerFile for an io.ReaderAt.
+// parseContainerFileFromReader mirrors parseContainerFile for an io.ReaderAt
+// and derives limits from fileSize (used by tests and standalone callers).
 func parseContainerFileFromReader(r io.ReaderAt, fileSize int64) ([]byte, int64, []boxRef, error) {
+	return parseContainerFileFromReaderWithLimits(r, fileSize, mp4LimitsForSourceSize(fileSize))
+}
+
+// parseContainerFileFromReaderWithLimits parses a container using explicit
+// size-derived limits so Probe, candidate parsing and source parsing agree.
+func parseContainerFileFromReaderWithLimits(r io.ReaderAt, fileSize int64, lim mp4Limits) ([]byte, int64, []boxRef, error) {
+	if !sourceSizeSupported(fileSize) {
+		return nil, 0, nil, failf(CodeTooLarge, "文件大小超出修复范围")
+	}
 	top, err := readTopBoxes(r, fileSize)
 	if err != nil {
 		return nil, 0, nil, err
@@ -783,7 +794,7 @@ func parseContainerFileFromReader(r io.ReaderAt, fileSize int64) ([]byte, int64,
 	if moovRef == nil {
 		return nil, 0, nil, failf(CodeCorrupt, "未找到 moov")
 	}
-	if moovRef.payloadSize() <= 0 || moovRef.payloadSize() > mp4MaxMoovBytes {
+	if moovRef.payloadSize() <= 0 || moovRef.payloadSize() > lim.MaxMoovBytes {
 		return nil, 0, nil, failf(CodeCorrupt, "moov 大小异常")
 	}
 	moov := make([]byte, moovRef.payloadSize())
