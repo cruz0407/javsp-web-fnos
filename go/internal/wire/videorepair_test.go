@@ -366,6 +366,7 @@ func TestVideoRepairDefaultNoEnvUsesAdminPolicyAndAutoRoot(t *testing.T) {
 	server := httptest.NewServer(app.Handler)
 	defer server.Close()
 	admin := login(t, server.URL)
+	waitRepairRecovery(t, admin)
 
 	resp, payload := admin.do(t, "GET", "/api/library/video-repairs", nil)
 	if resp.StatusCode != http.StatusOK {
