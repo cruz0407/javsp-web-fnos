@@ -10,7 +10,7 @@ import { compatibilityPath, type VideoCompatSnapshot } from '../../video-compat'
 import {
   actionLabel, activeJobs, backupJobs, batchSummaryLabel,
   checksSummary, clearableJobs, formatBytes, formatDuration, formatTime,
-  historyJobs, isActiveJob, jobIsRefreshing, newRequestId, queueJobs, repairActionsPath, repairClearConfirmText, repairClearPath,
+  historyJobs, isActiveJob, isUnmeasuredStage, jobIsRefreshing, newRequestId, progressLabel, queueJobs, repairActionsPath, repairClearConfirmText, repairClearPath,
   repairClearSummary, repairJobPath, repairSettingsPath, repairsPath,
   requiresConfirm, stageLabel, statusLabel, statusTone, type RepairClearResult, type RepairJob, type RepairJobDetail,
   type RepairBatch, type RepairsSession, yieldDetail, yieldLabel,
@@ -108,9 +108,11 @@ function JobRow({ job, filmMeta, onRefresh, current }: {
         {jobIsRefreshing(job) && <p className="repair-banner">文件已替换，标记更新中；兼容性缓存将在后台重试，原片备份仍在。</p>}
         {job.status === 'awaiting_playback' && <p className="repair-banner">已替换并校验；请在飞牛影视确认该片实际直放（首中尾拖动、音画同步）后点击“确认实际直放通过”，备份会在确认后按策略处理。</p>}
         {showProgress && <div className="repair-progress">
-          <div className="repair-progress-labels"><span>{stageLabel(job.stage)} {job.stage_pct}% · 总进度约 {job.overall_pct}%</span>
-            <span>{job.speed && job.speed.value > 0 && `${job.speed.value.toFixed(1)} ${speedUnits[job.speed.unit] ?? '%'} · `}{job.status !== 'paused' && `预计剩余 ${formatDuration(job.eta_seconds)}`}</span></div>
-          <progress value={Math.min(100, Math.max(0, job.overall_pct))} max={100} aria-label="估计总进度" />
+          <div className="repair-progress-labels"><span>{progressLabel(job)}</span>
+            {!isUnmeasuredStage(job.stage) && <span>{job.speed && job.speed.value > 0 && `${job.speed.value.toFixed(1)} ${speedUnits[job.speed.unit] ?? '%'} · `}{job.status !== 'paused' && `预计剩余 ${formatDuration(job.eta_seconds)}`}</span>}</div>
+          {isUnmeasuredStage(job.stage)
+            ? <progress aria-label="清理备份中" />
+            : <progress value={Math.min(100, Math.max(0, job.overall_pct))} max={100} aria-label="估计总进度" />}
         </div>}
         {confirming && job.allowed_actions.includes(confirming) && <div className="repair-confirm-inline" role="alertdialog" aria-label="二次确认">
           <AlertTriangle size={14} aria-hidden />

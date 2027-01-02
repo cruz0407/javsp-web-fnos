@@ -177,6 +177,15 @@ const stageNames: Record<string, string> = {
 };
 export const stageLabel = (stage: string) => stageNames[stage] || stage || '等待';
 
+// 354: cleaning only deletes the retained backup. It has no measurable percent,
+// so it must never keep showing the previous stage's percentage or overall bar.
+export const isUnmeasuredStage = (stage: string) => stage === 'cleaning';
+
+export function progressLabel(job: Pick<RepairJob, 'stage' | 'stage_pct' | 'overall_pct'>): string {
+  if (isUnmeasuredStage(job.stage)) return '清理备份中…';
+  return `${stageLabel(job.stage)} ${job.stage_pct}% · 总进度约 ${job.overall_pct}%`;
+}
+
 const statusNames: Record<string, string> = {
   queued: '排队中', running: '进行中', verifying: '验证中', backing_up: '备份中', replacing: '替换中',
   post_verifying: '替换后快速校验中', refreshing: '刷新中', cleaning: '清理中', success: '已完成（备份已删除）',

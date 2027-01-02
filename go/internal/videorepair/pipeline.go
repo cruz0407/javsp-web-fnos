@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"time"
@@ -1250,6 +1251,79 @@ func (m *Manager) restoreJob(ctx context.Context, job *JobRecord, actorID string
 	return map[string]any{"ok": true, "job_id": jobID, "status": "rolled_back"}, nil
 }
 
+// sameMetaExact reports exact equality of every persisted identity and
+// metadata field (never the digest).
+func sameMetaExact(actual, expected FileMeta) bool {
+	return actual.Dev == expected.Dev && actual.Ino == expected.Ino && actual.Size == expected.Size &&
+		actual.MTimeNS == expected.MTimeNS && actual.CTimeNS == expected.CTimeNS && actual.Mode == expected.Mode &&
+		actual.UID == expected.UID && actual.GID == expected.GID && actual.Nlink == expected.Nlink
+}
+
+func isSHA256Hex(value string) bool {
+	if len(value) != 64 {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// cleanupBackupPrivate requires the backup to be a private 0600 single-link
+// copy of the original on its own inode. On Linux (strict) every POSIX field
+// must be present; the non-Linux test sandbox cannot observe dev/ino/ctime/
+// ownership, so it can only check size and distinct inode.
+func cleanupBackupPrivate(backupNow, target, original FileMeta, strict bool) bool {
+	if backupNow.Size <= 0 || backupNow.Size != original.Size || backupNow.Size != target.Size {
+		return false
+	}
+	if backupNow.Ino != 0 && backupNow.Dev == target.Dev && backupNow.Ino == target.Ino {
+		return false
+	}
+	if !strict {
+		return true
+	}
+	if backupNow.Dev != target.Dev || backupNow.Ino == 0 || backupNow.Ino == target.Ino {
+		return false
+	}
+	if backupNow.Nlink != 1 || backupNow.Mode&0170000 != 0100000 || backupNow.Mode&07777 != 0600 {
+		return false
+	}
+	return backupNow.UID == uint32(os.Geteuid())
+}
+
+// cleanupFastPathEligible proves that an unreplaced job's backup can be deleted
+// from persisted metadata alone: the commit never left backup_ready, the
+// current target still equals both the original snapshot and the plan source
+// snapshot, and the backup still equals the verified backup snapshot as a
+// private copy on its own inode. Any missing or mismatched field returns false
+// so cleanupJob falls back to the full digest + verifyOfficialTarget path.
+func cleanupFastPathEligible(commit *CommitRecord, plan Plan, targetMeta FileMeta, targetStat SourceStat, original, backupMeta, backupNow FileMeta, strict bool) bool {
+	if commit == nil || commit.Phase != "backup_ready" || commit.BackupState != "ready" {
+		return false
+	}
+	if !isSHA256Hex(commit.OriginalSHA256) || original.SHA256 != commit.OriginalSHA256 || backupMeta.SHA256 != commit.OriginalSHA256 {
+		return false
+	}
+	if strict && (original.Dev == 0 || original.Ino == 0 || original.MTimeNS == 0 || original.CTimeNS == 0 || original.Nlink == 0 ||
+		backupNow.MTimeNS == 0 || backupNow.CTimeNS == 0) {
+		return false
+	}
+	if !sameMetaExact(original, metaFromSourceStat(targetStat, "")) || !sameMetaExact(original, targetMeta) {
+		return false
+	}
+	if !sameMetaExact(original, metaFromSourceStat(plan.SourceStat, "")) {
+		return false
+	}
+	if !sameMetaExact(backupMeta, backupNow) {
+		return false
+	}
+	return cleanupBackupPrivate(backupNow, targetMeta, original, strict)
+}
+
 // cleanupJob handles explicit admin cleanup: it re-walks §5.1 evidence before
 // allowing the same intent+unlink path.
 func (m *Manager) cleanupJob(ctx context.Context, job *JobRecord) error {
@@ -1259,14 +1333,18 @@ func (m *Manager) cleanupJob(ctx context.Context, job *JobRecord) error {
 		m.finishJob(jobID, "success_retained", map[string]any{"error_code": "", "error_detail": "备份已删除或无可用备份"})
 		return failf(CodeConflict, "没有可清理的备份")
 	}
+	// Cleaning is a non-measured stage: publish it before any verification so
+	// the UI never keeps showing the previous stage percentage.
+	m.setStatusStage(jobID, "cleaning", "cleaning", 0, 0, 0)
 	var plan Plan
 	if commit.PlanJSON == "" || json.Unmarshal([]byte(commit.PlanJSON), &plan) != nil {
 		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": "缺少源侧基准，无法复核清理"})
 		return failf(CodeRecoveryRequired, "缺少源侧基准")
 	}
-	var outputMeta, backupMeta FileMeta
+	var outputMeta, backupMeta, originalMeta FileMeta
 	_ = json.Unmarshal([]byte(commit.OutputMeta), &outputMeta)
 	_ = json.Unmarshal([]byte(commit.BackupMeta), &backupMeta)
+	_ = json.Unmarshal([]byte(commit.OriginalMeta), &originalMeta)
 	work, werr := m.openWorkForJob(job)
 	if werr != nil {
 		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": "无法打开备份目录"})
@@ -1285,47 +1363,78 @@ func (m *Manager) cleanupJob(ctx context.Context, job *JobRecord) error {
 		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeSourceChanged), "error_detail": "目标不存在，清理中止"})
 		return failf(CodeConflict, "目标不存在")
 	}
+	// 354: an unreplaced job (commit never left backup_ready) whose current
+	// target and backup metadata still exactly match the persisted snapshots
+	// cannot have changed, so the two whole-file digests are redundant. Any
+	// mismatch or missing field falls back to the full digest + official audit.
+	strict := runtime.GOOS == "linux"
+	var backupNow FileMeta
+	backupChecked := false
+	fastPath := false
+	if commit.Phase == "backup_ready" {
+		if st, berr := m.fs.StatWorkFile(work, "original.bak"); berr == nil {
+			backupNow, backupChecked = st, true
+			fastPath = cleanupFastPathEligible(commit, plan, targetMeta, targetSrc.Stat, originalMeta, backupMeta, backupNow, strict)
+		}
+	}
 	bucket := NewRateBucket(m.currentPolicy().IOMiBS, m.clock)
-	sha, _, herr := m.hashLockedSource(ctx, targetSrc, bucket, nil)
-	if herr != nil {
-		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": "无法读取目标摘要，清理中止"})
-		return failf(CodeRecoveryRequired, "无法读取目标摘要")
-	}
-	originalTarget := sha == commit.OriginalSHA256
-	if originalTarget && commit.Phase != "rolled_back" {
-		var original FileMeta
-		if json.Unmarshal([]byte(commit.OriginalMeta), &original) != nil || !sameReplacedIdentity(targetMeta, original) {
-			m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeSourceChanged), "error_detail": "原片身份变化，备份保留"})
-			return failf(CodeSourceChanged, "原片身份变化")
+	originalTarget := fastPath
+	if !fastPath {
+		hashSource := m.hashLockedSource
+		if m.cleanupHashSource != nil {
+			hashSource = m.cleanupHashSource
+		}
+		sha, _, herr := hashSource(ctx, targetSrc, bucket, nil)
+		if herr != nil {
+			m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": "无法读取目标摘要，清理中止"})
+			return failf(CodeRecoveryRequired, "无法读取目标摘要")
+		}
+		originalTarget = sha == commit.OriginalSHA256
+		if originalTarget && commit.Phase != "rolled_back" {
+			if json.Unmarshal([]byte(commit.OriginalMeta), &originalMeta) != nil || !sameReplacedIdentity(targetMeta, originalMeta) {
+				m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeSourceChanged), "error_detail": "原片身份变化，备份保留"})
+				return failf(CodeSourceChanged, "原片身份变化")
+			}
+		}
+		if !originalTarget {
+			if !sameReplacedIdentity(targetMeta, outputMeta) || sha != commit.OutputSHA256 {
+				m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodePayloadChanged), "error_detail": "目标摘要或身份不符，清理中止"})
+				return failf(CodePayloadChanged, "目标摘要或身份不符")
+			}
+			// Re-run §4.3 audit from the official path before manual cleanup.
+			checks, verr := m.verifyOfficialTarget(ctx, &plan, work, targetSrc.Path, targetMeta.Size)
+			if verr != nil || checks == nil || !checks.Passed {
+				m.finishJob(jobID, "cleanup_failed", map[string]any{"error_code": string(CodeCleanupFailed), "error_detail": "复核未通过，保留原片备份"})
+				return failf(CodeCleanupFailed, "复核未通过")
+			}
+			nowCheck := m.clock().UTC().Format(time.RFC3339)
+			_ = m.store.UpdateCommit(jobID, map[string]any{"postchecked_at": nowCheck, "checks_json": mustJSON(checks), "phase": "verified_installed"})
 		}
 	}
-	if !originalTarget {
-		if !sameReplacedIdentity(targetMeta, outputMeta) || sha != commit.OutputSHA256 {
-			m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodePayloadChanged), "error_detail": "目标摘要或身份不符，清理中止"})
-			return failf(CodePayloadChanged, "目标摘要或身份不符")
+	if !backupChecked {
+		st, berr := m.fs.StatWorkFile(work, "original.bak")
+		if berr != nil {
+			m.finishJob(jobID, "cleanup_failed", map[string]any{"error_code": string(CodeCleanupFailed), "error_detail": "备份身份不符，保留待核"})
+			return failf(CodeCleanupFailed, "备份身份不符")
 		}
-		// Re-run §4.3 audit from the official path before manual cleanup.
-		checks, verr := m.verifyOfficialTarget(ctx, &plan, work, targetSrc.Path, targetMeta.Size)
-		if verr != nil || checks == nil || !checks.Passed {
-			m.finishJob(jobID, "cleanup_failed", map[string]any{"error_code": string(CodeCleanupFailed), "error_detail": "复核未通过，保留原片备份"})
-			return failf(CodeCleanupFailed, "复核未通过")
-		}
-		nowCheck := m.clock().UTC().Format(time.RFC3339)
-		_ = m.store.UpdateCommit(jobID, map[string]any{"postchecked_at": nowCheck, "checks_json": mustJSON(checks), "phase": "verified_installed"})
+		backupNow = st
 	}
-	now := m.clock().UTC().Format(time.RFC3339)
-	m.setStatusStage(jobID, "cleaning", "cleaning", 0, 0, 0)
-	backupNow, berr := m.fs.StatWorkFile(work, "original.bak")
-	if berr != nil || backupNow.Dev != backupMeta.Dev || backupNow.Ino != backupMeta.Ino || backupNow.Size != backupMeta.Size {
+	if backupNow.Dev != backupMeta.Dev || backupNow.Ino != backupMeta.Ino || backupNow.Size != backupMeta.Size {
 		m.finishJob(jobID, "cleanup_failed", map[string]any{"error_code": string(CodeCleanupFailed), "error_detail": "备份身份不符，保留待核"})
 		return failf(CodeCleanupFailed, "备份身份不符")
 	}
 	if originalTarget {
-		if bsha, bsize, bherr := m.fs.HashWorkFile(work, "original.bak", bucket, nil); bherr != nil || bsha != commit.OriginalSHA256 || bsize != backupNow.Size || !privateBackup(backupNow, targetSrc.Stat) {
+		if fastPath {
+			if !cleanupBackupPrivate(backupNow, targetMeta, originalMeta, strict) || !privateBackup(backupNow, targetSrc.Stat) {
+				m.finishJob(jobID, "cleanup_failed", map[string]any{"error_code": string(CodeCleanupFailed), "error_detail": "备份身份或权限异常，保留待核"})
+				return failf(CodeCleanupFailed, "备份身份或权限异常")
+			}
+		} else if bsha, bsize, bherr := m.fs.HashWorkFile(work, "original.bak", bucket, nil); bherr != nil || bsha != commit.OriginalSHA256 || bsize != backupNow.Size || !privateBackup(backupNow, targetSrc.Stat) {
 			m.finishJob(jobID, "cleanup_failed", map[string]any{"error_code": string(CodeCleanupFailed), "error_detail": "备份摘要核对失败，保留待核"})
 			return failf(CodeCleanupFailed, "备份摘要核对失败")
 		}
 	}
+	now := m.clock().UTC().Format(time.RFC3339)
 	// Hashing or verifying a large backup can outlast an external rename.
 	if err := m.fs.VerifyParent(targetSrc); err != nil {
 		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeSourceChanged), "error_detail": "清理期间目标变化，备份保留"})

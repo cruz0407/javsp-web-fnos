@@ -574,6 +574,29 @@ async function main() {
     assert.deepEqual(cleanup.pageErrors, []);
     await cleanup.context.close();
 
+    // 354: cleaning publishes its own non-measured stage instead of keeping the
+    // failed attempt's stale 原子替换 0% / 总进度约 93%.
+    const cleaningHolder = makeHolder({ failedBatch: false, backupJob: false });
+    Object.assign(cleaningHolder.jobs[0], {
+      status: 'cleaning', stage: 'cleaning', stage_pct: 0, overall_pct: 99,
+      eta_seconds: null, allowed_actions: [], finished_at: '',
+    });
+    const cleaning = await newRepairsPage(browser, assets, logo, cleaningHolder, { viewport: { width: 390, height: 844 }, colorScheme: 'dark', storageState: storage });
+    const cleaningControls = cleaning.page.locator('#repair-queue-controls');
+    await cleaningControls.locator('[data-job-status="cleaning"]').waitFor({ timeout: 15000 });
+    const cleaningText = await cleaningControls.innerText();
+    assert.match(cleaningText, /清理中/);
+    assert.match(cleaningText, /清理备份中…/);
+    assert.doesNotMatch(cleaningText, /原子替换|总进度约|预计剩余/);
+    const cleaningProgress = cleaningControls.locator('progress');
+    assert.equal(await cleaningProgress.count(), 1);
+    assert.equal(await cleaningProgress.getAttribute('value'), null, 'cleaning progress must be indeterminate');
+    assert.equal(await cleaningProgress.getAttribute('aria-label'), '清理备份中');
+    await assertNoOverflow(cleaning.page, 'cleaning-dark-390');
+    await shot(cleaning.page, 'cleaning-dark-390');
+    assert.deepEqual(cleaning.pageErrors, []);
+    await cleaning.context.close();
+
     // ---- Empty/disabled state: only active jobs, no terminal list rows ----
     const emptyHolder = makeHolder({ failedBatch: false, activeJobs: true, backupJob: false });
     const empty = await newRepairsPage(browser, assets, logo, emptyHolder, { viewport: { width: 1440, height: 900 }, colorScheme: 'light', storageState: storage });
@@ -617,7 +640,7 @@ async function main() {
     assert.deepEqual(main.pageErrors, [], `page errors: ${main.pageErrors.join('; ')}`);
     assert.deepEqual(failures, []);
     await main.context.close();
-    console.log('repair clear-list browser check passed: confirm/cancel, payload, loading/disabled, terminal clear with active+backup retention, empty/disabled state, error retry, stale batch filter cleanup, real backend contract, keyboard/touch/overflow/contrast, light/dark 1440/390 screenshots');
+    console.log('repair clear-list browser check passed: confirm/cancel, payload, loading/disabled, terminal clear with active+backup retention, 354 cleaning stage label, empty/disabled state, error retry, stale batch filter cleanup, real backend contract, keyboard/touch/overflow/contrast, light/dark 1440/390 screenshots');
   } finally {
     await browser.close().catch(() => {});
     await server.stop();

@@ -7,7 +7,7 @@ import {
   historyJobs, isActiveJob, newRequestId, queueJobs, rateFpsLabel, repairClearConfirmText,
   repairClearSummary, repairConfirmationFields,
   repairConsentText, repairDefaultNotice, repairDeploymentSummary, repairRetainNotice,
-  repairRootSourceLabel, requiresConfirm, resourceLines, skippedItems, stageLabel, statusLabel,
+  isUnmeasuredStage, progressLabel, repairRootSourceLabel, requiresConfirm, resourceLines, skippedItems, stageLabel, statusLabel,
   statusTone, waitReasonText, yieldDetail, yieldLabel, type RepairClearResult, type RepairJob, type RepairPreview, type RepairResources, type RepairsSession,
 } from '../src/video-repair.ts';
 
@@ -103,6 +103,13 @@ test('formatting and labels are stable', () => {
   assert.equal(stageLabel('output_digest'), '计算候选摘要');
   assert.equal(stageLabel('backup_digest'), '复读校验备份');
   assert.equal(stageLabel('post_verify'), '替换后快速校验');
+  assert.equal(stageLabel('cleaning'), '清理备份');
+  // 354: cleaning shows its own stage without the stale percentage or overall bar.
+  assert.equal(isUnmeasuredStage('cleaning'), true);
+  assert.equal(isUnmeasuredStage('verify'), false);
+  assert.equal(progressLabel({ stage: 'verify', stage_pct: 42, overall_pct: 52 }), '快速校验 42% · 总进度约 52%');
+  assert.equal(progressLabel({ stage: 'cleaning', stage_pct: 0, overall_pct: 99 }), '清理备份中…');
+  assert.doesNotMatch(progressLabel({ stage: 'cleaning', stage_pct: 0, overall_pct: 99 }), /原子替换|总进度约|99%/);
   const quick = checksSummary({ quick: true, passed: true, presentation_frames: 85, candidate_frames: 0 }).join(' ');
   assert.match(quick, /展示 85 帧/);
   assert.doesNotMatch(quick, /全片验证通过|解码帧数|载荷一致/);

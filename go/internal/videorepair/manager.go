@@ -93,6 +93,10 @@ type Manager struct {
 	verifyFail   int
 	refreshRetry map[string]time.Time
 	lastPolicy   Policy
+
+	// cleanupHashSource is an optional test seam that overrides the whole-file
+	// target digest in cleanupJob; production leaves it nil.
+	cleanupHashSource func(context.Context, *LockedSource, *RateBucket, func(int64)) (string, int64, error)
 }
 
 // NewManager constructs the service, opens the store and prepares the
@@ -1530,6 +1534,12 @@ func (m *Manager) actionJob(ctx context.Context, actorID string, req ActionReque
 		fields := map[string]any{"status": nextStatus}
 		if req.Action == "restore" {
 			fields["error_detail"] = ""
+		} else {
+			// 354: cleaning is not measured; switch the stage with the status so
+			// the row never keeps the previous stage percentage (e.g. 原子替换 0%).
+			fields["stage"] = "cleaning"
+			fields["stage_done"] = 0
+			fields["stage_total"] = 0
 		}
 		updated, uerr := m.store.UpdateJobCAS(job.ID, job.Version, fields)
 		if uerr != nil {
