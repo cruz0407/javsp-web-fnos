@@ -13,6 +13,14 @@ const (
 	maxXattrCount = 256
 )
 
+// Safe best-effort warning categories for staging-inode metadata that could
+// not be reproduced exactly. They never carry paths, names or values.
+const (
+	attrWarnMode  = "mode"
+	attrWarnOwner = "owner"
+	attrWarnXattr = "xattr"
+)
+
 // Refuse privilege grants, integrity bindings, LSM labels and filesystem
 // control metadata even if the container is privileged enough to write them.
 // Other vendor metadata must pass both a real write and exact fd readback.
@@ -30,32 +38,37 @@ func unsafeXattr(name string) bool {
 }
 
 // Apply POSIX permissions before vendor ACLs because a POSIX mask update can
-// alter mode bits. Apply the SMB descriptor last. Never expose syscall details.
-func restoreSystemAttrs(attrs map[string][]byte, set func(string, []byte) error, clearInherited func() error) error {
-	write := func(k string) error {
-		if v, ok := attrs[k]; ok && set(k, v) != nil {
-			return failf(CodeConflict, "无法写入文件扩展属性或 ACL，原文件未替换")
+// alter mode bits. Apply the SMB descriptor last. Attribute preservation is
+// best effort under the owner's directive: write failures are reported as a
+// boolean so callers can record a safe warning without blocking replacement.
+// Protected names are never written. Never expose syscall details.
+func restoreSystemAttrs(attrs map[string][]byte, set func(string, []byte) error, clearInherited func() error) (failed bool) {
+	write := func(k string) {
+		v, ok := attrs[k]
+		if !ok {
+			return
 		}
-		return nil
+		if unsafeXattr(k) {
+			failed = true
+			return
+		}
+		if set(k, v) != nil {
+			failed = true
+		}
 	}
-	if err := write(accessACL); err != nil {
-		return err
-	}
+	write(accessACL)
 	for k := range attrs {
 		if strings.HasPrefix(k, "user.") || k == accessACL || k == trimACL || k == "security.NTACL" {
 			continue
 		}
-		if err := write(k); err != nil {
-			return err
-		}
+		write(k)
 	}
-	if _, ok := attrs[trimACL]; !ok && clearInherited() != nil {
-		return failf(CodeConflict, "无法清除候选继承的文件 ACL，原文件未替换")
+	if _, ok := attrs[trimACL]; !ok && clearInherited != nil && clearInherited() != nil {
+		failed = true
 	}
-	if err := write(trimACL); err != nil {
-		return err
-	}
-	return write("security.NTACL")
+	write(trimACL)
+	write("security.NTACL")
+	return failed
 }
 
 // Clear attributes inherited by a private staging inode (candidate.part or
@@ -63,23 +76,24 @@ func restoreSystemAttrs(attrs map[string][]byte, set func(string, []byte) error,
 // trimACL stay with their dedicated clear/restore flow; attributes present in
 // want are left for the caller to overwrite with the source value. The locked
 // source inode is never passed here. Protected names remain rejected even
-// though the candidate snapshot already checked them.
-func clearInheritedAttrs(existing, want map[string][]byte, remove func(string) error) error {
+// though the candidate snapshot already checked them; individual removal
+// failures are counted so the caller can record a best-effort warning.
+func clearInheritedAttrs(existing, want map[string][]byte, remove func(string) error) (failed int, err error) {
 	for k := range existing {
 		if k == accessACL || k == trimACL {
 			continue
 		}
 		if unsafeXattr(k) {
-			return failf(CodeConflict, "源或候选包含无法安全移植的受保护属性")
+			return failed, failf(CodeConflict, "源或候选包含无法安全移植的受保护属性")
 		}
 		if _, ok := want[k]; ok {
 			continue
 		}
 		if remove(k) != nil {
-			return failf(CodeConflict, "无法清除待替换文件继承的扩展属性，原文件未替换")
+			failed++
 		}
 	}
-	return nil
+	return failed, nil
 }
 
 // snapshotXattrs only handles regular files.

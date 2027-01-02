@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -94,7 +95,7 @@ func setxattrForTest(t *testing.T, path, name string, value []byte) {
 
 func preparedChangeSucceeds(change string) bool {
 	switch change {
-	case "extra", "conflict", "inherit_acl", "inherit_vendor", "inherit_ntacl", "overwrite_vendor", "overwrite_ntacl":
+	case "extra", "conflict", "inherit_acl", "inherit_vendor", "inherit_ntacl", "overwrite_vendor", "overwrite_ntacl", "unsupported", "unremovable":
 		return true
 	}
 	return false
@@ -190,8 +191,16 @@ func runAttrTransaction(t *testing.T, acl bool, runner *Runner, fixture, change 
 	}
 	switch change {
 	case "unsupported":
-		// Simulate a source-only vendor namespace unsupported by the destination.
-		src.xattrs["unsupported.vendor"] = []byte{0, 1, 255}
+		// Simulate destination metadata that cannot be written (attribute
+		// preservation is best effort under the owner's directive).
+		origSet := setCandidateAttr
+		t.Cleanup(func() { setCandidateAttr = origSet })
+		setCandidateAttr = func(fd int, name string, value []byte, flags int) error {
+			if name == "user.DOSATTRIB" {
+				return unix.EOPNOTSUPP
+			}
+			return origSet(fd, name, value, flags)
+		}
 	case "extra":
 		set(cand, "user.extra")
 	case "conflict":
@@ -223,24 +232,37 @@ func runAttrTransaction(t *testing.T, acl bool, runner *Runner, fixture, change 
 			t.Fatal(err)
 		}
 	}
-	err = fs.PrepareCandidate(work, src, "candidate.part")
-	if change == "unsupported" {
-		if err == nil || CodeOf(err) != CodeConflict || strings.Contains(err.Error(), "unsupported.vendor") {
-			t.Fatalf("unwritable metadata must abort before rename: %v", err)
-		}
+	expectedCandidate := attrs
+	switch change {
+	case "unsupported":
+		expectedCandidate = maps.Clone(attrs)
+		delete(expectedCandidate, "user.DOSATTRIB")
+	case "unremovable":
+		expectedCandidate = maps.Clone(attrs)
+		expectedCandidate["user.extra"] = []byte("changed")
 	}
+	// The restore snapshot is the installed target, so restore.part reproduces
+	// whatever the replacement actually kept (including best-effort losses).
+	expectedRestored := maps.Clone(expectedCandidate)
+	err = fs.PrepareCandidate(work, src, "candidate.part")
+	warnings := fs.AttrWarnings(work)
 	if change == "inherit_unsafe" {
 		if err == nil || CodeOf(err) != CodeConflict || strings.Contains(err.Error(), "user.overlay.extra") {
 			t.Fatalf("unsafe inherited metadata must be rejected: %v", err)
 		}
 	}
-	if change == "unremovable" {
-		if err == nil || CodeOf(err) != CodeConflict || strings.Contains(err.Error(), "user.extra") || strings.Contains(err.Error(), "private") {
-			t.Fatalf("unremovable inherited metadata must fail closed: %v", err)
+	if change == "unsupported" || change == "unremovable" {
+		if err != nil {
+			t.Fatalf("attribute preservation mismatch must not block replacement: %v", err)
 		}
+		if !slices.Contains(warnings, attrWarnXattr) {
+			t.Fatalf("expected best-effort xattr warning, got %v", warnings)
+		}
+	} else if err == nil && len(warnings) != 0 {
+		t.Fatalf("unexpected attribute warning: %v", warnings)
 	}
 	if err == nil {
-		requireExactAttrs(t, cand, src.xattrs)
+		requireExactAttrs(t, cand, expectedCandidate)
 		switch change {
 		case "late":
 			set(cand, "user.test")
@@ -275,8 +297,8 @@ func runAttrTransaction(t *testing.T, acl bool, runner *Runner, fixture, change 
 	if err != nil || bytes.Equal(current, original) {
 		t.Fatalf("replacement failed: %v", err)
 	}
-	checkAttrs(t, path, attrs, src.Stat)
-	requireExactAttrs(t, path, attrs)
+	checkAttrs(t, path, expectedCandidate, src.Stat)
+	requireExactAttrs(t, path, expectedCandidate)
 	installed, err := fs.Resolve(xattrRel, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -290,12 +312,15 @@ func runAttrTransaction(t *testing.T, acl bool, runner *Runner, fixture, change 
 	if err := fs.ApplySourceAttrs(work, &restore, "restore.part"); err != nil {
 		t.Fatal(err)
 	}
-	requireExactAttrs(t, filepath.Join(work.Path, "restore.part"), attrs)
+	if restoreWarnings := fs.AttrWarnings(work); len(restoreWarnings) != 0 {
+		t.Fatalf("unexpected restore attribute warning: %v", restoreWarnings)
+	}
+	requireExactAttrs(t, filepath.Join(work.Path, "restore.part"), expectedRestored)
 	if err := fs.AtomicReplace(work, installed, "restore.part"); err != nil {
 		t.Fatal(err)
 	}
-	checkAttrs(t, path, attrs, src.Stat)
-	requireExactAttrs(t, path, attrs)
+	checkAttrs(t, path, expectedRestored, src.Stat)
+	requireExactAttrs(t, path, expectedRestored)
 	if after, e := os.ReadFile(path); e != nil || !bytes.Equal(after, original) {
 		t.Fatal("restore failed")
 	}
@@ -356,6 +381,225 @@ func TestLinuxRestoreStagingInheritedAttrs(t *testing.T) {
 	checkAttrs(t, path, attrs, src.Stat)
 	if restored, err := os.ReadFile(path); err != nil || !bytes.Equal(restored, original) {
 		t.Fatal("restore failed")
+	}
+}
+
+func TestLinuxTrimACLMode0705BestEffort(t *testing.T) {
+	for _, tc := range []string{"converged", "normalized_mismatch", "chmod_denied"} {
+		t.Run(tc, func(t *testing.T) {
+			fs, root := linuxTestFS(t)
+			path := filepath.Join(root, xattrRel)
+			original, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			seedAttrs(t, path, false)
+			if err := unix.Chmod(path, 0705); err != nil {
+				t.Fatal(err)
+			}
+			src, err := fs.Resolve(xattrRel, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer fs.Release(src)
+			if src.Stat.Mode&0777 != 0705 {
+				t.Fatalf("source mode setup: %o", src.Stat.Mode&0777)
+			}
+			trimValue := []byte{0, 255, 1, 2}
+			src.xattrs[trimACL] = bytes.Clone(trimValue)
+			work, err := fs.CreateWorkDir(src, "j_trim0705")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer fs.CloseWorkDir(work)
+			cand := filepath.Join(work.Path, "candidate.part")
+			if err := os.WriteFile(cand, []byte("replacement"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			sha, _, err := fs.CopyFromSource(src, work, "original.partial", nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := fs.RenameWithinWork(work, "original.partial", "original.bak", true); err != nil {
+				t.Fatal(err)
+			}
+
+			// Simulate fnOS trim_acl/mode projection without touching real source:
+			// writing trim_acl projects mode to 0755; chmod rewrites the ACL.
+			virtual := map[uint64]map[string][]byte{src.Stat.Ino: {trimACL: bytes.Clone(trimValue)}}
+			inoOf := func(fd int) uint64 {
+				var st unix.Stat_t
+				if unix.Fstat(fd, &st) != nil {
+					return 0
+				}
+				return st.Ino
+			}
+			origRead, origSet, origRemove, origChmod := readCandidateXattrs, setCandidateAttr, removeCandidateAttr, chmodCandidate
+			t.Cleanup(func() {
+				readCandidateXattrs, setCandidateAttr, removeCandidateAttr, chmodCandidate = origRead, origSet, origRemove, origChmod
+			})
+			readCandidateXattrs = func(fd int) (map[string][]byte, error) {
+				real, err := origRead(fd)
+				if err != nil {
+					return nil, err
+				}
+				extra := virtual[inoOf(fd)]
+				if len(extra) == 0 {
+					return real, nil
+				}
+				out := maps.Clone(real)
+				if out == nil {
+					out = map[string][]byte{}
+				}
+				for k, v := range extra {
+					out[k] = bytes.Clone(v)
+				}
+				return out, nil
+			}
+			removeCandidateAttr = func(fd int, name string) error {
+				if name == trimACL {
+					if m := virtual[inoOf(fd)]; m != nil {
+						delete(m, trimACL)
+					}
+					return nil
+				}
+				return origRemove(fd, name)
+			}
+			setCandidateAttr = func(fd int, name string, value []byte, flags int) error {
+				if name != trimACL {
+					return origSet(fd, name, value, flags)
+				}
+				ino := inoOf(fd)
+				if virtual[ino] == nil {
+					virtual[ino] = map[string][]byte{}
+				}
+				if tc == "normalized_mismatch" {
+					virtual[ino][trimACL] = []byte{9, 9, 9}
+				} else {
+					virtual[ino][trimACL] = bytes.Clone(value)
+				}
+				return unix.Fchmod(fd, 0755)
+			}
+			chmodCandidate = func(fd int, mode uint32) error {
+				if tc == "chmod_denied" {
+					return unix.EPERM
+				}
+				if err := unix.Fchmod(fd, mode); err != nil {
+					return err
+				}
+				if m := virtual[inoOf(fd)]; m != nil {
+					if _, ok := m[trimACL]; ok {
+						if tc == "converged" && mode == 0705 {
+							m[trimACL] = bytes.Clone(trimValue)
+						} else {
+							m[trimACL] = []byte{9, 9, 9}
+						}
+					}
+				}
+				return nil
+			}
+
+			if err := fs.PrepareCandidate(work, src, "candidate.part"); err != nil {
+				t.Fatalf("attribute mismatch must not block replacement: %v", err)
+			}
+			warnings := fs.AttrWarnings(work)
+			switch tc {
+			case "converged":
+				if len(warnings) != 0 {
+					t.Fatalf("converged trim_acl/mode should not warn: %v", warnings)
+				}
+			case "normalized_mismatch":
+				if !slices.Contains(warnings, attrWarnXattr) || !slices.Contains(warnings, attrWarnMode) {
+					t.Fatalf("expected safe xattr+mode warnings, got %v", warnings)
+				}
+			case "chmod_denied":
+				if !slices.Contains(warnings, attrWarnMode) {
+					t.Fatalf("expected safe mode warning, got %v", warnings)
+				}
+			}
+			for _, w := range warnings {
+				if w != attrWarnMode && w != attrWarnOwner && w != attrWarnXattr {
+					t.Fatalf("unsafe warning token: %q", w)
+				}
+			}
+			if err := fs.AtomicReplace(work, src, "candidate.part"); err != nil {
+				t.Fatalf("replacement must proceed with best-effort metadata: %v", err)
+			}
+			if current, err := os.ReadFile(path); err != nil || string(current) != "replacement" {
+				t.Fatalf("replacement content wrong: %v", err)
+			}
+			if backup, err := os.ReadFile(filepath.Join(work.Path, "original.bak")); err != nil || !bytes.Equal(backup, original) {
+				t.Fatal("backup changed or missing")
+			}
+			var st unix.Stat_t
+			if err := unix.Stat(path, &st); err != nil {
+				t.Fatal(err)
+			}
+			if tc == "converged" && st.Mode&0777 != 0705 {
+				t.Fatalf("converged mode = %o, want 0705", st.Mode&0777)
+			}
+			if tc != "converged" && st.Mode&0777 == 0705 {
+				t.Fatalf("expected best-effort projected mode, got %o", st.Mode&0777)
+			}
+			_ = sha
+		})
+	}
+}
+
+func TestLinuxRestoreAttrBestEffortNoBlock(t *testing.T) {
+	fs, root := linuxTestFS(t)
+	path := filepath.Join(root, xattrRel)
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedAttrs(t, path, false)
+	if err := unix.Chmod(path, 0705); err != nil {
+		t.Fatal(err)
+	}
+	src, err := fs.Resolve(xattrRel, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fs.Release(src)
+	work, err := fs.CreateWorkDir(src, "j_restore0705")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fs.CloseWorkDir(work)
+	sha, _, err := fs.CopyFromSource(src, work, "original.partial", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fs.RenameWithinWork(work, "original.partial", "original.bak", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := fs.CopyBackupToRestore(work, sha, nil); err != nil {
+		t.Fatal(err)
+	}
+	origChmod, origSet := chmodCandidate, setCandidateAttr
+	t.Cleanup(func() { chmodCandidate, setCandidateAttr = origChmod, origSet })
+	chmodCandidate = func(int, uint32) error { return unix.EPERM }
+	setCandidateAttr = func(fd int, name string, value []byte, flags int) error {
+		if name == "user.DOSATTRIB" {
+			return unix.EOPNOTSUPP
+		}
+		return origSet(fd, name, value, flags)
+	}
+	if err := fs.ApplySourceAttrs(work, src, "restore.part"); err != nil {
+		t.Fatalf("restore attribute mismatch must not block restore: %v", err)
+	}
+	if warnings := fs.AttrWarnings(work); !slices.Contains(warnings, attrWarnMode) || !slices.Contains(warnings, attrWarnXattr) {
+		t.Fatalf("expected safe restore mode+xattr warnings, got %v", warnings)
+	}
+	if err := fs.AtomicReplace(work, src, "restore.part"); err != nil {
+		t.Fatalf("restore replacement must proceed best-effort: %v", err)
+	}
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(after, original) {
+		t.Fatal("restore content mismatch")
+	}
+	if backup, err := os.ReadFile(filepath.Join(work.Path, "original.bak")); err != nil || !bytes.Equal(backup, original) {
+		t.Fatal("restore backup changed")
 	}
 }
 

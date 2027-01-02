@@ -96,15 +96,17 @@ type LockedSource struct {
 // WorkDir is the private per-job directory in the media parent directory:
 // <parent>/.javsp-repair/<jobID>/ (0700, uid-owned, symlink-free).
 type WorkDir struct {
-	Path     string
-	JobID    string
-	Source   *LockedSource
-	dirFD    int
-	baseFD   int
-	prepared FileMeta // Linux candidate identity after attribute readback
-	reflink  bool     // Set only when FICLONE succeeded for this backup.
-	parentFD int
-	closed   bool
+	Path          string
+	JobID         string
+	Source        *LockedSource
+	dirFD         int
+	baseFD        int
+	prepared      FileMeta          // Linux staging identity after attribute readback
+	preparedAttrs map[string][]byte // Linux staging xattr snapshot, never serialized
+	attrWarnings  []string          // safe best-effort metadata warning tokens
+	reflink       bool              // Set only when FICLONE succeeded for this backup.
+	parentFD      int
+	closed        bool
 }
 
 // FileSystem is the platform-selected file transaction layer. The Linux
@@ -322,6 +324,17 @@ func (fs *FileSystem) RenameWithinWork(work *WorkDir, from, to string, noReplace
 		return err
 	}
 	return fs.ops.renameWork(work, from, to, noReplace)
+}
+
+// AttrWarnings drains the safe best-effort metadata warning categories
+// recorded while preparing the latest staging inode (candidate or restore).
+func (fs *FileSystem) AttrWarnings(work *WorkDir) []string {
+	if work == nil || len(work.attrWarnings) == 0 {
+		return nil
+	}
+	out := append([]string(nil), work.attrWarnings...)
+	work.attrWarnings = nil
+	return out
 }
 
 func (fs *FileSystem) PrepareCandidate(work *WorkDir, src *LockedSource, candName string) error {

@@ -15,16 +15,31 @@ func TestXattrInheritedVendorACL(t *testing.T) {
 	want := map[string][]byte{trimACL: {0, 255, 0}, accessACL: {7}, "trusted.vendor": {}, "security.NTACL": {2, 0}}
 	set := func(k string, v []byte) error { got[k] = bytes.Clone(v); return nil }
 	clear := func() error { delete(got, trimACL); return nil }
-	if err := restoreSystemAttrs(want, set, clear); err != nil || !maps.EqualFunc(got, want, bytes.Equal) {
+	if failed := restoreSystemAttrs(want, set, clear); failed || !maps.EqualFunc(got, want, bytes.Equal) {
 		t.Fatal("inherited metadata not replaced exactly")
 	}
 	delete(want, trimACL)
-	if err := restoreSystemAttrs(want, set, clear); err != nil || !maps.EqualFunc(got, want, bytes.Equal) {
+	if failed := restoreSystemAttrs(want, set, clear); failed || !maps.EqualFunc(got, want, bytes.Equal) {
 		t.Fatal("unexpected inherited metadata retained")
 	}
+	// Best effort: a failed clear/write is reported as failed for a safe warning,
+	// never as a blocking error and never leaks details.
 	fail := func() error { return errors.New("private failure") }
-	if err := restoreSystemAttrs(nil, set, fail); CodeOf(err) != CodeConflict || strings.Contains(err.Error(), "private") {
-		t.Fatal("failed cleanup not safely rejected")
+	if failed := restoreSystemAttrs(want, set, fail); !failed {
+		t.Fatal("failed cleanup not reported")
+	}
+	if failed := restoreSystemAttrs(map[string][]byte{accessACL: {6}}, func(string, []byte) error {
+		return errors.New("private failure")
+	}, clear); !failed {
+		t.Fatal("failed attribute write not reported")
+	}
+	// Protected attributes are never written, even if present in the map.
+	called := false
+	if failed := restoreSystemAttrs(map[string][]byte{"security.selinux": {1}}, func(string, []byte) error {
+		called = true
+		return nil
+	}, clear); !failed || called {
+		t.Fatal("protected attribute was attempted")
 	}
 }
 
@@ -36,7 +51,7 @@ func TestXattrClearInheritedAttrs(t *testing.T) {
 	want := map[string][]byte{"user.test": []byte("source"), "security.NTACL": {4}, trimACL: {5}, accessACL: {6}}
 	removed := map[string]bool{}
 	remove := func(k string) error { removed[k] = true; delete(got, k); return nil }
-	if err := clearInheritedAttrs(got, want, remove); err != nil {
+	if failed, err := clearInheritedAttrs(got, want, remove); err != nil || failed != 0 {
 		t.Fatal(err)
 	}
 	if len(removed) != 2 || !removed["user.extra"] || !removed["trusted.vendor"] {
@@ -53,14 +68,15 @@ func TestXattrClearInheritedAttrs(t *testing.T) {
 	if !maps.EqualFunc(got, want, bytes.Equal) {
 		t.Fatal("source attributes were not restored exactly")
 	}
+	// Removal failures are counted for a safe best-effort warning, never an error.
 	fail := func(string) error { return errors.New("private failure") }
-	err := clearInheritedAttrs(map[string][]byte{"user.extra": {1}}, want, fail)
-	if CodeOf(err) != CodeConflict || strings.Contains(err.Error(), "user.extra") || strings.Contains(err.Error(), "private") {
-		t.Fatal("failed cleanup not safely rejected")
+	failed, err := clearInheritedAttrs(map[string][]byte{"user.extra": {1}}, want, fail)
+	if err != nil || failed != 1 {
+		t.Fatal("failed cleanup not reported as best effort")
 	}
 	called := false
-	err = clearInheritedAttrs(map[string][]byte{"security.selinux": {1}}, nil, func(string) error { called = true; return nil })
-	if CodeOf(err) != CodeConflict || called || strings.Contains(err.Error(), "security.selinux") {
+	failed, err = clearInheritedAttrs(map[string][]byte{"security.selinux": {1}}, nil, func(string) error { called = true; return nil })
+	if CodeOf(err) != CodeConflict || failed != 0 || called || strings.Contains(err.Error(), "security.selinux") {
 		t.Fatal("unsafe inherited attribute was cleared instead of rejected")
 	}
 }
@@ -84,6 +100,32 @@ func TestXattrListBoundsAndRace(t *testing.T) {
 	})
 	if CodeOf(err) != CodeConflict {
 		t.Fatal("changed value size accepted")
+	}
+}
+
+func TestAttrWarningEventSafe(t *testing.T) {
+	t.Setenv("JAVSP_REPAIR_TEST_SANDBOX", "1")
+	store, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	m := &Manager{store: store, fs: &FileSystem{}}
+	work := &WorkDir{attrWarnings: []string{attrWarnMode, attrWarnXattr, attrWarnXattr}}
+	m.recordAttrWarnings("j_attr_warn", "replacing", work)
+	if len(work.attrWarnings) != 0 {
+		t.Fatal("warning tokens were not drained")
+	}
+	events, err := store.ListEvents("j_attr_warn", 10)
+	if err != nil || len(events) != 1 {
+		t.Fatalf("expected one safe warning event: %v %v", events, err)
+	}
+	if events[0].Stage != "replacing" || events[0].Code != "attr_warning_mode_xattr" {
+		t.Fatalf("unexpected warning event: %+v", events[0])
+	}
+	m.recordAttrWarnings("j_attr_warn", "replacing", work)
+	if events, _ := store.ListEvents("j_attr_warn", 10); len(events) != 1 {
+		t.Fatal("empty warnings must not emit an event")
 	}
 }
 

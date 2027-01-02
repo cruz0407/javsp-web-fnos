@@ -3,11 +3,13 @@
 package videorepair
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -496,8 +498,9 @@ func linuxOpsWithAdvice(root string, rootFD int, advise func(int) error) fsOps {
 			return failf(CodeConflict, "无法复核待替换文件")
 		}
 		defer unix.Close(fd)
+		got, xerr := readCandidateXattrs(fd)
 		var cst unix.Stat_t
-		if unix.Fstat(fd, &cst) != nil || fileMetaFromUnix(cst) != work.prepared || !matchXattrs(fd, src.xattrs) {
+		if unix.Fstat(fd, &cst) != nil || fileMetaFromUnix(cst) != work.prepared || xerr != nil || !maps.EqualFunc(got, work.preparedAttrs, bytes.Equal) {
 			return failf(CodeConflict, "待替换文件身份或扩展属性/ACL 已变化")
 		}
 		if !matchXattrs(src.fd, src.xattrs) {

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"sort"
 	"strings"
 	"time"
 )
@@ -169,6 +170,26 @@ func (m *Manager) event(jobID, actorID, stage, code string, done, total int64) {
 	if m.store != nil {
 		_ = m.store.AddEvent(jobID, actorID, stage, code, done, total)
 	}
+}
+
+// recordAttrWarnings records best-effort metadata mismatches as a non-blocking,
+// path-free event. Only fixed category tokens (mode/owner/xattr) are emitted.
+func (m *Manager) recordAttrWarnings(jobID, stage string, work *WorkDir) {
+	if m == nil || m.fs == nil {
+		return
+	}
+	warnings := m.fs.AttrWarnings(work)
+	if len(warnings) == 0 {
+		return
+	}
+	sort.Strings(warnings)
+	uniq := warnings[:0]
+	for _, w := range warnings {
+		if len(uniq) == 0 || uniq[len(uniq)-1] != w {
+			uniq = append(uniq, w)
+		}
+	}
+	m.event(jobID, "", stage, "attr_warning_"+strings.Join(uniq, "_"), 0, 0)
 }
 
 func (m *Manager) finishJob(jobID, status string, fields map[string]any) {
@@ -588,6 +609,7 @@ func (m *Manager) runJob(ctx context.Context, job *JobRecord) {
 		m.failJob(jobID, CodeOf(err), DetailOf(err), "failed")
 		return
 	}
+	m.recordAttrWarnings(jobID, "replacing", work)
 	outputMeta, _ := m.fs.StatWorkFile(work, "candidate.part")
 	outputMeta.SHA256 = outputSHA
 	outputMetaRaw, _ := json.Marshal(outputMeta)
@@ -742,14 +764,18 @@ func (m *Manager) postReplace(ctx context.Context, job *JobRecord, commit *Commi
 	}
 	defer m.fs.Release(targetSrc)
 	targetMeta, err := m.fs.StatTarget(targetSrc)
-	if err != nil || !sameInstalledFileMeta(targetMeta, outputMeta) ||
-		!maps.EqualFunc(targetSrc.xattrs, work.Source.xattrs, bytes.Equal) {
+	if err != nil || !sameInstalledFileMeta(targetMeta, outputMeta) {
 		m.finishJob(jobID, "needs_attention", map[string]any{
 			"error_code": string(CodeSourceChanged), "error_detail": "正式路径身份与已安装候选不一致，原片备份仍在",
 		})
 		m.event(jobID, "", "post_verify", "identity_mismatch", 0, 0)
 		*keepBackup = true
 		return
+	}
+	// Attribute/ACL preservation is best effort: a remaining mismatch after
+	// install is only a safe non-blocking warning, never a replacement gate.
+	if !maps.EqualFunc(targetSrc.xattrs, work.preparedAttrs, bytes.Equal) {
+		m.event(jobID, "", "post_verify", "attr_best_effort_warning", 0, 0)
 	}
 	checksPost, verr := m.quickCheckInstalled(ctx, plan, targetSrc)
 	if verr == nil {
@@ -1199,6 +1225,7 @@ func (m *Manager) rollbackAfterFailure(ctx context.Context, job *JobRecord, work
 		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": detail + "；回滚属性恢复失败，备份保留"})
 		return
 	}
+	m.recordAttrWarnings(jobID, "rollback", work)
 	if err := m.fs.AtomicReplace(work, targetSrc, "restore.part"); err != nil {
 		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": detail + "；回滚替换失败，备份保留"})
 		return
@@ -1302,6 +1329,7 @@ func (m *Manager) restoreJob(ctx context.Context, job *JobRecord, actorID string
 		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeBackupFailed), "error_detail": "恢复属性失败，备份保留"})
 		return nil, err
 	}
+	m.recordAttrWarnings(jobID, "restore", work)
 	if err := m.fs.AtomicReplace(work, targetSrc, "restore.part"); err != nil {
 		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": "恢复替换失败，备份保留"})
 		return nil, err
