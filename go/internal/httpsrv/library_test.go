@@ -194,7 +194,7 @@ func newLibraryFixtureServer(t *testing.T) (*Server, *fixtureSources, *MemoryCol
 }
 
 // TestOverviewGoldenParity locks the Go overview payloads and weak ETags to the
-// bytes captured from Python's library.overview_page_json/groups_json.
+// Python payloads. Six missing-file pages use v2 ID order instead of business dates.
 func TestOverviewGoldenParity(t *testing.T) {
 	golden := loadGolden(t)
 	srv, sources, _ := newLibraryFixtureServer(t)

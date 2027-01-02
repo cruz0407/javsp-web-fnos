@@ -65,11 +65,14 @@ func newMediaSortServer(t *testing.T, items []*OrderedMap, dataDir string) (*Ser
 		Clock:          clock,
 		TrustedProxies: map[string]bool{},
 	})
-	// Fixtures set file mtimes with os.Chtimes; emulating a filesystem without
-	// birth time keeps those fixtures deterministic on platforms that expose
-	// btime. Tests that exercise birth time or repair records set their own
-	// StatFunc after creating the server.
-	srv.lib.mediaResolver().SetStatFunc(func(string) (int64, bool) { return 0, false })
+	// Fixture mtimes supply deterministic synthetic birth times.
+	srv.lib.mediaResolver().SetStatFunc(func(p string) (int64, bool) {
+		fi, e := os.Stat(p)
+		if e != nil {
+			return 0, false
+		}
+		return fi.ModTime().UnixNano(), true
+	})
 	return srv, sources
 }
 
@@ -109,8 +112,7 @@ func TestLibraryOverviewAddedAtSortsByMediaMtime(t *testing.T) {
 	items := make([]*OrderedMap, 0, 4)
 	for _, id := range []string{"a", "b", "c", "d"} {
 		video := filepath.Join(root, id, id+".mp4")
-		// a and b have real files; c and d are missing files and fall back to
-		// added_at, which must participate in the same global ordering.
+		// c and d have no binding and stay last in either direction.
 		if id == "a" || id == "b" {
 			writeMediaSortVideo(t, video, mtimes[id])
 		}
@@ -128,12 +130,12 @@ func TestLibraryOverviewAddedAtSortsByMediaMtime(t *testing.T) {
 	}
 	srv, _ := newMediaSortServer(t, items, t.TempDir())
 	desc := collectLibraryPages(t, srv, OverviewOptions{Sort: "added_at", Direction: "desc"}, 2)
-	if strings.Join(desc, ",") != "d,b,c,a" {
-		t.Fatalf("desc=%v want d,b,c,a", desc)
+	if strings.Join(desc, ",") != "b,a,c,d" {
+		t.Fatalf("desc=%v want b,a,c,d", desc)
 	}
 	asc := collectLibraryPages(t, srv, OverviewOptions{Sort: "added_at", Direction: "asc"}, 3)
-	if strings.Join(asc, ",") != "a,c,b,d" {
-		t.Fatalf("asc=%v want a,c,b,d", asc)
+	if strings.Join(asc, ",") != "a,b,c,d" {
+		t.Fatalf("asc=%v want a,b,c,d", asc)
 	}
 	// Filters run before the page slice and keep the media-time order.
 	filtered := srv.lib.OverviewPage(10, 0, nil, OverviewOptions{Sort: "added_at", Direction: "desc", Query: "alpha"})
@@ -141,12 +143,12 @@ func TestLibraryOverviewAddedAtSortsByMediaMtime(t *testing.T) {
 		t.Fatalf("query=%s want d", got)
 	}
 	grouped := srv.lib.OverviewPage(10, 0, nil, OverviewOptions{Sort: "added_at", Direction: "desc", GroupBy: "actress", Group: "Alice"})
-	if got := strings.Join(orderedPageIDs(grouped), ","); got != "b,c,a" {
-		t.Fatalf("actress group=%s want b,c,a", got)
+	if got := strings.Join(orderedPageIDs(grouped), ","); got != "b,a,c" {
+		t.Fatalf("actress group=%s want b,a,c", got)
 	}
 }
 
-func TestLibraryOverviewAddedAtUsesMediaIndexForMissingFile(t *testing.T) {
+func TestLibraryOverviewAddedAtIgnoresMediaIndexForMissingFile(t *testing.T) {
 	dataDir := t.TempDir()
 	root := t.TempDir()
 	dbPath := filepath.Join(dataDir, "media_index.db")
@@ -173,7 +175,7 @@ func TestLibraryOverviewAddedAtUsesMediaIndexForMissingFile(t *testing.T) {
 	}
 	srv, _ := newMediaSortServer(t, items, dataDir)
 	page := srv.lib.OverviewPage(10, 0, nil, OverviewOptions{Sort: "added_at", Direction: "desc"})
-	if got := strings.Join(orderedPageIDs(page), ","); got != "indexed,existing,other" {
-		t.Fatalf("media_index order=%s want indexed,existing,other", got)
+	if got := strings.Join(orderedPageIDs(page), ","); got != "existing,indexed,other" {
+		t.Fatalf("media_index order=%s want existing,indexed,other", got)
 	}
 }

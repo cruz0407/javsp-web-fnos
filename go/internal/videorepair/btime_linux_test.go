@@ -3,30 +3,48 @@
 package videorepair
 
 import (
+	"golang.org/x/sys/unix"
+	"javsp-go/internal/mediatime"
 	"os"
 	"path/filepath"
 	"testing"
 )
 
-func TestSourceBTimeNSOnTempFile(t *testing.T) {
-	root := t.TempDir()
-	path := filepath.Join(root, "film.mp4")
-	if err := os.WriteFile(path, []byte("video"), 0o644); err != nil {
+func TestCaptureMatchesLockedStatx(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "source.mp4")
+	if err := os.WriteFile(p, []byte("source"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	ns, ok := statxBtimePath(path)
-	fromSource := sourceBTimeNS(&LockedSource{Path: path})
-	if ok {
-		if ns <= 0 || fromSource != ns {
-			t.Fatalf("statx btime=%d source=%d", ns, fromSource)
-		}
-	} else if fromSource != 0 {
-		t.Fatalf("filesystem without btime returned %d", fromSource)
+	f, e := os.Open(p)
+	if e != nil {
+		t.Fatal(e)
 	}
-	if missing, ok := statxBtimePath(filepath.Join(root, "missing.mp4")); ok || missing != 0 {
-		t.Fatalf("missing path btime=%d ok=%v", missing, ok)
+	defer f.Close()
+	fi, e := f.Stat()
+	if e != nil {
+		t.Fatal(e)
 	}
-	if sourceBTimeNS(nil) != 0 || sourceBTimeNS(&LockedSource{}) != 0 {
-		t.Fatal("nil/empty source must report 0")
+	src := &LockedSource{Path: p, File: f, Stat: statFromInfo(fi)}
+	m := &Manager{deps: Deps{MediaTimes: mediatime.NewResolver(t.TempDir())}}
+	var st unix.Statx_t
+	if e = unix.Statx(int(f.Fd()), "", unix.AT_EMPTY_PATH, unix.STATX_BTIME, &st); e != nil {
+		t.Skip(e)
+	}
+	got, e := m.captureOriginalCreationTime(src, "")
+	if e != nil {
+		t.Fatal(e)
+	}
+	var want int64
+	if st.Mask&unix.STATX_BTIME != 0 {
+		want = st.Btime.Sec*1e9 + int64(st.Btime.Nsec)
+	}
+	if want != got {
+		t.Fatal(want, got)
+	}
+	if e = os.Remove(p); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = m.captureOriginalCreationTime(src, ""); e == nil {
+		t.Fatal("missing official path")
 	}
 }

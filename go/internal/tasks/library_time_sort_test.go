@@ -249,7 +249,7 @@ func TestOverviewAddedAtTieBreakFiltersAndGroups(t *testing.T) {
 	}
 }
 
-func TestOverviewAddedAtFallbackChain(t *testing.T) {
+func TestOverviewAddedAtUnknownNeverUsesBusinessDates(t *testing.T) {
 	store, dir := openTestStore(t)
 	root := filepath.Join(dir, "media")
 	present := filepath.Join(root, "file", "file.mp4")
@@ -276,16 +276,16 @@ func TestOverviewAddedAtFallbackChain(t *testing.T) {
 		addedAt: "",
 	})
 	desc := collectOverviewPages(t, store, TaskFilters{Sort: "added_at", Direction: "desc"}, 2)
-	if strings.Join(desc, ",") != "column,added,created,file,none" {
+	if strings.Join(desc, ",") != "file,added,column,created,none" {
 		t.Fatalf("desc fallback=%v", desc)
 	}
 	asc := collectOverviewPages(t, store, TaskFilters{Sort: "added_at", Direction: "asc"}, 2)
-	if strings.Join(asc, ",") != "file,created,added,column,none" {
+	if strings.Join(asc, ",") != "file,added,column,created,none" {
 		t.Fatalf("asc fallback=%v (missing time must stay at the tail)", asc)
 	}
 }
 
-func TestOverviewAddedAtMediaIndexFallbackAndMissingSafe(t *testing.T) {
+func TestOverviewAddedAtIgnoresStaleMediaIndexAndMissingSafe(t *testing.T) {
 	store, dir := openTestStore(t)
 	media, err := OpenMediaIndex(dir)
 	if err != nil {
@@ -334,7 +334,7 @@ func TestOverviewAddedAtMediaIndexFallbackAndMissingSafe(t *testing.T) {
 		t.Fatalf("media index desc=%v total=%d", desc, total)
 	}
 	asc, _, _ := overviewIDs(t, store, TaskFilters{Sort: "added_at", Direction: "asc"})
-	if strings.Join(asc, ",") != "other,media,files,actual" {
+	if strings.Join(asc, ",") != "actual,files,media,other" {
 		t.Fatalf("media index asc=%v", asc)
 	}
 }

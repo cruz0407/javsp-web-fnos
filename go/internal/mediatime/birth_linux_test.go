@@ -47,7 +47,11 @@ func TestBirthTimeOnTempFileOrMtimeFallback(t *testing.T) {
 	btime, hasBtime := birthTimeNS(video)
 	resolver := NewResolver(t.TempDir())
 	got := resolver.Resolve(context.Background(), []string{video})
-	if !got.OK {
+	if !hasBtime {
+		resolver.wg.Wait()
+		got = resolver.Resolve(nil, []string{video})
+	}
+	if !got.Known {
 		t.Fatalf("resolve=%+v", got)
 	}
 	if hasBtime {

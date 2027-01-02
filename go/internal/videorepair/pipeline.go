@@ -509,13 +509,8 @@ func (m *Manager) runJob(ctx context.Context, job *JobRecord) {
 		m.stopBeforeCommit(jobID, "cancel", work, nil)
 		return
 	}
-	// Capture the source's pre-repair birth time once so both the prepared and
-	// backup-ready commit rows keep it (a consecutive repair carries the
-	// already-recorded original btime forward when the preserved mtime matches).
-	// The same original time is persisted to the stable, non-clearable media
-	// creation-time store before any replacement, so clearing the repair/task
-	// lists or auto-deleting the backup cannot move the film's library position.
-	originalBTimeNS, durableErr := m.captureOriginalCreationTime(job, target, src)
+	// Persist the sort key independently; the repair ledger records actual source metadata.
+	originalBTimeNS, durableErr := m.captureOriginalCreationTime(src, "")
 	if durableErr != nil {
 		m.failJob(jobID, CodeStoreUnavailable, "原始创建时间记录失败，原片未替换", "failed")
 		return
@@ -654,7 +649,7 @@ func (m *Manager) runJob(ctx context.Context, job *JobRecord) {
 		m.failJob(jobID, CodeOf(err), DetailOf(err), "failed")
 		return
 	}
-	if err := m.fs.AtomicReplace(work, src, "candidate.part"); err != nil {
+	if err := m.replaceWithTime(work, src, "candidate.part", sourceSHA, outputSHA); err != nil {
 		// Determine whether the rename happened despite the error.
 		installed := false
 		if st, serr := m.fs.StatTarget(src); serr == nil && st.Size == outputSize {
@@ -1173,7 +1168,7 @@ func (m *Manager) cleanupDecision(ctx context.Context, job *JobRecord, work *Wor
 		return
 	}
 	m.event(jobID, "", "cleanup", "intent", backupMeta.Size, backupMeta.Size)
-	if err := m.fs.DeleteBackup(work, backupNow, targetNow); err != nil {
+	if err := m.deleteSettledBackup(work, backupNow, targetNow); err != nil {
 		code := CodeOf(err)
 		if code == CodeCleanupUnknown {
 			_ = m.store.UpdateCommit(jobID, map[string]any{
@@ -1247,7 +1242,7 @@ func (m *Manager) rollbackAfterFailure(ctx context.Context, job *JobRecord, work
 		return
 	}
 	m.recordAttrWarnings(jobID, "rollback", work)
-	if err := m.fs.AtomicReplace(work, targetSrc, "restore.part"); err != nil {
+	if err := m.replaceWithTime(work, targetSrc, "restore.part", outputSHA, sourceSHA); err != nil {
 		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": detail + "；回滚替换失败，备份保留"})
 		return
 	}
@@ -1351,7 +1346,7 @@ func (m *Manager) restoreJob(ctx context.Context, job *JobRecord, actorID string
 		return nil, err
 	}
 	m.recordAttrWarnings(jobID, "restore", work)
-	if err := m.fs.AtomicReplace(work, targetSrc, "restore.part"); err != nil {
+	if err := m.replaceWithTime(work, targetSrc, "restore.part", "", commit.OriginalSHA256); err != nil {
 		m.finishJob(jobID, "needs_attention", map[string]any{"error_code": string(CodeRecoveryRequired), "error_detail": "恢复替换失败，备份保留"})
 		return nil, err
 	}
@@ -1384,84 +1379,43 @@ func (m *Manager) restoreJob(ctx context.Context, job *JobRecord, actorID string
 // still matches the previously recorded original mtime inherits that earlier
 // original btime_ns, so the film keeps its original library position instead
 // of the previous repair's new inode time.
-// captureOriginalCreationTime resolves the film's pre-repair original birth
-// time (durable store first, then the repair ledger inheritance, then the
-// source's own btime) and persists it to media_creation_time.sqlite3 before the
-// target inode is replaced. It returns the value recorded in original_meta
-// (btime_ns stays 0 when the filesystem exposes no birth time; the durable
-// store falls back to the pre-repair mtime so the original position survives).
-func (m *Manager) captureOriginalCreationTime(job *JobRecord, target *FilmTarget, src *LockedSource) (int64, error) {
-	if src == nil {
-		return 0, nil
-	}
-	ids := make([]string, 0, 4)
-	paths := make([]string, 0, 4)
-	add := func(list []string, value string) []string {
-		value = strings.TrimSpace(value)
-		if value == "" {
-			return list
-		}
-		for _, existing := range list {
-			if existing == value {
-				return list
-			}
-		}
-		return append(list, value)
-	}
-	if job != nil {
-		ids = add(ids, job.FilmID)
-	}
-	if target != nil {
-		ids = add(ids, target.FilmID)
-		for _, id := range target.FilmIDs {
-			ids = add(ids, id)
-		}
-		paths = add(paths, target.Path)
-	}
-	paths = add(paths, src.Path)
-	originalBTimeNS := m.originalRepairBTimeNS(job, src)
-	if prior, ok := mediatime.LookupOriginalTime(m.deps.DataDir, ids, paths); ok && prior > 0 {
-		originalBTimeNS = prior
-	}
-	durableNS := originalBTimeNS
-	if durableNS <= 0 {
-		durableNS = src.Stat.MTimeNS
-	}
-	if durableNS <= 0 {
-		return originalBTimeNS, nil
-	}
-	if err := mediatime.RecordOriginalTime(m.deps.DataDir, ids, paths, durableNS); err != nil {
-		return originalBTimeNS, err
-	}
-	return originalBTimeNS, nil
+func timeProof(meta FileMeta) mediatime.FileProof {
+	return mediatime.FileProof{Dev: meta.Dev, Ino: meta.Ino, Size: meta.Size, Mtime: meta.MTimeNS, SHA: meta.SHA256}
+}
+func (m *Manager) captureOriginalCreationTime(src *LockedSource, sha string) (int64, error) {
+	return m.deps.MediaTimes.Capture(src.Path, timeProof(metaFromSourceStat(src.Stat, strings.TrimSpace(sha))))
 }
 
-func (m *Manager) originalRepairBTimeNS(job *JobRecord, src *LockedSource) int64 {
-	if src == nil {
-		return 0
+// AtomicReplace still performs the final fd, xattr, parent and directory-sync gates.
+func (m *Manager) replaceWithTime(work *WorkDir, src *LockedSource, name, sourceSHA, targetSHA string) error {
+	if err := m.fs.VerifyParent(src); err != nil {
+		return err
 	}
-	return m.inheritOriginalBTime(job, src.Stat.MTimeNS, sourceBTimeNS(src))
+	target, err := m.fs.StatWorkFile(work, name)
+	if err != nil {
+		return err
+	}
+	target.SHA256 = targetSHA
+	if name == "restore.part" {
+		if _, err = m.captureOriginalCreationTime(src, sourceSHA); err != nil {
+			return failf(CodeStoreUnavailable, "恢复前无法验证原始排序键")
+		}
+	}
+	token, err := m.deps.MediaTimes.Begin(src.Path, filepath.Join(work.Path, name), timeProof(metaFromSourceStat(src.Stat, sourceSHA)), timeProof(target))
+	if err != nil {
+		return failf(CodeStoreUnavailable, "创建时间交接失败，未替换")
+	}
+	err = m.fs.AtomicReplace(work, src, name)
+	if settle := m.deps.MediaTimes.Finish(src.Path, token); settle != nil {
+		return failf(CodeRecoveryRequired, "创建时间交接待核验，备份保留")
+	}
+	return err
 }
-
-func (m *Manager) inheritOriginalBTime(job *JobRecord, srcMTimeNS, currentBTimeNS int64) int64 {
-	if currentBTimeNS <= 0 || job == nil || job.FilmID == "" || m.store == nil {
-		return currentBTimeNS
+func (m *Manager) deleteSettledBackup(work *WorkDir, backup, target FileMeta) error {
+	if !m.deps.MediaTimes.Settled() {
+		return failf(CodeStoreUnavailable, "创建时间交接未完成，备份保留")
 	}
-	prev := m.store.PreviousOriginalMeta(job.FilmID, job.ID)
-	if prev == "" {
-		return currentBTimeNS
-	}
-	var prior struct {
-		BTimeNS int64 `json:"btime_ns"`
-		MTimeNS int64 `json:"mtime_ns"`
-	}
-	if json.Unmarshal([]byte(prev), &prior) != nil {
-		return currentBTimeNS
-	}
-	if prior.BTimeNS > 0 && prior.MTimeNS > 0 && prior.MTimeNS == srcMTimeNS {
-		return prior.BTimeNS
-	}
-	return currentBTimeNS
+	return m.fs.DeleteBackup(work, backup, target)
 }
 
 // sameMetaExact reports exact equality of every persisted identity and
@@ -1657,7 +1611,7 @@ func (m *Manager) cleanupJob(ctx context.Context, job *JobRecord) error {
 		m.finishJob(jobID, "cleanup_failed", map[string]any{"error_code": string(CodeStoreUnavailable), "error_detail": "清理意图落库失败，备份保留"})
 		return err
 	}
-	if err := m.fs.DeleteBackup(work, backupNow, targetMeta); err != nil {
+	if err := m.deleteSettledBackup(work, backupNow, targetMeta); err != nil {
 		remaining, statErr := m.fs.StatWorkFile(work, "original.bak")
 		if CodeOf(err) == CodeCleanupUnknown || statErr != nil || remaining != backupNow {
 			_ = m.store.UpdateCommit(jobID, map[string]any{"phase": "cleanup_unknown", "backup_state": "cleanup_unknown", "cleanup_code": "cleanup_unknown"})

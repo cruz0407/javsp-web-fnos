@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path"
 	"path/filepath"
@@ -73,9 +74,7 @@ type TaskStore struct {
 	// short TTL.
 	revision atomic.Uint64
 
-	// mediaTimes resolves media creation times (and recorded repair original
-	// times) for the overview added_at (最近入库) sort, sharing a short-TTL
-	// cache across requests.
+	// Both overview readers and repair share this generation resolver.
 	mediaTimes *mediatime.Resolver
 }
 
@@ -124,11 +123,18 @@ func OpenTaskStore(dataDir string) (*TaskStore, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	if err := s.startMediaTimes(); err != nil {
+		s.mediaTimes.Close()
+		log.Printf("mediatime: initialization failed (%T); sorting degraded, replacement disabled", err)
+	}
 	return s, nil
 }
 
 // Close closes the database.
 func (s *TaskStore) Close() error {
+	if s.mediaTimes != nil {
+		s.mediaTimes.Close()
+	}
 	if s.db != nil {
 		return s.db.Close()
 	}
@@ -275,9 +281,6 @@ func (s *TaskStore) initSchema(ctx context.Context) error {
 			return rollback(err)
 		}
 		if err := s.migrateFilmAddedTx(ctx, conn); err != nil {
-			return rollback(err)
-		}
-		if err := s.migrateDurableMediaTimesTx(ctx, conn); err != nil {
 			return rollback(err)
 		}
 		indexes := []string{
@@ -576,147 +579,68 @@ func (s *TaskStore) migrateFilmAddedTx(ctx context.Context, conn *sql.Conn) erro
 	return s.metaSet(ctx, conn, "film_added_v1", "1")
 }
 
-// migrateDurableMediaTimesTx backfills the stable original-creation-time store
-// (media_creation_time.sqlite3) once: repair-ledger original times still present
-// in video-repair.sqlite3 are copied as authoritative originals, and every
-// library film's earliest record time (summary added_at/created_at and
-// film_added) is recorded as a first-seen cap. Legacy repaired films whose
-// repair ledger was already cleared (e.g. HMN-446/JUR-769) therefore keep their
-// original library position without touching media files or re-running repair.
-func (s *TaskStore) migrateDurableMediaTimesTx(ctx context.Context, conn *sql.Conn) error {
-	has, err := s.metaHas(ctx, conn, "durable_media_times_v1")
-	if err != nil || has {
-		return err
-	}
-	records := make([]mediatime.FirstSeenRecord, 0)
-	rows, err := conn.QueryContext(ctx, "SELECT id,summary,payload FROM library_films ORDER BY id")
-	if err != nil {
-		return err
-	}
-	type filmRow struct {
-		id      string
-		summary map[string]any
-		payload map[string]any
-	}
-	films := make([]filmRow, 0)
-	for rows.Next() {
-		var id, summaryText, payloadText string
-		if err := rows.Scan(&id, &summaryText, &payloadText); err != nil {
-			rows.Close()
-			return err
-		}
-		summary, _ := jsonUnmarshalNumber([]byte(summaryText))
-		payload, _ := jsonUnmarshalNumber([]byte(payloadText))
-		films = append(films, filmRow{id: id, summary: summary, payload: payload})
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	filmAdded := map[string]string{}
-	addedRows, err := conn.QueryContext(ctx, "SELECT film_key,added_at FROM film_added")
-	if err != nil {
-		return err
-	}
-	for addedRows.Next() {
-		var key, addedAt string
-		if err := addedRows.Scan(&key, &addedAt); err != nil {
-			addedRows.Close()
-			return err
-		}
-		if addedAt != "" {
-			filmAdded[key] = addedAt
-		}
-	}
-	addedRows.Close()
-	if err := addedRows.Err(); err != nil {
-		return err
-	}
-	for _, film := range films {
-		ids := []string{film.id}
-		if id := rawString(film.summary, "id"); id != "" {
-			ids = append(ids, id)
-		}
-		if id := rawString(film.payload, "id"); id != "" {
-			ids = append(ids, id)
-		}
-		paths := UniqueStrings(append(recordVideoPaths(film.summary), recordVideoPaths(film.payload)...))
-		keySet := append(filmKeys(Task(film.summary)), filmKeys(Task(film.payload))...)
-		for _, pathValue := range paths {
-			keySet = append(keySet, "file:"+NormalizePath(pathValue))
-		}
-		timeCandidates := []string{
-			rawString(film.summary, "added_at"),
-			rawString(film.summary, "created_at"),
-			rawString(film.summary, "finished_at"),
-		}
-		for _, key := range UniqueStrings(keySet) {
-			if addedAt := filmAdded[key]; addedAt != "" {
-				timeCandidates = append(timeCandidates, addedAt)
-			}
-		}
-		best := earliestTimestampNano(timeCandidates...)
-		if best <= 0 {
-			continue
-		}
-		records = append(records, mediatime.FirstSeenRecord{
-			IDs: ids, Paths: paths, TimeNS: best,
-		})
-	}
-	if err := mediatime.BackfillDurableTimes(s.dataDir, records); err != nil {
-		return err
-	}
-	return s.metaSet(ctx, conn, "durable_media_times_v1", "1")
-}
+func (s *TaskStore) MediaTimes() *mediatime.Resolver { return s.mediaTimes }
 
-func recordVideoPaths(record map[string]any) []string {
-	if record == nil {
-		return nil
+func (s *TaskStore) startMediaTimes() error {
+	const marker = "media_time_v2_seen"
+	var seen int
+	if err := s.db.QueryRow(`SELECT count(*) FROM task_store_meta WHERE key=?`, marker).Scan(&seen); err != nil {
+		return err
 	}
-	out := make([]string, 0, 4)
-	seen := map[string]bool{}
-	add := func(value string, requireVideo bool) {
-		value = strings.TrimSpace(value)
-		if value == "" {
-			return
+	if err := s.mediaTimes.Initialize(seen != 0, s.mediaHistory); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`INSERT OR IGNORE INTO task_store_meta VALUES(?,'1')`, marker)
+	return err
+}
+func (s *TaskStore) mediaHistory() ([]mediatime.History, error) {
+	tx, err := s.db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	added := map[string]string{}
+	rs, err := tx.Query(`SELECT film_key,added_at FROM film_added WHERE film_key LIKE 'file:%' AND source IN ('migration','scrape','discovery')`)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	for rs.Next() {
+		var k, v string
+		if err = rs.Scan(&k, &v); err != nil {
+			return nil, err
 		}
-		if requireVideo && !VideoExtensions[strings.ToLower(path.Ext(value))] {
-			return
+		added[filepath.Clean(strings.TrimPrefix(k, "file:"))] = v
+	}
+	if err = rs.Err(); err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(`SELECT id,summary,payload FROM library_films ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []mediatime.History
+	for rows.Next() {
+		var id, a, b string
+		if err = rows.Scan(&id, &a, &b); err != nil {
+			return nil, err
 		}
-		key := NormalizePath(value)
-		if key == "" || seen[key] {
-			return
+		summary, se := jsonUnmarshalNumber([]byte(a))
+		payload, pe := jsonUnmarshalNumber([]byte(b))
+		if summary == nil {
+			summary = payload
 		}
-		seen[key] = true
-		out = append(out, value)
-	}
-	inputDirectory := rawString(record, "input_directory")
-	fileName := rawString(record, "file_name")
-	add(inputDirectory, true)
-	saveDir := ""
-	if progress := MapValue(record["progress"]); progress != nil {
-		if output := MapValue(progress["output"]); output != nil {
-			saveDir = rawString(output, "save_dir")
+		if payload == nil {
+			payload = summary
 		}
-	}
-	if saveDir != "" && fileName != "" {
-		add(filepath.Join(saveDir, fileName), true)
-	}
-	if inputDirectory != "" && fileName != "" && !VideoExtensions[strings.ToLower(path.Ext(inputDirectory))] {
-		add(filepath.Join(inputDirectory, fileName), true)
-	}
-	if organizer := MapValue(record["file_organizer"]); organizer != nil {
-		for _, value := range ToStrings(organizer["organized_files"]) {
-			add(value, true)
+		h := mediatime.History{ID: id, Query: mediaQuery(summary, payload), Files: added, Added: rawString(summary, "added_at"), Malformed: se != nil || pe != nil}
+		if kind := rawString(summary, "task_type"); rawString(summary, "status") == TaskSucceeded && (kind == "" || kind == "scrape") {
+			h.Finished = rawString(summary, "finished_at")
 		}
-		for _, value := range ToStrings(organizer["original_files"]) {
-			add(value, true)
-		}
+		out = append(out, h)
 	}
-	for _, value := range ToStrings(record["input_files"]) {
-		add(value, true)
-	}
-	return out
+	return out, rows.Err()
 }
 
 func (s *TaskStore) migrateSourcesTx(ctx context.Context, conn *sql.Conn) error {
@@ -1107,7 +1031,21 @@ func (s *TaskStore) Upsert(ctx context.Context, task Task) error {
 		return err
 	}
 	s.bumpGeneration()
+	s.bindFinished(ctx, task)
 	return nil
+}
+
+func (s *TaskStore) bindFinished(ctx context.Context, items ...Task) {
+	var queries []mediatime.Query
+	for _, item := range items {
+		if item.Status() == TaskSucceeded {
+			queries = append(queries, mediaQuery(item, item))
+		}
+	}
+	if len(queries) > 0 {
+		s.mediaTimes.Invalidate()
+		s.mediaTimes.ResolveQueries(ctx, queries)
+	}
 }
 
 // statusAllowed reports whether status is one of allowed (empty slice = any).
@@ -1161,6 +1099,7 @@ func (s *TaskStore) UpsertIfStatus(ctx context.Context, task Task, allowedStatus
 	}
 	if applied {
 		s.bumpGeneration()
+		s.bindFinished(ctx, task)
 	}
 	return applied, nil
 }
@@ -1199,6 +1138,7 @@ func (s *TaskStore) CommitBatch(ctx context.Context, parent Task, children []Tas
 	}
 	if committed {
 		s.bumpGeneration()
+		s.bindFinished(ctx, append([]Task{parent}, children...)...)
 	}
 	return committed, nil
 }
@@ -1218,6 +1158,7 @@ func (s *TaskStore) UpsertMany(ctx context.Context, tasks []Task) error {
 		return err
 	}
 	s.bumpGeneration()
+	s.bindFinished(ctx, tasks...)
 	return nil
 }
 
@@ -1237,6 +1178,7 @@ func (s *TaskStore) Replace(ctx context.Context, tasks []Task) error {
 		return err
 	}
 	s.bumpGeneration()
+	s.bindFinished(ctx, tasks...)
 	return nil
 }
 
@@ -2100,6 +2042,12 @@ func (s *TaskStore) CatalogDiscoveryMany(ctx context.Context, items []map[string
 		return 0, err
 	}
 	s.bumpGeneration()
+	s.mediaTimes.Invalidate()
+	queries := make([]mediatime.Query, len(filtered))
+	for i, item := range filtered {
+		queries[i] = mediaQuery(item, item)
+	}
+	s.mediaTimes.ResolveQueries(ctx, queries)
 	return len(filtered), nil
 }
 

@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"javsp-go/internal/mediatime"
 	"os"
 	"path/filepath"
 	"testing"
@@ -128,7 +129,16 @@ func TestLinuxFSTransactionBackupReplaceRestoreCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := fs.AtomicReplace(work, src, "candidate.part"); err != nil {
+	dir := t.TempDir()
+	r := mediatime.NewResolver(dir)
+	manager := &Manager{fs: fs, deps: Deps{MediaTimes: r}}
+	if _, err := manager.captureOriginalCreationTime(src, origSHA); err != nil {
+		t.Fatal(err)
+	}
+	want := r.Resolve(nil, []string{path})
+	sum := sha256.Sum256(candidate)
+	candidateSHA := hex.EncodeToString(sum[:])
+	if err := manager.replaceWithTime(work, src, "candidate.part", origSHA, candidateSHA); err != nil {
 		t.Fatal(err)
 	}
 	// Old src lock/fd refers to the old inode; release and reopen target.
@@ -155,7 +165,10 @@ func TestLinuxFSTransactionBackupReplaceRestoreCleanup(t *testing.T) {
 	if err := fs.ApplySourceAttrs(work, &LockedSource{Stat: origStat}, "restore.part"); err != nil {
 		t.Fatal(err)
 	}
-	if err := fs.AtomicReplace(work, src2, "restore.part"); err != nil {
+	if got := r.Resolve(nil, []string{path}); !want.Known || got != want {
+		t.Fatal(got, want)
+	}
+	if err := manager.replaceWithTime(work, src2, "restore.part", candidateSHA, origSHA); err != nil {
 		t.Fatal(err)
 	}
 	restored, _ := os.ReadFile(path)
@@ -170,11 +183,14 @@ func TestLinuxFSTransactionBackupReplaceRestoreCleanup(t *testing.T) {
 	}
 	defer fs.Release(src3)
 	targetNow, _ := fs.StatTarget(src3)
-	if err := fs.DeleteBackup(work, backupMeta, targetNow); err != nil {
+	if err := manager.deleteSettledBackup(work, backupMeta, targetNow); err != nil {
 		t.Fatalf("delete backup failed: %v", err)
 	}
 	if _, err := os.Lstat(filepath.Join(work.Path, "original.bak")); !os.IsNotExist(err) {
 		t.Fatal("backup should be gone")
+	}
+	if got := mediatime.NewResolver(dir).Resolve(nil, []string{path}); got != want {
+		t.Fatal(got, want)
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Fatal("target must remain after backup cleanup")

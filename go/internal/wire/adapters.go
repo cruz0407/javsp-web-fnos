@@ -13,6 +13,7 @@ import (
 
 	"javsp-go/internal/contracts/pyjson"
 	"javsp-go/internal/httpsrv"
+	"javsp-go/internal/mediatime"
 	"javsp-go/internal/tasks"
 )
 
@@ -37,6 +38,8 @@ func readCtx() (context.Context, context.CancelFunc) {
 type librarySources struct {
 	app *App
 }
+
+func (s *librarySources) MediaTimes() *mediatime.Resolver { return s.store().MediaTimes() }
 
 func (s *librarySources) store() *tasks.TaskStore { return s.app.Tasks }
 
@@ -117,6 +120,8 @@ func (s *librarySources) Catalog() ([]*httpsrv.OrderedMap, error) {
 				videoPaths = []any{nil}
 			}
 		}
+		item.Set("_media_organized", organized)
+		item.Set("_media_inputs", inputs)
 		item.Set("_video_paths", videoPaths)
 		item.Set("_original_paths", originals)
 		items = append(items, item)

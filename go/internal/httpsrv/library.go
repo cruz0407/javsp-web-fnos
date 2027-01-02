@@ -1258,17 +1258,12 @@ type collectionEntry struct {
 	// through localCatalog, so the caller refreshes the metrics snapshot.
 	catalogDeleted bool
 	ids            []string
-	added          []tsValue
 	updated        []tsValue
-	first          []tsValue
 	publish        []string
 	search         []string
 	searchSet      bool
 	dirCounts      map[string]int
-	media          []tsValue
-	mediaSet       bool
-	mediaExpiry    time.Time
-	mediaVersion   int
+	queries        []mediatime.Query
 }
 
 type tsValue struct {
@@ -1742,9 +1737,15 @@ func (l *LibraryService) buildCollection(libraries []Library, mappings []PathMap
 		}
 	}
 	items, aliases := localCollection(copied, mappings)
+	localCount := len(items)
 	items = mergeRemote(items, aliases, remote, mappings)
 	paths := make([][]string, 0, len(items))
-	for _, item := range items {
+	queries := make([]mediatime.Query, len(items))
+	for i, item := range items {
+		queries[i] = libraryMediaQuery(item)
+		queries[i].Remote = i >= localCount
+		item.Delete("_media_organized")
+		item.Delete("_media_inputs")
 		paths = append(paths, stringList(mustGet(item, "_video_paths")))
 		item.Delete("_video_paths")
 		item.Delete("_original_paths")
@@ -1764,22 +1765,13 @@ func (l *LibraryService) buildCollection(libraries []Library, mappings []PathMap
 		catalogDeleted: catalogDeleted,
 	}
 	entry.ids = make([]string, len(items))
-	entry.added = make([]tsValue, len(items))
+	entry.queries = queries
 	entry.updated = make([]tsValue, len(items))
-	entry.first = make([]tsValue, len(items))
 	entry.publish = make([]string, len(items))
 	for i, item := range items {
 		entry.ids[i] = item.String("id")
-		if ts, ok := timestampValue(mustGet(item, "added_at")); ok {
-			entry.added[i] = tsValue{ts, true}
-		}
 		if ts, ok := timestampValue(mustGet(item, "updated_at")); ok {
 			entry.updated[i] = tsValue{ts, true}
-		}
-		if v, ok := item.Get("_first_at"); ok && v != nil {
-			if ts, ok := toFloat(v); ok {
-				entry.first[i] = tsValue{ts, true}
-			}
 		}
 		if progress := item.Map("progress"); progress != nil {
 			if metadata := progress.Map("metadata"); metadata != nil {
@@ -1998,14 +1990,9 @@ func (l *LibraryService) missingShared(entry *collectionEntry, revision string) 
 	return result
 }
 
-func (l *LibraryService) ordered(entry *collectionEntry, sortBy, direction string) []int {
+func (l *LibraryService) ordered(entry *collectionEntry, sortBy, direction string, media []mediatime.Key, mediaVersion int) []int {
 	descending := direction != "asc"
 	mediaSort := sortBy != "publish_date" && sortBy != "updated_at"
-	var media []tsValue
-	mediaVersion := 0
-	if mediaSort {
-		media, mediaVersion = l.entryMediaTimes(entry)
-	}
 	key := sortBy + "|" + direction
 	if mediaSort {
 		key += "|m" + strconv.Itoa(mediaVersion)
@@ -2030,66 +2017,24 @@ func (l *LibraryService) ordered(entry *collectionEntry, sortBy, direction strin
 			return entry.publish[order[a]] < entry.publish[order[b]]
 		})
 	} else {
-		recorded := entry.added
-		if sortBy != "updated_at" && len(media) == len(recorded) {
-			primary := make([]tsValue, len(recorded))
-			for i := range recorded {
-				if media[i].ok {
-					primary[i] = media[i]
-				} else {
-					primary[i] = recorded[i]
-				}
-			}
-			recorded = primary
-		}
-		var fallback []tsValue
-		if sortBy == "updated_at" {
-			recorded = entry.updated
-			fallback = nil
-		} else {
-			fallback = entry.first
-		}
-		type sortKey struct {
-			index int
-			cat   int
-			val   float64
-			id    string
-		}
-		keys := make([]sortKey, n)
-		for i := 0; i < n; i++ {
-			value := recorded[i]
-			stamp := value
-			if !value.ok && fallback != nil {
-				stamp = fallback[i]
-			}
-			switch {
-			case !stamp.ok:
-				keys[i] = sortKey{index: i, cat: 2, val: 0, id: entry.ids[i]}
-			default:
-				cat := 1
-				if value.ok {
-					cat = 0
-				}
-				val := stamp.value
-				if descending {
-					val = -val
-				}
-				keys[i] = sortKey{index: i, cat: cat, val: val, id: entry.ids[i]}
-			}
-		}
-		sort.SliceStable(keys, func(a, b int) bool {
-			if keys[a].cat != keys[b].cat {
-				return keys[a].cat < keys[b].cat
-			}
-			if keys[a].val != keys[b].val {
-				return keys[a].val < keys[b].val
-			}
-			return keys[a].id < keys[b].id
-		})
 		order = make([]int, n)
-		for i := range keys {
-			order[i] = keys[i].index
+		for i := range order {
+			order[i] = i
 		}
+		sort.SliceStable(order, func(a, b int) bool {
+			i, j := order[a], order[b]
+			if mediaSort {
+				return mediatime.Less(media[i], media[j], entry.ids[i], entry.ids[j], !descending)
+			}
+			x, y := entry.updated[i], entry.updated[j]
+			if x.ok != y.ok {
+				return x.ok
+			}
+			if x.ok && x.value != y.value {
+				return (x.value > y.value) == descending
+			}
+			return entry.ids[i] < entry.ids[j]
+		})
 	}
 	entry.lock.Lock()
 	if len(entry.orders) >= 6 {
@@ -2464,8 +2409,8 @@ func (l *LibraryService) actressValues(values []*OrderedMap, portraits map[strin
 }
 
 func (l *LibraryService) pageResult(entry *collectionEntry, metrics *OrderedMap, rules *OrderedMap,
-	limit, offset int, opts OverviewOptions) *OrderedMap {
-	order := l.ordered(entry, opts.Sort, opts.Direction)
+	limit, offset int, opts OverviewOptions, media []mediatime.Key, mediaVersion int) *OrderedMap {
+	order := l.ordered(entry, opts.Sort, opts.Direction, media, mediaVersion)
 	var keys [][]string
 	if opts.GroupBy != "" {
 		keys = l.groupKeyIndex(entry, opts.GroupBy, l.currentLibraries(opts))
@@ -2632,8 +2577,9 @@ func (l *LibraryService) pageEntry(limit, offset int, libraries []Library, opts 
 	entry, metrics := l.collectionEntry(libraries)
 	params := []any{limit, offset, opts.GroupBy, opts.Group, opts.Query, opts.Sort, opts.Direction, opts.Collection, opts.Scope}
 	mediaVersion := 0
+	var media []mediatime.Key
 	if opts.Sort != "publish_date" && opts.Sort != "updated_at" {
-		_, mediaVersion = l.entryMediaTimes(entry)
+		media, mediaVersion = l.mediaResolver().Snapshot(nil, entry.queries)
 	}
 	rules := l.rules()
 	judgments := ""
@@ -2656,14 +2602,14 @@ func (l *LibraryService) pageEntry(limit, offset int, libraries []Library, opts 
 		l.responseLock.Unlock()
 	}
 	l.bumpStat("page_build", 1)
-	result := l.pageResult(entry, metrics, rules, limit, offset, opts)
+	result := l.pageResult(entry, metrics, rules, limit, offset, opts, media, mediaVersion)
 	response := &cacheResponse{result: result}
 	afterJudgments := ""
 	afterOK := false
 	if l.srv != nil && l.srv.Collection != nil {
 		afterJudgments, afterOK = l.srv.Collection.JudgmentKey()
 	}
-	if afterOK {
+	if afterOK && (media == nil || mediaVersion == l.mediaResolver().Version()) {
 		storeKey := l.pageKey(entry, metrics, libraries, afterJudgments, params, mediaVersion)
 		l.storeResponse(storeKey, response)
 	}

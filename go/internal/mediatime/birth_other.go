@@ -2,8 +2,18 @@
 
 package mediatime
 
-// birthTimeNS reports no birth time on platforms without a reliable file
-// creation time; callers fall back to the file's modification time.
-func birthTimeNS(path string) (int64, bool) {
-	return 0, false
+import (
+	"os"
+	"path/filepath"
+)
+
+func openTrusted(p string) (*os.File, error) {
+	real, e := filepath.EvalSymlinks(p)
+	if e != nil {
+		return nil, e
+	}
+	if canonical(real) != canonical(p) {
+		return nil, os.ErrPermission
+	}
+	return os.Open(p)
 }

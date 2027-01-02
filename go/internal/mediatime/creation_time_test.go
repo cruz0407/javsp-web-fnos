@@ -3,263 +3,135 @@ package mediatime
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
-	"strconv"
 	"testing"
-	"time"
-
-	_ "modernc.org/sqlite"
 )
 
-const (
-	hmnOriginalMTime = int64(1797624299090515317)
-	jurOriginalMTime = int64(1796569888092046067)
-)
-
-func createRepairDB(t *testing.T, dataDir string) *sql.DB {
-	t.Helper()
-	if err := os.MkdirAll(dataDir, 0o755); err != nil {
-		t.Fatal(err)
+func TestLegacyDecision(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		e           evidence
+		birth, want int64
+		source      string
+	}{
+		{"early directory", evidence{Seen: 200, End: 200, Parent: 10}, 100, 100, "birth"},
+		{"overlap", evidence{Seen: 100, End: 199, Parent: 10}, 199, 199, "birth"},
+		{"late batch", evidence{Seen: 500, End: 500, Parent: 10}, 499, 499, "birth"},
+		{"verified", evidence{Confirmed: true, Original: 125, OriginalMtime: 80}, 300, 125, "legacy_original"},
+		{"verified no birth", evidence{Confirmed: true, OriginalMtime: 80}, 0, 80, "legacy_mtime"},
+		{"single", evidence{Seen: 200, End: 200, Parent: 100}, 300, 100, "legacy_dir"},
+		{"old index", evidence{Seen: 200, End: 200, Parent: 100, Index: 120}, 300, 120, "legacy_mtime"},
+		{"shared", evidence{Seen: 200, End: 200}, 300, 300, "birth"},
+		{"late dir", evidence{Seen: 200, End: 200, Parent: 201}, 300, 300, "birth"},
+		{"confirmed only", evidence{Confirmed: true, Upper: 250, Seen: 200, End: 200}, 300, 200, "legacy_seen"},
+		{"weak", evidence{Seen: 200, End: 200, Parent: 10}, 0, 400, "mtime_snapshot"},
+		{"conflict", evidence{Conflict: true, Confirmed: true, Original: 20}, 300, 300, "birth"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			ns, s := decide(identity{Birth: tc.birth, Mtime: 400}, tc.e)
+			if ns != tc.want || s != tc.source {
+				t.Fatalf("%d %s", ns, s)
+			}
+		})
 	}
-	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(filepath.Join(dataDir, repairDBFileName)))
-	if err != nil {
-		t.Fatal(err)
+}
+func TestMigrationBackupCountsFrozenRetry(t *testing.T) {
+	dir := t.TempDir()
+	p := put(t, filepath.Join(dir, "single", "a.mp4"), "video")
+	missing := filepath.Join(dir, "late", "x.mp4")
+	file := filepath.Join(dir, DurableFileName)
+	db, e := openDB(file, "rwc")
+	if e != nil {
+		t.Fatal(e)
 	}
-	stmts := []string{
-		`CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, film_id TEXT NOT NULL)`,
-		`CREATE TABLE IF NOT EXISTS commits (
-			job_id TEXT PRIMARY KEY,
-			phase TEXT NOT NULL,
-			original_meta TEXT NOT NULL DEFAULT '',
-			created_at TEXT NOT NULL DEFAULT ''
-		)`,
+	if _, e = db.Exec(`CREATE TABLE media_creation_time(key TEXT PRIMARY KEY,time_ns INTEGER,source TEXT)`); e != nil {
+		t.Fatal(e)
 	}
-	for _, stmt := range stmts {
-		if _, err := db.Exec(stmt); err != nil {
-			t.Fatal(err)
+	ctx := context.Background()
+	if e = immediate(ctx, db, func(c *sql.Conn) error {
+		if _, e := c.ExecContext(ctx, `INSERT INTO media_creation_time VALUES(?,1,'first_seen'),('file:/mapped/single/a.mp4',2,'first_seen'),('film:alias',3,'first_seen'),('file:/orphan.mp4',4,'original')`, "file:"+p); e != nil {
+			return e
 		}
-	}
-	return db
-}
-
-func insertRepairCommit(t *testing.T, db *sql.DB, jobID, filmID, phase, originalMeta, createdAt string) {
-	t.Helper()
-	if _, err := db.Exec(`INSERT OR IGNORE INTO jobs(id,film_id) VALUES(?,?)`, jobID, filmID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`INSERT INTO commits(job_id,phase,original_meta,created_at) VALUES(?,?,?,?)`,
-		jobID, phase, originalMeta, createdAt); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestResolvePrefersBirthTimeAndFallsBackToMtime(t *testing.T) {
-	root := t.TempDir()
-	video := filepath.Join(root, "film.mp4")
-	mtime := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
-	btime := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	writeVideoAt(t, video, mtime)
-
-	resolver := NewResolver(t.TempDir())
-	resolver.SetStatFunc(func(path string) (int64, bool) {
-		if canonicalPath(path) == canonicalPath(video) {
-			return btime.UnixNano(), true
+		for i := 0; i < 452; i++ {
+			if _, e := c.ExecContext(ctx, `INSERT INTO media_creation_time VALUES('film:'||?,1,'first_seen')`, i); e != nil {
+				return e
+			}
 		}
-		return 0, false
-	})
-	got := resolver.Resolve(context.Background(), []string{video})
-	if !got.OK || got.NS != btime.UnixNano() {
-		t.Fatalf("birth time resolve=%+v want %d", got, btime.UnixNano())
-	}
-
-	// A filesystem without birth time reports ok=false and falls back to mtime.
-	fallback := NewResolver(t.TempDir())
-	fallback.SetStatFunc(func(string) (int64, bool) { return 0, false })
-	got = fallback.Resolve(context.Background(), []string{video})
-	if !got.OK || got.NS != mtime.UnixNano() {
-		t.Fatalf("mtime fallback=%+v want %d", got, mtime.UnixNano())
-	}
-}
-
-func TestResolveRepairOriginalTimeBeatsNewFileTime(t *testing.T) {
-	dataDir := t.TempDir()
-	db := createRepairDB(t, dataDir)
-	defer db.Close()
-	insertRepairCommit(t, db, "j_hmn", "HMN-446", "cleaned",
-		`{"dev":7,"ino":100,"size":1024,"mtime_ns":`+strconv.FormatInt(hmnOriginalMTime, 10)+`}`, "2027-01-02T16:10:00Z")
-
-	root := t.TempDir()
-	video := filepath.Join(root, "HMN-446.mp4")
-	// The repaired file has a fresh inode: both mtime and birth time are "now".
-	repaired := time.Date(2027, 1, 2, 16, 10, 0, 0, time.UTC)
-	writeVideoAt(t, video, repaired)
-
-	resolver := NewResolver(dataDir)
-	resolver.SetStatFunc(func(path string) (int64, bool) {
-		if canonicalPath(path) == canonicalPath(video) {
-			return repaired.UnixNano(), true
-		}
-		return 0, false
-	})
-	got := resolver.ResolveQueries(context.Background(), []Query{
-		{IDs: []string{"HMN-446"}, Paths: []string{video}},
-	})
-	if got[0].OK != true || got[0].NS != hmnOriginalMTime {
-		t.Fatalf("repaired resolve=%+v want original %d", got[0], hmnOriginalMTime)
-	}
-	// A film without the repair record still uses its real file time.
-	other := resolver.ResolveQueries(context.Background(), []Query{
-		{IDs: []string{"OTHER-001"}, Paths: []string{video}},
-	})
-	if !other[0].OK || other[0].NS != repaired.UnixNano() {
-		t.Fatalf("unrepaired film=%+v want %d", other[0], repaired.UnixNano())
-	}
-}
-
-func TestResolveRepairPrefersRecordedBirthTime(t *testing.T) {
-	dataDir := t.TempDir()
-	db := createRepairDB(t, dataDir)
-	defer db.Close()
-	btime := int64(1797624000000000000)
-	insertRepairCommit(t, db, "j_new", "JUR-769", "verified_installed",
-		`{"mtime_ns":`+strconv.FormatInt(jurOriginalMTime, 10)+`,"btime_ns":`+strconv.FormatInt(btime, 10)+`}`, "2027-01-02T18:08:00Z")
-
-	video := filepath.Join(t.TempDir(), "JUR-769.mp4")
-	writeVideoAt(t, video, time.Date(2027, 1, 2, 18, 8, 0, 0, time.UTC))
-	resolver := NewResolver(dataDir)
-	got := resolver.ResolveQueries(context.Background(), []Query{
-		{IDs: []string{"JUR-769"}, Paths: []string{video}},
-	})
-	if !got[0].OK || got[0].NS != btime {
-		t.Fatalf("recorded btime=%+v want %d", got[0], btime)
-	}
-}
-
-func TestResolveRepairIgnoresPreReplacementPhases(t *testing.T) {
-	dataDir := t.TempDir()
-	db := createRepairDB(t, dataDir)
-	defer db.Close()
-	insertRepairCommit(t, db, "j_prepared", "FILM-1", "prepared",
-		`{"mtime_ns":`+strconv.FormatInt(hmnOriginalMTime, 10)+`}`, "2027-01-02T16:00:00Z")
-	insertRepairCommit(t, db, "j_backup", "FILM-2", "backup_ready",
-		`{"mtime_ns":`+strconv.FormatInt(hmnOriginalMTime, 10)+`}`, "2027-01-02T16:01:00Z")
-
-	root := t.TempDir()
-	btime := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
-	video := filepath.Join(root, "film.mp4")
-	writeVideoAt(t, video, time.Date(2027, 1, 2, 16, 10, 0, 0, time.UTC))
-	resolver := NewResolver(dataDir)
-	resolver.SetStatFunc(func(path string) (int64, bool) {
-		if canonicalPath(path) == canonicalPath(video) {
-			return btime.UnixNano(), true
-		}
-		return 0, false
-	})
-	got := resolver.ResolveQueries(context.Background(), []Query{
-		{IDs: []string{"FILM-1"}, Paths: []string{video}},
-		{IDs: []string{"FILM-2"}, Paths: []string{video}},
-	})
-	for i := range got {
-		if !got[i].OK || got[i].NS != btime.UnixNano() {
-			t.Fatalf("query %d=%+v want birth time %d", i, got[i], btime.UnixNano())
-		}
-	}
-}
-
-func TestResolveRepairLatestCommitWinsAndMatchesAnyFilmID(t *testing.T) {
-	dataDir := t.TempDir()
-	db := createRepairDB(t, dataDir)
-	defer db.Close()
-	older := int64(1700000000000000000)
-	newer := int64(1700000001000000000)
-	insertRepairCommit(t, db, "j_old", "TASK-1", "cleaned",
-		`{"mtime_ns":`+strconv.FormatInt(older, 10)+`}`, "2027-01-02T10:00:00Z")
-	insertRepairCommit(t, db, "j_new", "TASK-1", "installed",
-		`{"mtime_ns":`+strconv.FormatInt(newer, 10)+`}`, "2027-01-02T11:00:00Z")
-
-	video := filepath.Join(t.TempDir(), "film.mp4")
-	writeVideoAt(t, video, time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC))
-	resolver := NewResolver(dataDir)
-	// A merged film whose group task_id is the repaired film id must match too.
-	got := resolver.ResolveQueries(context.Background(), []Query{
-		{IDs: []string{"merged-rep", "TASK-1"}, Paths: []string{video}},
-	})
-	if !got[0].OK || got[0].NS != newer {
-		t.Fatalf("latest repair=%+v want %d", got[0], newer)
-	}
-}
-
-func TestResolveRepairDBMissingOrMalformedIsSafe(t *testing.T) {
-	root := t.TempDir()
-	video := filepath.Join(root, "film.mp4")
-	mtime := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
-	writeVideoAt(t, video, mtime)
-
-	// No repair database at all.
-	resolver := NewResolver(t.TempDir())
-	resolver.SetStatFunc(func(string) (int64, bool) { return 0, false })
-	got := resolver.ResolveQueries(context.Background(), []Query{
-		{IDs: []string{"FILM-1"}, Paths: []string{video}},
-	})
-	if !got[0].OK || got[0].NS != mtime.UnixNano() {
-		t.Fatalf("missing repair db=%+v want %d", got[0], mtime.UnixNano())
-	}
-
-	// A repair database without the expected tables must not fail resolution.
-	dataDir := t.TempDir()
-	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(filepath.Join(dataDir, repairDBFileName)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`CREATE TABLE unrelated (id TEXT)`); err != nil {
-		t.Fatal(err)
+		return nil
+	}); e != nil {
+		t.Fatal(e)
 	}
 	db.Close()
-	resolver = NewResolver(dataDir)
-	resolver.SetStatFunc(func(string) (int64, bool) { return 0, false })
-	got = resolver.ResolveQueries(context.Background(), []Query{
-		{IDs: []string{"FILM-1"}, Paths: []string{video}},
+	t.Setenv("JAVSP_FNOS_PATH_MAP", dir+"=/mapped")
+	r := NewResolver(dir)
+	r.SetStatFunc(func(path string) (int64, bool) {
+		if filepath.Ext(path) == ".mp4" {
+			return 300000000000, true
+		}
+		return 100000000000, true
 	})
-	if !got[0].OK || got[0].NS != mtime.UnixNano() {
-		t.Fatalf("malformed repair db=%+v want %d", got[0], mtime.UnixNano())
+	snapshot := func() ([]History, error) {
+		return []History{{ID: "alias", Query: Query{Paths: []string{p}}, Added: "1970-01-01T00:03:20Z"}, {ID: "duplicate", Query: Query{Paths: []string{"/mapped/single/a.mp4"}}}, {Query: Query{Paths: []string{missing}}}, {Malformed: true}}, nil
+	}
+	if e = r.Initialize(false, func() ([]History, error) { return nil, errors.New("injected") }); e == nil {
+		t.Fatal("swallowed error")
+	}
+	if e = r.Initialize(false, snapshot); e != nil {
+		t.Fatal(e)
+	}
+	if e = r.Initialize(true, func() ([]History, error) { t.Fatal("second migration"); return nil, nil }); e != nil {
+		t.Fatal(e)
+	}
+	db, e = r.database()
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer db.Close()
+	rows, e := readRows(ctx, db, "1")
+	if e != nil || len(rows) != 2 || rows[canonical(p)].Source != "legacy_dir" || rows[canonical(missing)].Identity != "legacy_unresolved" {
+		t.Fatal(rows, e)
+	}
+	backup, e := openDB(file+".v1.bak", "ro")
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer backup.Close()
+	counts, e := counts(backup)
+	if e != nil || counts["first_seen"] != 455 {
+		t.Fatal(counts, e)
+	}
+	put(t, missing, "late")
+	if k := r.Resolve(nil, []string{missing}); k.NS != 300000000000 {
+		t.Fatal(k)
+	}
+	if e = os.Remove(p); e != nil {
+		t.Fatal(e)
+	}
+	if k := r.Resolve(nil, []string{p}); k.NS != 100000000000 {
+		t.Fatal(k)
 	}
 }
-
-func TestResolveRepairCacheExpiresAfterTTL(t *testing.T) {
-	dataDir := t.TempDir()
-	video := filepath.Join(t.TempDir(), "film.mp4")
-	repaired := time.Date(2027, 1, 2, 16, 10, 0, 0, time.UTC)
-	writeVideoAt(t, video, repaired)
-
-	resolver := NewResolver(dataDir)
-	now := time.Date(2027, 1, 3, 0, 0, 0, 0, time.UTC)
-	resolver.now = func() time.Time { return now }
-	resolver.SetStatFunc(func(string) (int64, bool) { return 0, false })
-	got := resolver.ResolveQueries(context.Background(), []Query{
-		{IDs: []string{"HMN-446"}, Paths: []string{video}},
-	})
-	if !got[0].OK || got[0].NS != repaired.UnixNano() {
-		t.Fatalf("before repair record=%+v", got[0])
+func TestVersionAndTransactionalRollback(t *testing.T) {
+	dir := t.TempDir()
+	db, e := openDB(filepath.Join(dir, DurableFileName), "rwc")
+	if e != nil {
+		t.Fatal(e)
 	}
-
-	db := createRepairDB(t, dataDir)
-	insertRepairCommit(t, db, "j_hmn", "HMN-446", "cleaned",
-		`{"mtime_ns":`+strconv.FormatInt(hmnOriginalMTime, 10)+`}`, "2027-01-02T16:10:00Z")
-	db.Close()
-
-	// Still cached as "no repair record" inside the TTL.
-	got = resolver.ResolveQueries(context.Background(), []Query{
-		{IDs: []string{"HMN-446"}, Paths: []string{video}},
-	})
-	if !got[0].OK || got[0].NS != repaired.UnixNano() {
-		t.Fatalf("cached before TTL=%+v", got[0])
+	defer db.Close()
+	ctx := context.Background()
+	e = commitUpgrade(ctx, db, 0, []row{{Path: "valid", Source: "unknown"}, {Path: "bad", Source: "bad"}})
+	if e == nil {
+		t.Fatal("invalid source accepted")
 	}
-	now = now.Add(CacheTTL + time.Second)
-	got = resolver.ResolveQueries(context.Background(), []Query{
-		{IDs: []string{"HMN-446"}, Paths: []string{video}},
-	})
-	if !got[0].OK || got[0].NS != hmnOriginalMTime {
-		t.Fatalf("after TTL=%+v want %d", got[0], hmnOriginalMTime)
+	var n int
+	if e = db.QueryRow("SELECT count(*) FROM sqlite_master WHERE name='media_time_v2'").Scan(&n); e != nil || n != 0 {
+		t.Fatal(n, e)
+	}
+	if _, e = db.Exec("PRAGMA user_version=3"); e != nil {
+		t.Fatal(e)
+	}
+	if NewResolver(dir).Initialize(false, nil) == nil {
+		t.Fatal("accepted future version")
 	}
 }

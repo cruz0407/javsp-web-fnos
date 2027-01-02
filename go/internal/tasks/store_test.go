@@ -35,11 +35,14 @@ func openTestStore(t *testing.T) (*TaskStore, string) {
 		t.Fatalf("OpenTaskStore: %v", err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	// Fixtures set file mtimes with os.Chtimes; emulating a filesystem without
-	// birth time keeps those fixtures deterministic on platforms that expose
-	// btime. Tests that exercise birth time or repair records set their own
-	// StatFunc after opening the store.
-	store.mediaTimes.SetStatFunc(func(string) (int64, bool) { return 0, false })
+	// Fixture mtimes supply deterministic synthetic birth times. Weak identity is tested separately.
+	store.mediaTimes.SetStatFunc(func(p string) (int64, bool) {
+		fi, e := os.Stat(p)
+		if e != nil {
+			return 0, false
+		}
+		return fi.ModTime().UnixNano(), true
+	})
 	return store, dir
 }
 

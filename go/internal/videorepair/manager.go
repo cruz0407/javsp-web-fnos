@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"javsp-go/internal/mediatime"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,8 +21,9 @@ import (
 // layer supplies film lookup/refresh callbacks; the manager never accepts paths
 // or commands from HTTP clients.
 type Deps struct {
-	DataDir string
-	Root    string // explicit trusted deployment root (JAVSP_REPAIR_ROOT)
+	MediaTimes *mediatime.Resolver
+	DataDir    string
+	Root       string // explicit trusted deployment root (JAVSP_REPAIR_ROOT)
 	// DeployGate is the optional deployment switch parsed from
 	// JAVSP_REPAIR_ENABLED: auto (unset, UI policy controls), enabled ("1")
 	// or disabled ("0", kill switch). It never starts work by itself.
@@ -130,6 +132,9 @@ type Manager struct {
 // NewManager constructs the service, opens the store and prepares the
 // platform filesystem, but does not start the worker until Start.
 func NewManager(deps Deps) *Manager {
+	if deps.MediaTimes == nil {
+		deps.MediaTimes = mediatime.NewResolver(deps.DataDir)
+	}
 	if deps.Clock == nil {
 		deps.Clock = time.Now
 	}
@@ -1451,6 +1456,9 @@ func (m *Manager) ClearList(ctx context.Context, actorID string, req ClearReques
 		}
 		_ = json.Unmarshal(stored.Response, &replay)
 		return clearResponseMap(replay.ClearOutcome), nil
+	}
+	if !m.deps.MediaTimes.Settled() {
+		return nil, failf(CodeStoreUnavailable, "媒体时间交接未完成，保留修复记录")
 	}
 	outcome, err := m.store.ClearTerminalRecords()
 	if err != nil {

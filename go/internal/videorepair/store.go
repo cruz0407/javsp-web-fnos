@@ -1044,28 +1044,6 @@ func (s *Store) UpdateCommit(jobID string, fields map[string]any) error {
 	return nil
 }
 
-// PreviousOriginalMeta returns the newest commits.original_meta JSON recorded
-// for another commit of the same film, or "" when none exists. It lets a
-// consecutive lossless repair carry the already-recorded original birth time
-// forward instead of replacing it with the previous repair's new inode btime.
-func (s *Store) PreviousOriginalMeta(filmID, excludeJobID string) string {
-	if err := s.closedErr(); err != nil {
-		return ""
-	}
-	filmID = strings.TrimSpace(filmID)
-	if filmID == "" {
-		return ""
-	}
-	var raw string
-	err := s.db.QueryRow(`SELECT c.original_meta FROM commits c JOIN jobs j ON j.id=c.job_id
-		WHERE j.film_id=? AND c.job_id<>? AND c.original_meta<>''
-		ORDER BY c.created_at DESC, c.job_id DESC LIMIT 1`, filmID, excludeJobID).Scan(&raw)
-	if err != nil {
-		return ""
-	}
-	return raw
-}
-
 func (s *Store) GetCommit(jobID string) (*CommitRecord, error) {
 	if err := s.closedErr(); err != nil {
 		return nil, err

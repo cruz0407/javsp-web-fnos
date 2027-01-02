@@ -33,6 +33,7 @@ import (
 func (a *App) initVideoRepair() {
 	mediaDirs := a.repairMediaDirCandidates()
 	manager := videorepair.NewManager(videorepair.Deps{
+		MediaTimes:       a.Tasks.MediaTimes(),
 		DataDir:          a.Options.DataDir,
 		Root:             strings.TrimSpace(os.Getenv("JAVSP_REPAIR_ROOT")),
 		DeployGate:       videorepair.ParseDeployGate(os.Getenv("JAVSP_REPAIR_ENABLED")),

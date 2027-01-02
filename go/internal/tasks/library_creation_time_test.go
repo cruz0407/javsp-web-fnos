@@ -107,7 +107,7 @@ func TestOverviewAddedAtSortsByCreationTime(t *testing.T) {
 	}
 }
 
-func TestOverviewAddedAtRepairedFilmKeepsOriginalPosition(t *testing.T) {
+func TestOverviewAddedAtIgnoresUnverifiedLedgerByFilmID(t *testing.T) {
 	store, dir := openTestStore(t)
 	root := filepath.Join(dir, "media")
 	repairDB := createTaskRepairDB(t, dir)
@@ -146,14 +146,13 @@ func TestOverviewAddedAtRepairedFilmKeepsOriginalPosition(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Without the repair record "c" would sort first; it must keep the position
-	// of its original creation time (between a and b).
-	wantDesc := []string{"e", "d", "b", "c", "a"}
+	// A film ID alone cannot link an installed generation to an original.
+	wantDesc := []string{"c", "e", "d", "b", "a"}
 	desc := collectOverviewPages(t, store, TaskFilters{Sort: "added_at", Direction: "desc"}, 2)
 	if strings.Join(desc, ",") != strings.Join(wantDesc, ",") {
 		t.Fatalf("desc=%v want %v", desc, wantDesc)
 	}
-	wantAsc := []string{"a", "c", "b", "d", "e"}
+	wantAsc := []string{"a", "b", "d", "e", "c"}
 	asc := collectOverviewPages(t, store, TaskFilters{Sort: "added_at", Direction: "asc"}, 2)
 	if strings.Join(asc, ",") != strings.Join(wantAsc, ",") {
 		t.Fatalf("asc=%v want %v", asc, wantAsc)
@@ -174,8 +173,8 @@ func TestOverviewAddedAtRepairedFilmKeepsOriginalPosition(t *testing.T) {
 	for _, item := range page["items"].([]map[string]any) {
 		pageIDs = append(pageIDs, rawString(item, "id"))
 	}
-	if strings.Join(pageIDs, ",") != "b,c" {
-		t.Fatalf("page2=%v want b,c", pageIDs)
+	if strings.Join(pageIDs, ",") != "d,b" {
+		t.Fatalf("page2=%v want d,b", pageIDs)
 	}
 }
 
@@ -194,7 +193,7 @@ func TestOverviewAddedAtRepairDBMissingKeepsBirthTime(t *testing.T) {
 		t.Fatalf("ids=%v", got)
 	}
 	resolved := store.mediaTimes.ResolveQueries(context.Background(), []mediatime.Query{{Paths: []string{video}}})
-	if !resolved[0].OK || resolved[0].NS != btime.UnixNano() {
+	if !resolved[0].Known || resolved[0].NS != btime.UnixNano() {
 		t.Fatalf("birth time=%+v want %d", resolved[0], btime.UnixNano())
 	}
 	// No repair DB and no extra files/dirs are created by resolution.
