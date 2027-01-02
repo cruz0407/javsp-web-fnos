@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"javsp-go/internal/mediatime"
 )
 
 // Library mirrors media.overview_libraries() entries.
@@ -1221,6 +1223,9 @@ type LibraryService struct {
 	collectionLock    sync.Mutex
 	responseLock      sync.Mutex
 	stat              *statDirCache
+
+	mediaMu    sync.Mutex
+	mediaTimes *mediatime.Resolver
 }
 
 type lruBuildWait struct{ done chan struct{} }
@@ -1260,6 +1265,10 @@ type collectionEntry struct {
 	search         []string
 	searchSet      bool
 	dirCounts      map[string]int
+	media          []tsValue
+	mediaSet       bool
+	mediaExpiry    time.Time
+	mediaVersion   int
 }
 
 type tsValue struct {
@@ -1991,7 +2000,16 @@ func (l *LibraryService) missingShared(entry *collectionEntry, revision string) 
 
 func (l *LibraryService) ordered(entry *collectionEntry, sortBy, direction string) []int {
 	descending := direction != "asc"
+	mediaSort := sortBy != "publish_date" && sortBy != "updated_at"
+	var media []tsValue
+	mediaVersion := 0
+	if mediaSort {
+		media, mediaVersion = l.entryMediaTimes(entry)
+	}
 	key := sortBy + "|" + direction
+	if mediaSort {
+		key += "|m" + strconv.Itoa(mediaVersion)
+	}
 	entry.lock.Lock()
 	if order, ok := entry.orders[key]; ok {
 		entry.lock.Unlock()
@@ -2013,6 +2031,17 @@ func (l *LibraryService) ordered(entry *collectionEntry, sortBy, direction strin
 		})
 	} else {
 		recorded := entry.added
+		if sortBy != "updated_at" && len(media) == len(recorded) {
+			primary := make([]tsValue, len(recorded))
+			for i := range recorded {
+				if media[i].ok {
+					primary[i] = media[i]
+				} else {
+					primary[i] = recorded[i]
+				}
+			}
+			recorded = primary
+		}
 		var fallback []tsValue
 		if sortBy == "updated_at" {
 			recorded = entry.updated
@@ -2585,10 +2614,10 @@ func (l *LibraryService) currentLibraries(opts OverviewOptions) []Library {
 }
 
 func (l *LibraryService) pageKey(entry *collectionEntry, metrics *OrderedMap, libraries []Library,
-	judgments string, params []any) string {
+	judgments string, params []any, mediaVersion int) string {
 	return DumpJSONValue([]any{
 		"page", params[8], entry.generation, judgments,
-		l.librariesKey(libraries), l.metricsKey(metrics), l.rulesKey(), params[:8],
+		l.librariesKey(libraries), l.metricsKey(metrics), l.rulesKey(), params[:8], mediaVersion,
 	})
 }
 
@@ -2602,6 +2631,10 @@ func (l *LibraryService) pageEntry(limit, offset int, libraries []Library, opts 
 	}
 	entry, metrics := l.collectionEntry(libraries)
 	params := []any{limit, offset, opts.GroupBy, opts.Group, opts.Query, opts.Sort, opts.Direction, opts.Collection, opts.Scope}
+	mediaVersion := 0
+	if opts.Sort != "publish_date" && opts.Sort != "updated_at" {
+		_, mediaVersion = l.entryMediaTimes(entry)
+	}
 	rules := l.rules()
 	judgments := ""
 	hasJudgments := false
@@ -2610,7 +2643,7 @@ func (l *LibraryService) pageEntry(limit, offset int, libraries []Library, opts 
 	}
 	key := ""
 	if hasJudgments {
-		key = l.pageKey(entry, metrics, libraries, judgments, params)
+		key = l.pageKey(entry, metrics, libraries, judgments, params, mediaVersion)
 		l.responseLock.Lock()
 		l.responseMu.Lock()
 		if response, ok := l.responseCache.Get(key); ok && response != nil {
@@ -2631,7 +2664,7 @@ func (l *LibraryService) pageEntry(limit, offset int, libraries []Library, opts 
 		afterJudgments, afterOK = l.srv.Collection.JudgmentKey()
 	}
 	if afterOK {
-		storeKey := l.pageKey(entry, metrics, libraries, afterJudgments, params)
+		storeKey := l.pageKey(entry, metrics, libraries, afterJudgments, params, mediaVersion)
 		l.storeResponse(storeKey, response)
 	}
 	return response

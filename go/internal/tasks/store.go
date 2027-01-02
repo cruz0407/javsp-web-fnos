@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"javsp-go/internal/mediatime"
+
 	"modernc.org/sqlite"
 )
 
@@ -70,6 +72,10 @@ type TaskStore struct {
 	// edit or delete invalidates immediately instead of waiting for their
 	// short TTL.
 	revision atomic.Uint64
+
+	// mediaTimes resolves local media file mtimes for the overview added_at
+	// (最近入库) sort, sharing a short-TTL path cache across requests.
+	mediaTimes *mediatime.Resolver
 }
 
 // StoreRevision returns a process-local write counter for read-only memos.
@@ -112,7 +118,7 @@ func OpenTaskStore(dataDir string) (*TaskStore, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	s := &TaskStore{dataDir: absData, dbPath: dbPath, db: db, metricsCache: map[string]metricsCacheEntry{}}
+	s := &TaskStore{dataDir: absData, dbPath: dbPath, db: db, metricsCache: map[string]metricsCacheEntry{}, mediaTimes: mediatime.NewResolver(absData)}
 	if err := s.initSchema(context.Background()); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -2311,50 +2317,60 @@ func (s *TaskStore) Page(ctx context.Context, f TaskFilters) (map[string]any, er
 			if len(conditions) > 0 {
 				libraryWhere += " AND " + strings.Join(conditions, " AND ")
 			}
-			if err := conn.QueryRowContext(ctx, eligibleCTE+"SELECT count(*) FROM eligible"+libraryWhere, params...).Scan(&total); err != nil {
-				return err
-			}
-			if total > 0 {
-				maxOffset := ((total - 1) / limit) * limit
-				if offset > maxOffset {
-					offset = maxOffset
-				}
-			} else {
-				offset = 0
-			}
-			order := "created_at"
-			if f.Sort == "publish_date" {
-				order = "coalesce(json_extract(summary,'$.progress.metadata.publish_date'),'')"
-			}
-			if strings.EqualFold(f.Direction, "asc") {
-				order += " ASC"
-			} else {
-				order += " DESC"
-			}
-			queryParams := append(append([]any{}, params...), limit, offset)
-			rows, err := conn.QueryContext(ctx, eligibleCTE+fmt.Sprintf("SELECT summary,task_ids FROM eligible%s ORDER BY %s,id LIMIT ? OFFSET ?", libraryWhere, order), queryParams...)
-			if err != nil {
-				return err
-			}
-			for rows.Next() {
-				var summaryText, taskIDsText string
-				if err := rows.Scan(&summaryText, &taskIDsText); err != nil {
-					rows.Close()
-					return err
-				}
-				item, err := jsonUnmarshalNumber([]byte(summaryText))
+			if f.Sort == "added_at" {
+				pageItems, pageTotal, pageOffset, err := overviewAddedAtPage(ctx, conn, libraryWhere, params, limit, offset, f.Direction, s.mediaTimes)
 				if err != nil {
-					rows.Close()
 					return err
 				}
-				var taskIDs []any
-				_ = json.Unmarshal([]byte(taskIDsText), &taskIDs)
-				item["task_ids"] = taskIDs
-				items = append(items, item)
-			}
-			rows.Close()
-			if err := rows.Err(); err != nil {
-				return err
+				items = pageItems
+				total = pageTotal
+				offset = pageOffset
+			} else {
+				if err := conn.QueryRowContext(ctx, eligibleCTE+"SELECT count(*) FROM eligible"+libraryWhere, params...).Scan(&total); err != nil {
+					return err
+				}
+				if total > 0 {
+					maxOffset := ((total - 1) / limit) * limit
+					if offset > maxOffset {
+						offset = maxOffset
+					}
+				} else {
+					offset = 0
+				}
+				order := "created_at"
+				if f.Sort == "publish_date" {
+					order = "coalesce(json_extract(summary,'$.progress.metadata.publish_date'),'')"
+				}
+				if strings.EqualFold(f.Direction, "asc") {
+					order += " ASC"
+				} else {
+					order += " DESC"
+				}
+				queryParams := append(append([]any{}, params...), limit, offset)
+				rows, err := conn.QueryContext(ctx, eligibleCTE+fmt.Sprintf("SELECT summary,task_ids FROM eligible%s ORDER BY %s,id LIMIT ? OFFSET ?", libraryWhere, order), queryParams...)
+				if err != nil {
+					return err
+				}
+				for rows.Next() {
+					var summaryText, taskIDsText string
+					if err := rows.Scan(&summaryText, &taskIDsText); err != nil {
+						rows.Close()
+						return err
+					}
+					item, err := jsonUnmarshalNumber([]byte(summaryText))
+					if err != nil {
+						rows.Close()
+						return err
+					}
+					var taskIDs []any
+					_ = json.Unmarshal([]byte(taskIDsText), &taskIDs)
+					item["task_ids"] = taskIDs
+					items = append(items, item)
+				}
+				rows.Close()
+				if err := rows.Err(); err != nil {
+					return err
+				}
 			}
 		} else {
 			if err := conn.QueryRowContext(ctx, "SELECT count(*) FROM tasks"+where, params...).Scan(&total); err != nil {
