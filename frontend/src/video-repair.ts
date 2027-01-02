@@ -182,9 +182,160 @@ export const stageLabel = (stage: string) => stageNames[stage] || stage || '等�
 // so it must never keep showing the previous stage's percentage or overall bar.
 export const isUnmeasuredStage = (stage: string) => stage === 'cleaning';
 
+// 359: stage windows mirror go/internal/videorepair/manager.go stageWeights
+// (345 quick verify: verify and post_verify each take 2%). Overall percentages
+// use the backend's integer floor so labels and the bar agree.
+export type RepairStageWindow = { stage: string; start: number; end: number };
+const stageWindowSpecs: readonly [string, number, number][] = [
+  ['preflight', 0, 3], ['extract', 3, 19], ['rebuild', 19, 39], ['remux', 39, 65],
+  ['verify', 65, 67], ['output_digest', 67, 75], ['backing_up', 75, 85], ['backup_digest', 85, 93],
+  ['replacing', 93, 95], ['post_verify', 95, 97], ['refresh', 97, 99], ['cleaning', 99, 100],
+];
+export const repairStageWindows: readonly RepairStageWindow[] = stageWindowSpecs.map(([stage, start, end]) => ({ stage, start, end }));
+
+// Internal Build/Verify names map to weight windows exactly like overallForInternal.
+const stageWeightAliases: Record<string, string> = {
+  verify_source: 'verify', verify_candidate: 'verify', post_verifying: 'post_verify',
+};
+
+function percentNumber(value?: number | null): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  return Math.min(100, Math.max(0, value));
+}
+
+export type RepairSegmentState = 'complete' | 'current' | 'pending';
+
+export type RepairProgressSegment = {
+  stage: string; label: string; start: number; end: number; weight: number;
+  state: RepairSegmentState; pct: number; fillPct: number | null; stateText: string;
+  ariaLabel: string; title: string; unmeasured: boolean; ariaValueNow: number | null;
+};
+
+export type RepairProgressView = {
+  stage: string; canonicalStage: string; known: boolean; unmeasured: boolean;
+  currentIndex: number; stagePct: number; overallPct: number;
+  completed: number; total: number; segments: RepairProgressSegment[];
+};
+
+type SegmentDraft = { state: RepairSegmentState; pct: number; label?: string; unmeasured?: boolean; fillPct?: number | null };
+
+function segmentStateText(state: RepairSegmentState, pct: number, unmeasured: boolean): string {
+  if (state === 'complete') return '已完成';
+  if (state === 'pending') return '未开始';
+  return unmeasured ? '进行中' : `当前 ${pct}%`;
+}
+
+function buildProgressView(input: {
+  stage: string; canonicalStage: string; known: boolean; unmeasured: boolean; windows: RepairStageWindow[];
+  drafts: SegmentDraft[]; currentIndex: number; stagePct: number; overallPct: number;
+}): RepairProgressView {
+  const segments: RepairProgressSegment[] = input.windows.map((window, index) => {
+    const draft = input.drafts[index];
+    const label = draft.label ?? stageLabel(window.stage);
+    const unmeasured = Boolean(draft.unmeasured);
+    const stateText = segmentStateText(draft.state, draft.pct, unmeasured);
+    const ariaLabel = `${label}：${stateText}`;
+    const fillPct = draft.fillPct !== undefined
+      ? draft.fillPct
+      : unmeasured ? null : draft.state === 'complete' ? 100 : draft.state === 'pending' ? 0 : draft.pct;
+    const ariaValueNow = unmeasured ? null : draft.state === 'complete' ? 100 : draft.state === 'pending' ? 0 : draft.pct;
+    return {
+      stage: window.stage, label, start: window.start, end: window.end, weight: window.end - window.start,
+      state: draft.state, pct: draft.pct, fillPct, stateText, ariaLabel, title: ariaLabel, unmeasured, ariaValueNow,
+    };
+  });
+  return {
+    stage: input.stage, canonicalStage: input.canonicalStage, known: input.known, unmeasured: input.unmeasured,
+    currentIndex: input.currentIndex, stagePct: input.stagePct, overallPct: input.overallPct,
+    completed: segments.filter(segment => segment.state === 'complete').length, total: segments.length, segments,
+  };
+}
+
+/**
+ * 359: one segmented bar for the current repair job. Completed windows are full,
+ * the current window fills by stage_pct, later windows stay empty. Unknown,
+ * zero-weight and empty stages never throw and fall back to overall_pct.
+ */
+export function progressSegments(
+  job: Pick<RepairJob, 'stage' | 'stage_pct' | 'overall_pct'> & { status?: string },
+  windows: readonly RepairStageWindow[] = repairStageWindows,
+): RepairProgressView {
+  const displayWindows = windows.filter(window => window.end > window.start);
+  const rawStage = job.stage || '';
+  const canonicalStage = stageWeightAliases[rawStage] ?? rawStage;
+  const baseStagePct = percentNumber(job.stage_pct);
+  const baseOverallPct = percentNumber(job.overall_pct);
+
+  if (job.status === 'success' || job.status === 'success_retained') {
+    return buildProgressView({
+      stage: rawStage, canonicalStage, known: displayWindows.some(window => window.stage === canonicalStage), unmeasured: false,
+      windows: displayWindows, drafts: displayWindows.map(() => ({ state: 'complete', pct: 100 })),
+      currentIndex: -1, stagePct: 100, overallPct: 100,
+    });
+  }
+
+  const currentIndex = displayWindows.findIndex(window => window.stage === canonicalStage);
+  if (currentIndex >= 0) {
+    const window = displayWindows[currentIndex];
+    const weight = window.end - window.start;
+    const unmeasured = isUnmeasuredStage(canonicalStage);
+    let stagePct = 0;
+    let overallPct: number;
+    if (unmeasured) {
+      overallPct = baseOverallPct != null && baseOverallPct >= window.start && baseOverallPct <= window.end
+        ? baseOverallPct : window.start;
+    } else {
+      if (baseStagePct != null) stagePct = baseStagePct;
+      else if (baseOverallPct != null) stagePct = Math.min(100, Math.max(0, Math.floor((baseOverallPct - window.start) * 100 / weight)));
+      const derivedOverall = window.start + Math.floor(weight * stagePct / 100);
+      overallPct = baseOverallPct != null && baseOverallPct >= window.start && baseOverallPct <= window.end
+        ? baseOverallPct : derivedOverall;
+    }
+    const drafts: SegmentDraft[] = displayWindows.map((_, index) => {
+      if (index < currentIndex) return { state: 'complete', pct: 100, fillPct: 100 };
+      if (index === currentIndex) return {
+        state: 'current', pct: unmeasured ? 0 : stagePct, fillPct: unmeasured ? null : stagePct, unmeasured,
+      };
+      return { state: 'pending', pct: 0, fillPct: 0 };
+    });
+    return buildProgressView({
+      stage: rawStage, canonicalStage, known: true, unmeasured, windows: displayWindows, drafts,
+      currentIndex, stagePct, overallPct,
+    });
+  }
+
+  // Empty stage (queued/legacy) or a stage newer than this frontend: never throw
+  // or lose overall_pct; infer the segment states from the overall percentage.
+  if (!rawStage) {
+    return buildProgressView({
+      stage: rawStage, canonicalStage, known: false, unmeasured: false, windows: displayWindows,
+      drafts: displayWindows.map(() => ({ state: 'pending', pct: 0, fillPct: 0 })),
+      currentIndex: -1, stagePct: baseStagePct ?? 0, overallPct: baseOverallPct ?? 0,
+    });
+  }
+  const overallPct = Math.min(100, Math.max(0, baseOverallPct != null && baseOverallPct > 0 ? baseOverallPct : baseStagePct ?? baseOverallPct ?? 0));
+  let inferredIndex = -1;
+  const drafts: SegmentDraft[] = displayWindows.map((window, index) => {
+    const weight = window.end - window.start;
+    if (overallPct >= window.end) return { state: 'complete', pct: 100, fillPct: 100 };
+    if (overallPct > 0 && overallPct >= window.start) {
+      inferredIndex = index;
+      const pct = Math.min(100, Math.max(0, Math.floor((overallPct - window.start) * 100 / weight)));
+      return { state: 'current', pct, fillPct: pct, label: stageLabel(rawStage) };
+    }
+    return { state: 'pending', pct: 0, fillPct: 0 };
+  });
+  return buildProgressView({
+    stage: rawStage, canonicalStage, known: false, unmeasured: false, windows: displayWindows, drafts,
+    currentIndex: inferredIndex, stagePct: baseStagePct ?? (inferredIndex >= 0 ? drafts[inferredIndex].pct : 0), overallPct,
+  });
+}
+
 export function progressLabel(job: Pick<RepairJob, 'stage' | 'stage_pct' | 'overall_pct'>): string {
   if (isUnmeasuredStage(job.stage)) return '清理备份中…';
-  return `${stageLabel(job.stage)} ${job.stage_pct}% · 总进度约 ${job.overall_pct}%`;
+  const view = progressSegments({ stage: job.stage, stage_pct: job.stage_pct, overall_pct: job.overall_pct });
+  const labelStage = view.known ? view.canonicalStage : job.stage;
+  return `${stageLabel(labelStage)} ${view.stagePct}% · 总进度约 ${view.overallPct}%`;
 }
 
 const statusNames: Record<string, string> = {
