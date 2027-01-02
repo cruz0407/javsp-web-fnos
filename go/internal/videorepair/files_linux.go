@@ -391,7 +391,10 @@ func linuxOpsWithAdvice(root string, rootFD int, advise func(int) error) fsOps {
 		}
 		return sha, size, nil
 	}
-	hashWorkFile := func(work *WorkDir, name string, bucket *RateBucket, onBytes func(int64)) (string, int64, error) {
+	hashWorkFile := func(ctx context.Context, work *WorkDir, name string, bucket *RateBucket, onBytes func(int64)) (string, int64, error) {
+		if ctx == nil {
+			ctx = context.Background()
+		}
 		fd, err := unix.Openat(work.dirFD, name, candidateFlags, 0)
 		if err != nil {
 			return "", 0, failf(CodeBackupFailed, "无法打开受保护文件")
@@ -402,7 +405,7 @@ func linuxOpsWithAdvice(root string, rootFD int, advise func(int) error) fsOps {
 			return "", 0, failf(CodeCorrupt, "受保护文件不是单链接普通文件")
 		}
 		reader := &fdPreadReader{fd: fd, size: st.Size}
-		sha, size, cerr := copyReaderToFile(context.Background(), reader, func([]byte) error { return nil }, bucket, onBytes)
+		sha, size, cerr := copyReaderToFile(ctx, reader, func([]byte) error { return nil }, bucket, onBytes)
 		if cerr != nil {
 			return "", 0, cerr
 		}

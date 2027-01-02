@@ -82,6 +82,7 @@ type installedFixture struct {
 	refreshCalls int
 	quickCalls   int
 	backupHashes int
+	targetHashes int
 	deleteCalls  int
 	previewCalls []installedPreviewCall
 	refreshFail  bool
@@ -140,9 +141,14 @@ func newInstalledFixture(t *testing.T, autoDelete, requirePlayback bool) *instal
 		return f.quick(ctx, plan, src)
 	}
 	origHash := m.fs.ops.hashWorkFile
-	m.fs.ops.hashWorkFile = func(work *WorkDir, name string, bucket *RateBucket, onBytes func(int64)) (string, int64, error) {
+	m.fs.ops.hashWorkFile = func(ctx context.Context, work *WorkDir, name string, bucket *RateBucket, onBytes func(int64)) (string, int64, error) {
 		f.backupHashes++
-		return origHash(work, name, bucket, onBytes)
+		return origHash(ctx, work, name, bucket, onBytes)
+	}
+	origSourceHash := m.hashLockedSource
+	m.recoveryHashSource = func(ctx context.Context, src *LockedSource, bucket *RateBucket, onBytes func(int64)) (string, int64, error) {
+		f.targetHashes++
+		return origSourceHash(ctx, src, bucket, onBytes)
 	}
 	origDelete := m.fs.ops.deleteBackup
 	m.fs.ops.deleteBackup = func(work *WorkDir, backupMeta, targetMeta FileMeta) error {
@@ -545,9 +551,9 @@ func TestRecoverNeedsAttentionInstalledReconcilesAndCleans(t *testing.T) {
 			if data, err := os.ReadFile(f.target); err != nil || !bytes.Equal(data, f.outputBytes) {
 				t.Fatalf("installed target must be untouched: %v", err)
 			}
-			if f.quickCalls != 1 || f.refreshCalls != 1 || f.deleteCalls != 1 || f.backupHashes != 1 {
-				t.Fatalf("unexpected work: quick=%d refresh=%d delete=%d backupHashes=%d",
-					f.quickCalls, f.refreshCalls, f.deleteCalls, f.backupHashes)
+			if f.quickCalls != 1 || f.refreshCalls != 1 || f.deleteCalls != 1 || f.backupHashes != 0 || f.targetHashes != 0 {
+				t.Fatalf("unexpected work: quick=%d refresh=%d delete=%d backupHashes=%d targetHashes=%d",
+					f.quickCalls, f.refreshCalls, f.deleteCalls, f.backupHashes, f.targetHashes)
 			}
 			if len(f.previewCalls) != 1 || f.previewCalls[0].path != f.target {
 				t.Fatalf("preview reconcile missing after reconcile: %+v", f.previewCalls)

@@ -77,12 +77,12 @@ func instrumentCleanupHashes(m *Manager, failReads bool) (*int, *int) {
 		return origSource(ctx, src, bucket, onBytes)
 	}
 	origBackup := m.fs.ops.hashWorkFile
-	m.fs.ops.hashWorkFile = func(work *WorkDir, name string, bucket *RateBucket, onBytes func(int64)) (string, int64, error) {
+	m.fs.ops.hashWorkFile = func(ctx context.Context, work *WorkDir, name string, bucket *RateBucket, onBytes func(int64)) (string, int64, error) {
 		backupReads++
 		if failReads {
 			return "", 0, failf(CodeBackupFailed, "测试注入：快路径不应读取备份整片")
 		}
-		return origBackup(work, name, bucket, onBytes)
+		return origBackup(ctx, work, name, bucket, onBytes)
 	}
 	return &sourceReads, &backupReads
 }

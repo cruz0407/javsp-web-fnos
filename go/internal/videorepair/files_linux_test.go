@@ -102,7 +102,7 @@ func TestLinuxFSTransactionBackupReplaceRestoreCleanup(t *testing.T) {
 	if err != nil || sha != origSHA || size != int64(len(original)) {
 		t.Fatalf("backup copy mismatch: %s %d %v", sha, size, err)
 	}
-	reread, rsize, err := fs.HashWorkFile(work, "original.partial", nil, nil)
+	reread, rsize, err := fs.HashWorkFile(context.Background(), work, "original.partial", nil, nil)
 	if err != nil || reread != origSHA || rsize != size {
 		t.Fatalf("backup reread mismatch: %v", err)
 	}

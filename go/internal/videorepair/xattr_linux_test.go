@@ -176,7 +176,7 @@ func runAttrTransaction(t *testing.T, acl bool, runner *Runner, fixture, change 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reread, _, err := fs.HashWorkFile(work, "original.partial", nil, nil); err != nil || reread != sha {
+	if reread, _, err := fs.HashWorkFile(context.Background(), work, "original.partial", nil, nil); err != nil || reread != sha {
 		t.Fatal("backup verification failed")
 	}
 	if err := fs.RenameWithinWork(work, "original.partial", "original.bak", true); err != nil {

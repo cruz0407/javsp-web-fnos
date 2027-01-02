@@ -14,6 +14,17 @@ import (
 	"javsp-go/internal/videocompat"
 )
 
+// waitStartupRecovery waits for the non-blocking Start (358) to finish its
+// background tools check and startup recovery. Production never blocks on it.
+func waitStartupRecovery(t *testing.T, m *Manager) {
+	t.Helper()
+	select {
+	case <-m.recoveryDone:
+	case <-time.After(10 * time.Second):
+		t.Fatal("startup recovery did not finish")
+	}
+}
+
 type managerHarness struct {
 	manager      *Manager
 	dataDir      string
@@ -68,6 +79,7 @@ func newManagerHarness(t *testing.T, runner *Runner, fixtureDir, filename string
 	}
 	h.manager = NewManager(deps)
 	h.manager.Start(context.Background())
+	waitStartupRecovery(t, h.manager)
 	t.Cleanup(h.manager.Close)
 	return h
 }
@@ -517,6 +529,7 @@ func TestManagerQueueGatesWithoutTools(t *testing.T) {
 		},
 	})
 	m.Start(context.Background())
+	waitStartupRecovery(t, m)
 	defer m.Close()
 	// 327: with no deployment env the feature is no longer forced closed; the
 	// admin policy (default off) controls whether the queue is enabled.

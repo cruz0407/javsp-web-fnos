@@ -37,6 +37,10 @@ func (m *Manager) tick(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
+	// Startup recovery must finish before the worker claims or writes anything.
+	if m.isRecovering() {
+		return
+	}
 	if available, _, _ := m.Availability(); !available {
 		return
 	}
@@ -269,6 +273,15 @@ func (m *Manager) hashLockedSource(ctx context.Context, src *LockedSource, bucke
 	return copyReaderToFile(ctx, reader, func([]byte) error { return nil }, bucket, onBytes)
 }
 
+// hashRecoverySource is the target digest helper used by startup recovery; the
+// recoveryHashSource test seam overrides it, production uses the locked fd.
+func (m *Manager) hashRecoverySource(ctx context.Context, src *LockedSource, bucket *RateBucket, onBytes func(int64)) (string, int64, error) {
+	if m.recoveryHashSource != nil {
+		return m.recoveryHashSource(ctx, src, bucket, onBytes)
+	}
+	return m.hashLockedSource(ctx, src, bucket, onBytes)
+}
+
 // runJob executes the full guarded pipeline for one claimed job.
 func (m *Manager) runJob(ctx context.Context, job *JobRecord) {
 	jobID := job.ID
@@ -463,7 +476,7 @@ func (m *Manager) runJob(ctx context.Context, job *JobRecord) {
 		m.failJob(jobID, CodeSourceChanged, "候选文件已变化", "failed")
 		return
 	}
-	outputSHA, outputSize, oerr := m.fs.HashWorkFile(work, "candidate.part", bucket, func(done int64) { m.setProgress(jobID, "output_digest", done, candidate.Size, -1, "bytes") })
+	outputSHA, outputSize, oerr := m.fs.HashWorkFile(ctx, work, "candidate.part", bucket, func(done int64) { m.setProgress(jobID, "output_digest", done, candidate.Size, -1, "bytes") })
 	if oerr != nil || outputSize != candidate.Size {
 		m.failJob(jobID, CodeBackupFailed, "候选文件摘要读取失败", "failed")
 		return
@@ -514,7 +527,7 @@ func (m *Manager) runJob(ctx context.Context, job *JobRecord) {
 		m.failJob(jobID, CodeBackupFailed, "备份身份或权限异常", "failed")
 		return
 	}
-	rereadSHA, rereadSize, rerr := m.fs.HashWorkFile(work, "original.partial", bucket, func(done int64) { m.setProgress(jobID, "backup_digest", done, sourceSize, -1, "bytes") })
+	rereadSHA, rereadSize, rerr := m.fs.HashWorkFile(ctx, work, "original.partial", bucket, func(done int64) { m.setProgress(jobID, "backup_digest", done, sourceSize, -1, "bytes") })
 	if rerr != nil || rereadSHA != sourceSHA || rereadSize != sourceSize {
 		_ = m.fs.RemoveWorkFile(work, "original.partial")
 		m.failJob(jobID, CodeBackupFailed, "备份复读校验失败", "failed")
@@ -1495,7 +1508,7 @@ func (m *Manager) cleanupJob(ctx context.Context, job *JobRecord) error {
 				m.finishJob(jobID, "cleanup_failed", map[string]any{"error_code": string(CodeCleanupFailed), "error_detail": "备份身份或权限异常，保留待核"})
 				return failf(CodeCleanupFailed, "备份身份或权限异常")
 			}
-		} else if bsha, bsize, bherr := m.fs.HashWorkFile(work, "original.bak", bucket, nil); bherr != nil || bsha != commit.OriginalSHA256 || bsize != backupNow.Size || !privateBackup(backupNow, targetSrc.Stat) {
+		} else if bsha, bsize, bherr := m.fs.HashWorkFile(ctx, work, "original.bak", bucket, nil); bherr != nil || bsha != commit.OriginalSHA256 || bsize != backupNow.Size || !privateBackup(backupNow, targetSrc.Stat) {
 			m.finishJob(jobID, "cleanup_failed", map[string]any{"error_code": string(CodeCleanupFailed), "error_detail": "备份摘要核对失败，保留待核"})
 			return failf(CodeCleanupFailed, "备份摘要核对失败")
 		}
@@ -1552,6 +1565,86 @@ func mustJSON(value any) string {
 // Startup recovery (idempotent; runs before claiming)
 // ---------------------------------------------------------------------------
 
+// installedRecoveryFastPathEligible reports whether a needs_attention commit
+// that already reached the installed path can be reconciled from persisted
+// metadata and digests alone, without re-reading the whole target and backup
+// (item 358: ~10 GB on a NAS). It never trusts a partial record: every
+// identity, digest, mode, xattr/ACL and ctime field that can be checked cheaply
+// must be complete and consistent, and any mismatch returns false so the
+// caller falls back to the existing full digest + QuickCheck path.
+//
+// Target ctime is the one tolerated field (356): a read-only ffprobe/QuickCheck
+// or the atomic rename itself can move ctime on NAS filesystems without any
+// content or identity change. The retained backup is never read after publish,
+// so its ctime must still match BackupMeta exactly.
+func (m *Manager) installedRecoveryFastPathEligible(commit *CommitRecord, targetSrc *LockedSource, backupNow FileMeta) bool {
+	if commit == nil || targetSrc == nil || commit.BackupState != "ready" {
+		return false
+	}
+	switch commit.Phase {
+	case "installed", "post_verified", "verified_installed":
+	default:
+		return false
+	}
+	if !isSHA256Hex(commit.OutputSHA256) || !isSHA256Hex(commit.OriginalSHA256) {
+		return false
+	}
+	var outputMeta, originalMeta, backupMeta FileMeta
+	if json.Unmarshal([]byte(commit.OutputMeta), &outputMeta) != nil || outputMeta.Size <= 0 {
+		return false
+	}
+	if json.Unmarshal([]byte(commit.OriginalMeta), &originalMeta) != nil || originalMeta.Size <= 0 {
+		return false
+	}
+	if json.Unmarshal([]byte(commit.BackupMeta), &backupMeta) != nil || backupMeta.Size <= 0 {
+		return false
+	}
+	// The recorded digest copies must bind every persisted snapshot.
+	if outputMeta.SHA256 != commit.OutputSHA256 || originalMeta.SHA256 != commit.OriginalSHA256 ||
+		backupMeta.SHA256 != commit.OriginalSHA256 {
+		return false
+	}
+	if backupNow.Size <= 0 || backupNow.Size != originalMeta.Size || backupMeta.Size != originalMeta.Size {
+		return false
+	}
+	strict := runtime.GOOS == "linux"
+	if strict {
+		for _, meta := range []FileMeta{outputMeta, originalMeta, backupMeta} {
+			if meta.Dev == 0 || meta.Ino == 0 || meta.Size <= 0 || meta.MTimeNS == 0 || meta.CTimeNS == 0 ||
+				meta.Mode == 0 || meta.Nlink == 0 {
+				return false
+			}
+		}
+		if backupNow.Dev == 0 || backupNow.Ino == 0 || backupNow.MTimeNS == 0 || backupNow.CTimeNS == 0 {
+			return false
+		}
+	}
+	targetMeta, err := m.fs.StatTarget(targetSrc)
+	if err != nil || !sameInstalledFileMeta(targetMeta, outputMeta) {
+		return false
+	}
+	// The directory entry and the extended attributes/ACL snapshot must still
+	// bind to the locked installed inode; any xattr/ACL change falls back.
+	if err := m.fs.VerifyInstalledParent(targetSrc); err != nil {
+		return false
+	}
+	// The backup must equal its persisted snapshot exactly (ctime included) and
+	// stay a private 0600 single-link copy on its own inode beside the target.
+	if !sameMetaExact(backupMeta, backupNow) {
+		return false
+	}
+	if !privateInstalledBackup(backupNow, targetSrc.Stat) {
+		return false
+	}
+	if backupNow.Ino != 0 && backupNow.Dev == targetMeta.Dev && backupNow.Ino == targetMeta.Ino {
+		return false
+	}
+	if originalMeta.Ino != 0 && backupNow.Ino == originalMeta.Ino {
+		return false
+	}
+	return true
+}
+
 // recoverCommitted reconciles persisted intents with the filesystem. It never
 // deletes a backup without a proven cleanup intent+evidence and never rewrites
 // a target.
@@ -1568,12 +1661,18 @@ func (m *Manager) recoverCommitted(ctx context.Context) {
 	phases := []string{"cleanup_intent", "restore_intent", "prepared", "backup_ready", "replace_intent", "installed", "post_verified", "verified_installed"}
 	seen := map[string]bool{}
 	for _, phase := range phases {
+		if ctx.Err() != nil {
+			break
+		}
 		commits, err := m.store.ListCommitsByPhases(phase)
 		if err != nil {
 			notice("读取待恢复提交失败")
 			continue
 		}
 		for _, commit := range commits {
+			if ctx.Err() != nil {
+				break
+			}
 			if seen[commit.JobID] {
 				continue
 			}
@@ -1582,17 +1681,24 @@ func (m *Manager) recoverCommitted(ctx context.Context) {
 		}
 	}
 	// 2) Active jobs without any commit row were interrupted before backup.
-	activeJobs, _ := m.store.ListJobsByStatuses("running", "verifying", "backing_up", "replacing", "post_verifying", "refreshing", "cleaning")
-	for _, job := range activeJobs {
-		if _, err := m.store.GetCommit(job.ID); err == nil {
-			if commit, _ := m.store.GetCommit(job.ID); commit != nil {
-				continue
+	// Skip writes entirely when cancellation arrived (shutdown): the next
+	// startup will reconcile the same rows idempotently.
+	if ctx.Err() == nil {
+		activeJobs, _ := m.store.ListJobsByStatuses("running", "verifying", "backing_up", "replacing", "post_verifying", "refreshing", "cleaning")
+		for _, job := range activeJobs {
+			if ctx.Err() != nil {
+				break
 			}
+			if _, err := m.store.GetCommit(job.ID); err == nil {
+				if commit, _ := m.store.GetCommit(job.ID); commit != nil {
+					continue
+				}
+			}
+			_, _ = m.store.UpdateJob(job.ID, map[string]any{
+				"status": "interrupted", "error_code": "INTERRUPTED", "error_detail": "进程重启中断，未进入提交，可重试", "finished_at": now,
+			})
+			notice("任务 %s 重启中断（未提交，原片未改动）", job.ID)
 		}
-		_, _ = m.store.UpdateJob(job.ID, map[string]any{
-			"status": "interrupted", "error_code": "INTERRUPTED", "error_detail": "进程重启中断，未进入提交，可重试", "finished_at": now,
-		})
-		notice("任务 %s 重启中断（未提交，原片未改动）", job.ID)
 	}
 	m.mu.Lock()
 	m.recovery = append(m.recovery, notices...)
@@ -1675,30 +1781,54 @@ func (m *Manager) recoverCommit(ctx context.Context, commit *CommitRecord, notic
 	work, werr := m.fs.OpenWorkDir(targetSrc, workID)
 	backupExists := false
 	backupValid := false
-	var backupNow, recoveredBackup FileMeta
+	var backupNow, recoveredBackup, savedBackupMeta FileMeta
 	if werr == nil {
 		if meta, berr := m.fs.StatWorkFile(work, "original.bak"); berr == nil {
 			backupExists = true
 			backupNow = meta
-			var savedMeta FileMeta
-			_ = json.Unmarshal([]byte(commit.BackupMeta), &savedMeta)
-			sha, size, herr := m.fs.HashWorkFile(work, "original.bak", nil, nil)
-			if herr == nil && sha == commit.OriginalSHA256 && (savedMeta.Size == 0 || savedMeta.Size == size) &&
-				(savedMeta.Ino == 0 || savedMeta.Ino == meta.Ino) {
-				backupValid = true
-				recoveredBackup = meta
-				recoveredBackup.SHA256 = sha
-			}
+			_ = json.Unmarshal([]byte(commit.BackupMeta), &savedBackupMeta)
 		}
 		defer m.fs.CloseWorkDir(work)
 	}
-	bucket := NewRateBucket(m.currentPolicy().IOMiBS, m.clock)
-	targetSHA, _, herr := m.hashLockedSource(ctx, targetSrc, bucket, nil)
-	if herr != nil {
-		notice("提交 %s 目标无法计算摘要，需人工复核", commit.JobID)
-		_ = m.store.UpdateCommit(commit.JobID, map[string]any{"phase": "needs_attention"})
-		_, _ = m.store.UpdateJob(commit.JobID, map[string]any{"status": "needs_attention", "error_code": string(CodeRecoveryRequired), "error_detail": "重启恢复：无法读取目标摘要"})
-		return
+	var targetSHA string
+	recoveryFast := reconcileInstalled && work != nil && backupExists &&
+		m.installedRecoveryFastPathEligible(commit, targetSrc, backupNow)
+	if recoveryFast {
+		// 358: every persisted identity/metadata field and digest matches, so the
+		// recorded (and previously verified) output/original digests stand in for
+		// re-reading the whole target and backup; the full read-only QuickCheck
+		// below still re-proves the installed structure.
+		targetSHA = commit.OutputSHA256
+		backupValid = true
+		recoveredBackup = backupNow
+		recoveredBackup.SHA256 = commit.OriginalSHA256
+		m.event(commit.JobID, "", "post_verify", "recovery_fast_path", 0, 0)
+		notice("任务 %s 已安装对账：元数据身份与摘要一致，跳过整片摘要读取", job.ID)
+	} else {
+		if backupExists {
+			sha, size, herr := m.fs.HashWorkFile(ctx, work, "original.bak", nil, nil)
+			if ctx.Err() != nil {
+				return
+			}
+			if herr == nil && sha == commit.OriginalSHA256 && (savedBackupMeta.Size == 0 || savedBackupMeta.Size == size) &&
+				(savedBackupMeta.Ino == 0 || savedBackupMeta.Ino == backupNow.Ino) {
+				backupValid = true
+				recoveredBackup = backupNow
+				recoveredBackup.SHA256 = sha
+			}
+		}
+		bucket := NewRateBucket(m.currentPolicy().IOMiBS, m.clock)
+		var herr error
+		targetSHA, _, herr = m.hashRecoverySource(ctx, targetSrc, bucket, nil)
+		if ctx.Err() != nil {
+			return
+		}
+		if herr != nil {
+			notice("提交 %s 目标无法计算摘要，需人工复核", commit.JobID)
+			_ = m.store.UpdateCommit(commit.JobID, map[string]any{"phase": "needs_attention"})
+			_, _ = m.store.UpdateJob(commit.JobID, map[string]any{"status": "needs_attention", "error_code": string(CodeRecoveryRequired), "error_detail": "重启恢复：无法读取目标摘要"})
+			return
+		}
 	}
 
 	switch commit.Phase {

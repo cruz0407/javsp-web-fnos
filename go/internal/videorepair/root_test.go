@@ -36,6 +36,7 @@ func TestExplicitEnvZeroIsDeploymentDisabled(t *testing.T) {
 		},
 	})
 	m.Start(context.Background())
+	waitStartupRecovery(t, m)
 	defer m.Close()
 	if available, code, reason := m.Availability(); available || code != CodeDeploymentDisabled {
 		t.Fatalf("explicit env=0 must report DEPLOYMENT_DISABLED, got %v %s %s", available, code, reason)
@@ -77,6 +78,7 @@ func TestAdminPolicyDefaultsOffAndPersistsAcrossRestart(t *testing.T) {
 			},
 		})
 		m.Start(context.Background())
+		waitStartupRecovery(t, m)
 		return m
 	}
 	m1 := newManager()
@@ -138,6 +140,7 @@ func TestAutoRootDerivationAndContainment(t *testing.T) {
 		},
 	})
 	m.Start(context.Background())
+	waitStartupRecovery(t, m)
 	defer m.Close()
 	if available, code, reason := m.Availability(); !available {
 		t.Fatalf("auto media dir root must be available, got %s %s", code, reason)
@@ -159,6 +162,7 @@ func TestAutoRootDerivationAndContainment(t *testing.T) {
 		MediaDirs: []string{missing}, ToolsStatus: &tools,
 	})
 	mNone.Start(context.Background())
+	waitStartupRecovery(t, mNone)
 	defer mNone.Close()
 	if available, code, reason := mNone.Availability(); available || code != CodeRootUnavailable ||
 		!strings.Contains(reason, "JAVSP_REPAIR_ROOT") {
@@ -182,6 +186,7 @@ func TestAutoRootDerivationAndContainment(t *testing.T) {
 		IndexedPaths: func() []string { return []string{filmPath, otherPath} },
 	})
 	mIndexed.Start(context.Background())
+	waitStartupRecovery(t, mIndexed)
 	defer mIndexed.Close()
 	if available, code, reason := mIndexed.Availability(); !available {
 		t.Fatalf("indexed fallback root must be available, got %s %s", code, reason)
@@ -208,6 +213,7 @@ func TestExplicitRootNotDirectoryReportsRootUnavailable(t *testing.T) {
 		DataDir: t.TempDir(), Root: rootFile, DeployGate: DeployGateAuto, ToolsStatus: &tools,
 	})
 	m.Start(context.Background())
+	waitStartupRecovery(t, m)
 	defer m.Close()
 	if available, code, _ := m.Availability(); available || code != CodeRootUnavailable {
 		t.Fatalf("explicit file root must report ROOT_UNAVAILABLE, got %v %s", available, code)
@@ -225,6 +231,7 @@ func TestNonLinuxPlatformUnsupportedReason(t *testing.T) {
 		DataDir: t.TempDir(), Root: root, DeployGate: DeployGateAuto, ToolsStatus: &tools,
 	})
 	m.Start(context.Background())
+	waitStartupRecovery(t, m)
 	defer m.Close()
 	if available, code, _ := m.Availability(); available || code != CodePlatformUnsupported {
 		t.Fatalf("non-Linux stub must report PLATFORM_UNSUPPORTED, got %v %s", available, code)

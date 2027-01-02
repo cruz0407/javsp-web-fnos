@@ -86,6 +86,7 @@ func TestCleanupActionDeletesRetainedBackupOfUnreplacedJob(t *testing.T) {
 			m, target, backup := seedReadyBackup(t, tc.status, tc.code)
 			ctx := context.Background()
 			m.Start(ctx)
+			waitStartupRecovery(t, m)
 			before := fileDigest(t, target)
 			detail, err := m.JobDetail(cleanupJobID)
 			if err != nil || !slices.Contains(detail.AllowedActions, "cleanup") || detail.Backup["can_cleanup"] != true || m.retainedBackupBytes() == 0 {

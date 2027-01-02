@@ -128,7 +128,7 @@ type fsOps struct {
 	createWorkDir     func(*LockedSource, string) (*WorkDir, error)
 	openWorkDir       func(*LockedSource, string) (*WorkDir, error)
 	copyFromSource    func(*LockedSource, *WorkDir, string, *RateBucket, func(int64)) (string, int64, error)
-	hashWorkFile      func(*WorkDir, string, *RateBucket, func(int64)) (string, int64, error)
+	hashWorkFile      func(context.Context, *WorkDir, string, *RateBucket, func(int64)) (string, int64, error)
 	statWorkFile      func(*WorkDir, string) (FileMeta, error)
 	fsyncWorkDir      func(*WorkDir) error
 	renameWork        func(*WorkDir, string, string, bool) error
@@ -279,14 +279,19 @@ func (fs *FileSystem) CopyFromSource(src *LockedSource, work *WorkDir, name stri
 	return fs.ops.copyFromSource(src, work, name, bucket, onBytes)
 }
 
-func (fs *FileSystem) HashWorkFile(work *WorkDir, name string, bucket *RateBucket, onBytes func(int64)) (string, int64, error) {
+// HashWorkFile digests one private work file. ctx cancels the read loop so
+// startup recovery and cleanup can abort promptly on Close.
+func (fs *FileSystem) HashWorkFile(ctx context.Context, work *WorkDir, name string, bucket *RateBucket, onBytes func(int64)) (string, int64, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if err := fs.ready(); err != nil {
 		return "", 0, err
 	}
 	if err := validWorkName(name, true); err != nil {
 		return "", 0, err
 	}
-	return fs.ops.hashWorkFile(work, name, bucket, onBytes)
+	return fs.ops.hashWorkFile(ctx, work, name, bucket, onBytes)
 }
 
 func (fs *FileSystem) StatWorkFile(work *WorkDir, name string) (FileMeta, error) {

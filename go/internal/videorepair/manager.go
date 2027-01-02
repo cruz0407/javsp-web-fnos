@@ -95,7 +95,16 @@ type Manager struct {
 	wg     sync.WaitGroup
 	wake   chan struct{}
 
+	// Startup lifecycle (358). Start is non-blocking: the initial tool check
+	// and recovery run in startupRecovery while recovering stays true (worker
+	// does not claim) and recoveryDone is closed once it finishes or Start
+	// returned early. Close cancels and waits via the context and wg.
+	recoveryDone chan struct{}
+	recoveryOnce sync.Once
+
 	mu           sync.Mutex
+	started      bool
+	recovering   bool
 	closed       bool
 	busyJobID    string
 	runCancel    context.CancelFunc
@@ -109,6 +118,9 @@ type Manager struct {
 	// cleanupHashSource is an optional test seam that overrides the whole-file
 	// target digest in cleanupJob; production leaves it nil.
 	cleanupHashSource func(context.Context, *LockedSource, *RateBucket, func(int64)) (string, int64, error)
+	// recoveryHashSource is an optional test seam that overrides the whole-file
+	// target digest in startup recovery; production leaves it nil.
+	recoveryHashSource func(context.Context, *LockedSource, *RateBucket, func(int64)) (string, int64, error)
 	// installedQuickCheck is an optional test seam replacing the ffprobe-based
 	// QuickCheck for post-install / recovery verification; production leaves
 	// it nil.
@@ -125,7 +137,7 @@ func NewManager(deps Deps) *Manager {
 	rootFS, root, rootSource := resolveRootFS(deps)
 	m := &Manager{
 		deps: deps, deployGate: gate, root: root, rootSource: rootSource,
-		clock: deps.Clock, wake: make(chan struct{}, 1),
+		clock: deps.Clock, wake: make(chan struct{}, 1), recoveryDone: make(chan struct{}),
 		progress: map[string]*JobProgress{}, previews: map[string]*PreviewRecord{},
 		refreshRetry: map[string]time.Time{},
 	}
@@ -147,11 +159,25 @@ func NewManager(deps Deps) *Manager {
 	return m
 }
 
-// Start runs recovery first (before any scan/claim), checks tools and starts
-// the single background queue worker.
+// Start is non-blocking (358): the initial tool check and startup recovery run
+// in a background goroutine so the HTTP server and /health can serve while a
+// large backup/target digest is still running. Until that goroutine finishes
+// Availability reports BUSY, the worker does not claim any job and Snapshot
+// reports queue.recovering=true; Close cancels the goroutine and waits for it.
 func (m *Manager) Start(ctx context.Context) {
+	m.mu.Lock()
+	if m.started {
+		m.mu.Unlock()
+		return
+	}
+	m.started = true
+	m.mu.Unlock()
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if m.store == nil {
 		m.setToolsStatus(ToolsStatus{Available: false, ReasonCode: CodeStoreUnavailable, Reason: "修复数据库不可用"})
+		m.finishRecovery()
 		return
 	}
 	if m.deployGate == DeployGateForceOff {
@@ -161,20 +187,70 @@ func (m *Manager) Start(ctx context.Context) {
 		m.setToolsStatus(ToolsStatus{Available: false, ReasonCode: CodeDeploymentDisabled,
 			Reason: "修复功能已被部署端强制禁用（JAVSP_REPAIR_ENABLED=0）"})
 		m.inspectPendingWithoutWrites()
+		m.finishRecovery()
 		m.wg.Add(1)
 		go m.workerLoop()
 		return
 	}
+	m.mu.Lock()
+	m.recovering = true
+	m.mu.Unlock()
 	if m.deps.ToolsStatus != nil {
+		// Explicit status injection (deployment/tests) needs no probe.
 		m.setToolsStatus(*m.deps.ToolsStatus)
-	} else {
-		checkCtx, cancel := context.WithTimeout(ctx, toolsStartCheckTimeout)
-		m.setToolsStatus(m.runToolsCheck(checkCtx))
-		cancel()
+	}
+	m.wg.Add(1)
+	go m.startupRecovery(ctx)
+}
+
+// startupRecovery runs the bounded tool check, then startup recovery (which
+// may read large files on the strict fallback path), and only starts the
+// queue worker after recovery has finished. The context is cancelled by Close.
+func (m *Manager) startupRecovery(caller context.Context) {
+	defer m.wg.Done()
+	ctx, cancel := context.WithCancel(m.ctx)
+	defer cancel()
+	stop := context.AfterFunc(caller, cancel)
+	defer stop()
+	defer m.finishRecovery()
+	if m.deps.ToolsStatus == nil {
+		m.toolsCheckMu.Lock()
+		checkCtx, checkCancel := context.WithTimeout(ctx, toolsStartCheckTimeout)
+		status := m.runToolsCheck(checkCtx)
+		checkCancel()
+		if ctx.Err() == nil {
+			m.setToolsStatus(status)
+		}
+		m.toolsCheckMu.Unlock()
+	}
+	if ctx.Err() != nil {
+		return
 	}
 	m.recoverCommitted(ctx)
+	if ctx.Err() != nil {
+		return
+	}
+	m.mu.Lock()
+	closed := m.closed
+	m.mu.Unlock()
+	if closed {
+		return
+	}
 	m.wg.Add(1)
 	go m.workerLoop()
+}
+
+func (m *Manager) finishRecovery() {
+	m.mu.Lock()
+	m.recovering = false
+	m.mu.Unlock()
+	m.recoveryOnce.Do(func() { close(m.recoveryDone) })
+}
+
+func (m *Manager) isRecovering() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.recovering
 }
 
 func (m *Manager) inspectPendingWithoutWrites() {
@@ -314,6 +390,9 @@ func (m *Manager) Availability() (bool, Code, string) {
 	}
 	if m.store == nil || m.storeErr != nil {
 		return false, CodeStoreUnavailable, "修复数据库不可用，需人工恢复"
+	}
+	if m.isRecovering() {
+		return false, CodeBusy, "启动恢复进行中，完成前不接收新任务"
 	}
 	m.refreshToolsIfNeeded()
 	tools := m.toolsSnapshot()
@@ -1202,6 +1281,12 @@ func (m *Manager) Snapshot(ctx context.Context, actorID, batchID, status, cursor
 	if limit <= 0 || limit > 100 {
 		limit = 30
 	}
+	// Sample recovering before Availability: the flag only transitions
+	// true -> false, so a request that observes recovering=false also gets an
+	// Availability verdict computed after recovery finished.
+	m.mu.Lock()
+	recovering := m.recovering
+	m.mu.Unlock()
 	available, code, reason := m.Availability()
 	tools := m.toolsSnapshot()
 	policy, _ := m.store.Policy()
@@ -1233,7 +1318,9 @@ func (m *Manager) Snapshot(ctx context.Context, actorID, batchID, status, cursor
 	recovery := append([]string(nil), m.recovery...)
 	m.mu.Unlock()
 	waitReason := ""
-	if !available {
+	if recovering {
+		waitReason = "启动恢复进行中，完成前不领取新任务"
+	} else if !available {
 		waitReason = reason
 	} else if !policy.Enabled {
 		waitReason = "修复队列未开启（等待管理员开启）"
@@ -1251,7 +1338,7 @@ func (m *Manager) Snapshot(ctx context.Context, actorID, batchID, status, cursor
 	queue := map[string]any{
 		"active": active, "busy_job_id": busy, "counts": queueCounts,
 		"wait_reason": waitReason, "window": policy.WindowDescription(),
-		"enabled": policy.Enabled, "recovery_notices": recovery,
+		"enabled": policy.Enabled, "recovering": recovering, "recovery_notices": recovery,
 		"free_bytes": freeBytes, "retained_bytes": retainedBytes,
 	}
 	return map[string]any{

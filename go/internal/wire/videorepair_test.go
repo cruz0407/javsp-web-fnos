@@ -75,6 +75,28 @@ func decodeRepairBody(t *testing.T, payload []byte) map[string]any {
 	return out
 }
 
+// waitRepairRecovery polls the repair root until the non-blocking Start (358)
+// finishes its background tools check and startup recovery.
+func waitRepairRecovery(t *testing.T, admin *testClient) map[string]any {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		resp, payload := admin.do(t, "GET", "/api/library/video-repairs", nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET root while waiting recovery = %d %s", resp.StatusCode, payload)
+		}
+		root := decodeRepairBody(t, payload)
+		queue, _ := root["queue"].(map[string]any)
+		if queue != nil && queue["recovering"] == false {
+			return root
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("repair startup recovery did not finish: %v", root)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 func TestVideoRepairAPIPermissionsCSRFAndClosedDefault(t *testing.T) {
 	// Explicit deployment kill switch: JAVSP_REPAIR_ENABLED=0 -> forced off.
 	t.Setenv("JAVSP_REPAIR_ENABLED", "0")
@@ -291,6 +313,8 @@ func TestVideoRepairAPIReportsRuntimeToolRecoveryAfterRecheck(t *testing.T) {
 	server := httptest.NewServer(app.Handler)
 	defer server.Close()
 	admin := login(t, server.URL)
+	// 358: Start is non-blocking; wait for the background startup check/recovery.
+	waitRepairRecovery(t, admin)
 
 	resp, payload := admin.do(t, "GET", "/api/library/video-repairs", nil)
 	if resp.StatusCode != http.StatusOK {

@@ -33,23 +33,24 @@ import (
 func (a *App) initVideoRepair() {
 	mediaDirs := a.repairMediaDirCandidates()
 	manager := videorepair.NewManager(videorepair.Deps{
-		DataDir:       a.Options.DataDir,
-		Root:          strings.TrimSpace(os.Getenv("JAVSP_REPAIR_ROOT")),
-		DeployGate:    videorepair.ParseDeployGate(os.Getenv("JAVSP_REPAIR_ENABLED")),
-		MediaDirs:     mediaDirs,
-		IndexedPaths:  a.repairIndexedVideoPaths,
-		Tools:         videorepair.ResolveToolPaths(),
+		DataDir:          a.Options.DataDir,
+		Root:             strings.TrimSpace(os.Getenv("JAVSP_REPAIR_ROOT")),
+		DeployGate:       videorepair.ParseDeployGate(os.Getenv("JAVSP_REPAIR_ENABLED")),
+		MediaDirs:        mediaDirs,
+		IndexedPaths:     a.repairIndexedVideoPaths,
+		Tools:            videorepair.ResolveToolPaths(),
 		ResolveFilm:      a.repairResolveFilm,
 		RefreshTarget:    a.repairRefreshTarget,
 		ReconcilePreview: a.repairReconcilePreview,
 		WaitForScan:      a.repairWaitForScan,
-		AcquireRepair: a.repairAcquireRepairLease,
+		AcquireRepair:    a.repairAcquireRepairLease,
 	})
 	manager.Start(context.Background())
 	a.VideoRepair = manager
 	// App.Close runs closers in reverse order, so this runs first: stop taking
-	// work, finish/abort the critical section, close the repair DB, then close
-	// VideoCompat and the task stores.
+	// work, cancel/wait for any background startup recovery, close the repair
+	// DB, then close VideoCompat and the task stores. Start is non-blocking
+	// (358): recovery and the initial tools check continue in the background.
 	a.closers = append(a.closers, manager.Close)
 }
 

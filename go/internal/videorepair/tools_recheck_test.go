@@ -74,6 +74,7 @@ func TestToolsRuntimeRecheckRecoversAfterStartupTransientFailure(t *testing.T) {
 		return toolsOKStatus()
 	})
 	m.Start(context.Background())
+	waitStartupRecovery(t, m)
 	if got := calls.Load(); got != 1 {
 		t.Fatalf("startup CheckTools calls = %d, want 1", got)
 	}
@@ -115,6 +116,7 @@ func TestToolsRuntimeRecheckPersistentFailureBacksOff(t *testing.T) {
 		return failure
 	})
 	m.Start(context.Background())
+	waitStartupRecovery(t, m)
 	if calls.Load() != 1 {
 		t.Fatalf("startup calls = %d, want 1", calls.Load())
 	}
@@ -169,6 +171,7 @@ func TestToolsRuntimeRecheckConcurrentSingleFlight(t *testing.T) {
 		return toolsOKStatus()
 	})
 	m.Start(context.Background())
+	waitStartupRecovery(t, m)
 	if calls.Load() != 1 {
 		t.Fatalf("startup calls = %d, want 1", calls.Load())
 	}
@@ -221,6 +224,7 @@ func TestToolsRuntimeRecheckSuccessTTLAndDegrade(t *testing.T) {
 		return failure
 	})
 	m.Start(context.Background())
+	waitStartupRecovery(t, m)
 	if available, code, reason := m.Availability(); !available || code != "" || reason != "" {
 		t.Fatalf("startup availability = %v %s %s", available, code, reason)
 	}
@@ -262,6 +266,7 @@ func TestToolsRuntimeRecheckBeforePreflight(t *testing.T) {
 		return toolsOKStatus()
 	})
 	m.Start(context.Background())
+	waitStartupRecovery(t, m)
 	clock.Advance(toolsFailureBackoff)
 	_, err := m.Preview(context.Background(), "admin", PreviewRequest{FilmIDs: []string{"film-1"}, Order: "selected"})
 	if calls.Load() != 2 {
@@ -285,6 +290,7 @@ func TestToolsRuntimeRecheckSkippedWhenDeploymentDisabled(t *testing.T) {
 	})
 	t.Cleanup(m.Close)
 	m.Start(context.Background())
+	waitStartupRecovery(t, m)
 	clock.Advance(toolsSuccessTTL * 2)
 	if available, code, _ := m.Availability(); available || code != CodeDeploymentDisabled {
 		t.Fatalf("kill switch availability = %v %s", available, code)

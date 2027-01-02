@@ -165,13 +165,16 @@ func sandboxOps(root string) fsOps {
 		cleanup = false
 		return sha, size, nil
 	}
-	hashWorkFile := func(work *WorkDir, name string, bucket *RateBucket, onBytes func(int64)) (string, int64, error) {
+	hashWorkFile := func(ctx context.Context, work *WorkDir, name string, bucket *RateBucket, onBytes func(int64)) (string, int64, error) {
+		if ctx == nil {
+			ctx = context.Background()
+		}
 		f, err := os.Open(filepath.Join(work.Path, name))
 		if err != nil {
 			return "", 0, failf(CodeBackupFailed, "无法打开受保护文件")
 		}
 		defer f.Close()
-		sha, size, cerr := copyReaderToFile(context.Background(), f, func([]byte) error { return nil }, bucket, onBytes)
+		sha, size, cerr := copyReaderToFile(ctx, f, func([]byte) error { return nil }, bucket, onBytes)
 		if cerr != nil {
 			return "", 0, cerr
 		}

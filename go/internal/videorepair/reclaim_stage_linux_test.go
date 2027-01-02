@@ -248,7 +248,7 @@ func TestLinuxReclaimStages(t *testing.T) {
 		t.Fatal(err)
 	}
 	partialBefore := book.count(partial.Ino)
-	rereadSHA, rereadSize, err := ops.hashWorkFile(work, "original.partial", nil, nil)
+	rereadSHA, rereadSize, err := ops.hashWorkFile(context.Background(), work, "original.partial", nil, nil)
 	if err != nil || rereadSHA != sha || rereadSize != size {
 		t.Fatalf("backup reread: sha=%s size=%d err=%v", rereadSHA, rereadSize, err)
 	}
@@ -270,7 +270,7 @@ func TestLinuxReclaimStages(t *testing.T) {
 		t.Fatal(err)
 	}
 	candBefore := book.count(candMeta.Ino)
-	if _, _, err := ops.hashWorkFile(work, "candidate.part", nil, nil); err != nil {
+	if _, _, err := ops.hashWorkFile(context.Background(), work, "candidate.part", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if book.count(candMeta.Ino) != candBefore+1 {
@@ -439,13 +439,13 @@ func TestLinuxReclaimAdviceFailureIsAdvisory(t *testing.T) {
 	if err != nil || sha != sha256Text(original) {
 		t.Fatalf("copyFromSource with failing advice: %s %v", sha, err)
 	}
-	if _, _, err := ops.hashWorkFile(work, "original.partial", nil, nil); err != nil {
+	if _, _, err := ops.hashWorkFile(context.Background(), work, "original.partial", nil, nil); err != nil {
 		t.Fatalf("backup hash with failing advice: %v", err)
 	}
 	if err := ops.renameWork(work, "original.partial", "original.bak", true); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := ops.hashWorkFile(work, "candidate.part", nil, nil); err != nil {
+	if _, _, err := ops.hashWorkFile(context.Background(), work, "candidate.part", nil, nil); err != nil {
 		t.Fatalf("candidate hash with failing advice: %v", err)
 	}
 	ops.releaseWorkPages(work, "original.bak")

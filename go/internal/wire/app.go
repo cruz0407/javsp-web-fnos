@@ -554,11 +554,6 @@ func New(opts Options) (*App, error) {
 	// requests.
 	app.SystemUpdate = sysupdate.NewFromEnv(systemUpdateVersion(opts), sysupdate.RevisionFromEnv())
 
-	// Guarded ctts repair manager (item 324/325/326). Starts after the index
-	// and compatibility cache exist; its closer is appended last so it stops
-	// the worker and closes the repair DB before VideoCompat/index close.
-	app.initVideoRepair()
-
 	// Outer mux: wired A4/A2/A3 routes first, then the complete httpsrv handler
 	// (its own mux with 501 stubs + SPA fallback) as the catch-all.
 	app.routes = map[string]httpsrv.Route{}
@@ -619,6 +614,15 @@ func New(opts Options) (*App, error) {
 		app.Handler = maintenanceHandler(app.Handler)
 		return app, nil
 	}
+
+	// Guarded ctts repair manager (item 324/325/326). Wired only after the HTTP
+	// handler/routes are assembled and outside maintenance mode; Manager.Start
+	// is non-blocking (358) so the tools check and startup recovery (including
+	// any large whole-file digest) run in the background while /health and the
+	// API already serve. Its closer is appended here so Close stops the worker,
+	// cancels/waits for recovery and closes the repair DB before VideoCompat and
+	// the task stores close.
+	app.initVideoRepair()
 
 	// A2 startup recovery (py-final server.py:132 recover_interrupted_tasks):
 	// requeue queued/running tasks before serving; terminal/cancelled rows stay
