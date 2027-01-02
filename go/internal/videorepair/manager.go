@@ -44,6 +44,11 @@ type Deps struct {
 	// RefreshTarget forces a fresh Analyze of the replaced path, updates all
 	// aliases in the 322 SQLite cache and returns the persisted verdict.
 	RefreshTarget func(ctx context.Context, filmID, targetPath string) (*RefreshResult, error)
+	// ReconcilePreview re-binds an owned generated preview state to the
+	// verified installed file identity after a successful in-place repair
+	// (size/mtime changed, same path). Best effort; it never regenerates,
+	// deletes or edits preview.jpg.
+	ReconcilePreview func(ctx context.Context, filmID, targetPath string, size, mtimeNS int64) error
 	// WaitForScan coordinates with the 322 single-flight scan (fair ordering).
 	WaitForScan func(ctx context.Context) error
 	// AcquireRepair obtains the shared scan/repair lease before a job claims
@@ -104,6 +109,10 @@ type Manager struct {
 	// cleanupHashSource is an optional test seam that overrides the whole-file
 	// target digest in cleanupJob; production leaves it nil.
 	cleanupHashSource func(context.Context, *LockedSource, *RateBucket, func(int64)) (string, int64, error)
+	// installedQuickCheck is an optional test seam replacing the ffprobe-based
+	// QuickCheck for post-install / recovery verification; production leaves
+	// it nil.
+	installedQuickCheck func(ctx context.Context, plan *Plan, targetSrc *LockedSource) (*Checks, error)
 }
 
 // NewManager constructs the service, opens the store and prepares the

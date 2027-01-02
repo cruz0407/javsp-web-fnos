@@ -39,9 +39,10 @@ func (a *App) initVideoRepair() {
 		MediaDirs:     mediaDirs,
 		IndexedPaths:  a.repairIndexedVideoPaths,
 		Tools:         videorepair.ResolveToolPaths(),
-		ResolveFilm:   a.repairResolveFilm,
-		RefreshTarget: a.repairRefreshTarget,
-		WaitForScan:   a.repairWaitForScan,
+		ResolveFilm:      a.repairResolveFilm,
+		RefreshTarget:    a.repairRefreshTarget,
+		ReconcilePreview: a.repairReconcilePreview,
+		WaitForScan:      a.repairWaitForScan,
 		AcquireRepair: a.repairAcquireRepairLease,
 	})
 	manager.Start(context.Background())
@@ -174,6 +175,20 @@ func (a *App) repairRefreshTarget(ctx context.Context, filmID, targetPath string
 		State: entry.Result.State, MissingCtts: entry.Result.MissingCtts, Risk: entry.Result.Risk,
 		FilmIDs: ids, Size: entry.Size, MTimeNS: entry.MTimeNS,
 	}, nil
+}
+
+// repairReconcilePreview re-binds an owned generated preview state to the
+// verified repaired file identity so the detail page keeps serving the existing
+// preview.jpg without regenerating it (356). It only updates a generated
+// preview whose digest still matches the file and whose recorded source path is
+// the repaired video; manual previews, unknown states and ordinary external
+// content changes keep their original stale/missing behaviour.
+func (a *App) repairReconcilePreview(ctx context.Context, filmID, targetPath string, size, mtimeNS int64) error {
+	if a.Artwork == nil {
+		return nil
+	}
+	a.Artwork.ReconcileRepairedVideoPreviewSource(targetPath, size, mtimeNS)
+	return nil
 }
 
 // repairWaitForScan waits for the single-flight compatibility scan to finish

@@ -34,6 +34,17 @@ func metaFromSourceStat(stat SourceStat, sha string) FileMeta {
 		CTimeNS: stat.CTimeNS, Mode: stat.Mode, UID: stat.UID, GID: stat.GID, Nlink: stat.Nlink, SHA256: sha}
 }
 
+// sameInstalledFileMeta compares the stable identity/metadata fields of an
+// installed target snapshot. CTimeNS is deliberately excluded: a read-only
+// access (ffprobe, QuickCheck, fnOS trim ACL first-access hooks) can refresh
+// ctime/atime without touching the file. Every field that only changes through
+// a content, permission, ownership, link or rename mutation stays strict.
+func sameInstalledFileMeta(actual, expected FileMeta) bool {
+	return actual.Dev == expected.Dev && actual.Ino == expected.Ino && actual.Size == expected.Size &&
+		actual.MTimeNS == expected.MTimeNS && actual.Mode == expected.Mode &&
+		actual.UID == expected.UID && actual.GID == expected.GID && actual.Nlink == expected.Nlink
+}
+
 const repairDirName = ".javsp-repair"
 
 func privateBackup(meta FileMeta, source SourceStat) bool {
@@ -44,6 +55,21 @@ func privateBackup(meta FileMeta, source SourceStat) bool {
 		return true
 	} // non-production test sandbox
 	return meta.Dev == source.Dev && meta.Ino != 0 && meta.Ino != source.Ino &&
+		meta.Nlink == 1 && meta.Mode&07777 == 0600 && meta.UID == uint32(os.Geteuid())
+}
+
+// privateInstalledBackup verifies that a retained original backup is still a
+// private single-link 0600 copy on its own inode beside the installed target.
+// Unlike privateBackup it does not compare sizes, because the original and the
+// repaired output legitimately have different sizes.
+func privateInstalledBackup(meta FileMeta, target SourceStat) bool {
+	if meta.Size <= 0 {
+		return false
+	}
+	if runtime.GOOS != "linux" {
+		return true
+	} // non-production test sandbox
+	return meta.Dev == target.Dev && meta.Ino != 0 && meta.Ino != target.Ino &&
 		meta.Nlink == 1 && meta.Mode&07777 == 0600 && meta.UID == uint32(os.Geteuid())
 }
 
@@ -119,6 +145,10 @@ type fsOps struct {
 	syncDirs          func(*LockedSource, *WorkDir) error
 	closeWorkDir      func(*WorkDir)
 	verifyParent      func(*LockedSource) error
+	// verifyInstalledParent is the post-install variant of verifyParent: it
+	// keeps every stable identity field and xattr strict but tolerates
+	// read-induced ctime/atime refreshes on the installed official path.
+	verifyInstalledParent func(*LockedSource) error
 }
 
 // NewFileSystem builds the platform file transaction layer for an explicit
@@ -388,6 +418,24 @@ func (fs *FileSystem) VerifyParent(src *LockedSource) error {
 	}
 	if fs.ops.verifyParent != nil {
 		return fs.ops.verifyParent(src)
+	}
+	return nil
+}
+
+// VerifyInstalledParent re-checks the official directory entry of an already
+// installed target after a read-only post-install check (ffprobe/QuickCheck).
+// A read may refresh access metadata on some NAS filesystems (fnOS trim ACL or
+// vendor hooks), which moves ctime without changing identity. This variant
+// therefore compares every stable field (dev/ino/size/mtime/mode/uid/gid/
+// nlink) and re-reads the extended attributes from the locked fd, but never
+// treats a ctime/atime move as SOURCE_CHANGED. VerifyParent stays strict and
+// keeps protecting the pre-replace source.
+func (fs *FileSystem) VerifyInstalledParent(src *LockedSource) error {
+	if err := fs.ready(); err != nil {
+		return err
+	}
+	if fs.ops.verifyInstalledParent != nil {
+		return fs.ops.verifyInstalledParent(src)
 	}
 	return nil
 }

@@ -729,8 +729,7 @@ func (m *Manager) postReplace(ctx context.Context, job *JobRecord, commit *Commi
 	}
 	defer m.fs.Release(targetSrc)
 	targetMeta, err := m.fs.StatTarget(targetSrc)
-	if err != nil || !sameReplacedIdentity(targetMeta, outputMeta) ||
-		targetMeta.Mode != outputMeta.Mode || targetMeta.UID != outputMeta.UID || targetMeta.GID != outputMeta.GID ||
+	if err != nil || !sameInstalledFileMeta(targetMeta, outputMeta) ||
 		!maps.EqualFunc(targetSrc.xattrs, work.Source.xattrs, bytes.Equal) {
 		m.finishJob(jobID, "needs_attention", map[string]any{
 			"error_code": string(CodeSourceChanged), "error_detail": "正式路径身份与已安装候选不一致，原片备份仍在",
@@ -739,9 +738,13 @@ func (m *Manager) postReplace(ctx context.Context, job *JobRecord, commit *Commi
 		*keepBackup = true
 		return
 	}
-	checksPost, verr := m.runner.QuickCheck(ctx, plan, &Candidate{Path: targetSrc.Path, Size: outputMeta.Size}, targetSrc.File)
+	checksPost, verr := m.quickCheckInstalled(ctx, plan, targetSrc)
 	if verr == nil {
-		verr = m.fs.VerifyParent(targetSrc)
+		// QuickCheck is read-only, but a read can still refresh ctime/atime on
+		// NAS filesystems (fnOS trim ACL / vendor hooks). Re-bind the official
+		// path to the installed output on every stable identity field plus a
+		// fresh xattr readback instead of failing on a ctime-only move.
+		verr = m.verifyInstalledAfterRead(targetSrc, outputMeta, targetMeta)
 	}
 	if verr != nil {
 		code := CodeOf(verr)
@@ -785,6 +788,9 @@ func (m *Manager) postReplace(ctx context.Context, job *JobRecord, commit *Commi
 		return
 	}
 	_ = m.store.UpdateCommit(jobID, map[string]any{"refreshed_at": m.clock().UTC().Format(time.RFC3339)})
+	// 356: an owned generated preview.jpg stays valid after an in-place repair;
+	// re-bind its state record to the verified target (best effort only).
+	m.reconcilePreviewSource(job, targetSrc, targetMeta)
 
 	// Optional explicit playback confirmation gate (325 require_playback).
 	snapshot := m.batchSnapshot(job)
@@ -820,6 +826,45 @@ func sameReplacedIdentity(actual, expected FileMeta) bool {
 		return false
 	}
 	return actual.MTimeNS == expected.MTimeNS
+}
+
+// quickCheckInstalled runs the read-only post-install structure check against
+// the locked installed fd. installedQuickCheck is an optional test seam;
+// production uses the real ffprobe-backed QuickCheck.
+func (m *Manager) quickCheckInstalled(ctx context.Context, plan *Plan, targetSrc *LockedSource) (*Checks, error) {
+	if m.installedQuickCheck != nil {
+		return m.installedQuickCheck(ctx, plan, targetSrc)
+	}
+	return m.runner.QuickCheck(ctx, plan, &Candidate{Path: targetSrc.Path, Size: targetSrc.Stat.Size}, targetSrc.File)
+}
+
+// verifyInstalledAfterRead re-proves that the official path still resolves to
+// the installed output after a read-only QuickCheck. VerifyInstalledParent keeps
+// dev/ino/size/mtime/mode/uid/gid/nlink and the extended attributes strict
+// while tolerating read-induced ctime/atime refreshes; the fresh stat is then
+// compared with both installed snapshots.
+func (m *Manager) verifyInstalledAfterRead(targetSrc *LockedSource, outputMeta, targetMeta FileMeta) error {
+	if err := m.fs.VerifyInstalledParent(targetSrc); err != nil {
+		return err
+	}
+	now, err := m.fs.StatTarget(targetSrc)
+	if err != nil {
+		return err
+	}
+	if !sameInstalledFileMeta(now, outputMeta) || !sameInstalledFileMeta(now, targetMeta) {
+		return failf(CodeSourceChanged, "正式路径身份与已安装候选不一致")
+	}
+	return nil
+}
+
+// reconcilePreviewSource notifies the artwork layer that a verified in-place
+// replacement finished, so an owned generated preview state can be re-bound to
+// the new file identity without regenerating preview.jpg. Best effort only.
+func (m *Manager) reconcilePreviewSource(job *JobRecord, targetSrc *LockedSource, targetMeta FileMeta) {
+	if m.deps.ReconcilePreview == nil || job == nil || targetSrc == nil {
+		return
+	}
+	_ = m.deps.ReconcilePreview(context.Background(), job.FilmID, targetSrc.Path, targetMeta.Size, targetMeta.MTimeNS)
 }
 
 func (m *Manager) resolveOfficialTarget(ctx context.Context, job *JobRecord) (*LockedSource, error) {
@@ -946,7 +991,7 @@ func (m *Manager) finalizeInstalled(ctx context.Context, job *JobRecord) {
 	}
 	defer m.fs.Release(targetSrc)
 	targetMeta, err := m.fs.StatTarget(targetSrc)
-	if err != nil || !sameReplacedIdentity(targetMeta, outputMeta) {
+	if err != nil || !sameInstalledFileMeta(targetMeta, outputMeta) {
 		m.finishJob(job.ID, "needs_attention", map[string]any{"error_code": string(CodeSourceChanged), "error_detail": "正式文件身份已变化，原片备份仍在"})
 		return
 	}
@@ -960,6 +1005,7 @@ func (m *Manager) finalizeInstalled(ctx context.Context, job *JobRecord) {
 		return
 	}
 	_ = m.store.UpdateCommit(job.ID, map[string]any{"refreshed_at": m.clock().UTC().Format(time.RFC3339)})
+	m.reconcilePreviewSource(job, targetSrc, targetMeta)
 	job.AwaitingPlayback = false
 	m.cleanupDecision(ctx, job, work, targetSrc, targetMeta, outputMeta, backupMeta, &plan, true, &keepBackup)
 }
@@ -998,9 +1044,22 @@ func (m *Manager) cleanupDecision(ctx context.Context, job *JobRecord, work *Wor
 		m.finishJob(jobID, "success_retained", map[string]any{"error_code": "", "error_detail": ""})
 		return
 	}
+	// 357: a quick structural proof is eligible for the existing
+	// intent+unlink cleanup path as well, because target identity, the private
+	// backup identity and the persisted ledger are all re-verified below
+	// before the intent write; no full decode or second whole-file digest is
+	// required. Any other/incomplete evidence retains the backup.
 	var proof Checks
-	if json.Unmarshal([]byte(commit.ChecksJSON), &proof) != nil || proof.Quick || !proof.Passed || !proof.VideoPayloadOK || !proof.AudioPayloadOK || proof.DecodedFrames <= 0 {
-		m.finishJob(jobID, "success_retained", map[string]any{"error_code": "", "error_detail": "快速校验通过，未执行全片解码；原片备份已保留，可手动复核清理"})
+	if json.Unmarshal([]byte(commit.ChecksJSON), &proof) != nil || proof.CheckVersion != CurrentCheckVersion {
+		m.finishJob(jobID, "success_retained", map[string]any{"error_code": "", "error_detail": "复验证据缺失，保留原片备份待核"})
+		m.event(jobID, "", "cleanup", "retained", 0, 0)
+		return
+	}
+	fullProof := !proof.Quick && proof.Passed && proof.VideoPayloadOK && proof.AudioPayloadOK && proof.DecodedFrames > 0
+	quickProof := proof.Quick && proof.Passed && proof.StructureOK && proof.CandidateHasCtts &&
+		proof.CttsHasNonzero && proof.AudioParamsOK && proof.CandidateSize > 0 && proof.CandidateSize == targetMeta.Size
+	if !fullProof && !quickProof {
+		m.finishJob(jobID, "success_retained", map[string]any{"error_code": "", "error_detail": "快速校验证据不完整或未通过；原片备份已保留"})
 		m.event(jobID, "", "cleanup", "retained", 0, 0)
 		return
 	}
@@ -1013,7 +1072,8 @@ func (m *Manager) cleanupDecision(ctx context.Context, job *JobRecord, work *Wor
 		m.event(jobID, "", "cleanup", "retained", 0, 0)
 		return
 	}
-	if commit.Phase != "verified_installed" || commit.PostCheckedAt == "" || commit.CheckVersion != CurrentCheckVersion {
+	if commit.Phase != "verified_installed" || commit.PostCheckedAt == "" || commit.CheckVersion != CurrentCheckVersion ||
+		!isSHA256Hex(commit.OutputSHA256) || !isSHA256Hex(commit.OriginalSHA256) {
 		m.finishJob(jobID, "success_retained", map[string]any{"error_code": "", "error_detail": "复验证据不完整，保留原片备份待核"})
 		return
 	}
@@ -1023,13 +1083,19 @@ func (m *Manager) cleanupDecision(ctx context.Context, job *JobRecord, work *Wor
 		return
 	}
 	targetNow, terr := m.fs.StatTarget(targetSrc)
-	if terr != nil || !sameReplacedIdentity(targetNow, outputMeta) {
+	if terr != nil || !sameInstalledFileMeta(targetNow, outputMeta) || !sameInstalledFileMeta(targetMeta, outputMeta) {
+		m.finishJob(jobID, "success_retained", map[string]any{"error_code": "", "error_detail": "目标身份已变化，保留原片备份待核"})
+		return
+	}
+	// Re-read the locked target's attributes/xattrs (and tolerate only a
+	// read-induced ctime move) before authorizing the unlink intent.
+	if err := m.fs.VerifyInstalledParent(targetSrc); err != nil {
 		m.finishJob(jobID, "success_retained", map[string]any{"error_code": "", "error_detail": "目标身份已变化，保留原片备份待核"})
 		return
 	}
 	backupNow, berr := m.fs.StatWorkFile(work, "original.bak")
-	if berr != nil || backupNow.Dev != backupMeta.Dev || backupNow.Ino != backupMeta.Ino ||
-		backupNow.Size != backupMeta.Size || backupNow.MTimeNS != backupMeta.MTimeNS || backupNow.CTimeNS != backupMeta.CTimeNS {
+	if berr != nil || !sameInstalledFileMeta(backupNow, backupMeta) || backupNow.CTimeNS != backupMeta.CTimeNS ||
+		!privateInstalledBackup(backupNow, targetSrc.Stat) {
 		m.finishJob(jobID, "success_retained", map[string]any{"error_code": "", "error_detail": "备份身份与验收记录不一致，保留待核"})
 		return
 	}
@@ -1540,9 +1606,18 @@ func (m *Manager) recoverCommit(ctx context.Context, commit *CommitRecord, notic
 		return
 	}
 	// Terminal states with no pending cleanup intent need no media action.
+	// 356: a needs_attention commit that already reached the installed path is
+	// still reconciled read-only so a false post-verify rejection does not force
+	// a manual restore + rebuild.
+	installedPhase := commit.Phase == "installed" || commit.Phase == "post_verified" || commit.Phase == "verified_installed"
+	reconcileInstalled := job.Status == "needs_attention" && installedPhase
 	switch job.Status {
-	case "success", "success_retained", "rolled_back", "cleanup_failed", "cleanup_unknown", "needs_attention":
+	case "success", "success_retained", "rolled_back", "cleanup_failed", "cleanup_unknown":
 		if commit.Phase != "cleanup_intent" && commit.Phase != "restore_intent" {
+			return
+		}
+	case "needs_attention":
+		if !reconcileInstalled && commit.Phase != "cleanup_intent" && commit.Phase != "restore_intent" {
 			return
 		}
 	case "skipped", "cancelled", "failed", "interrupted":
@@ -1600,10 +1675,11 @@ func (m *Manager) recoverCommit(ctx context.Context, commit *CommitRecord, notic
 	work, werr := m.fs.OpenWorkDir(targetSrc, workID)
 	backupExists := false
 	backupValid := false
-	var recoveredBackup FileMeta
+	var backupNow, recoveredBackup FileMeta
 	if werr == nil {
 		if meta, berr := m.fs.StatWorkFile(work, "original.bak"); berr == nil {
 			backupExists = true
+			backupNow = meta
 			var savedMeta FileMeta
 			_ = json.Unmarshal([]byte(commit.BackupMeta), &savedMeta)
 			sha, size, herr := m.fs.HashWorkFile(work, "original.bak", nil, nil)
@@ -1702,41 +1778,18 @@ func (m *Manager) recoverCommit(ctx context.Context, commit *CommitRecord, notic
 		if work != nil {
 			m.cleanupWorkTemps(work)
 		}
+		if reconcileInstalled {
+			m.reconcileInstalledCommit(ctx, job, commit, targetSrc, work, targetSHA, backupNow, backupValid, notice, now)
+			return
+		}
 		if targetSHA == commit.OutputSHA256 && backupValid {
-			// Re-verify and refresh (no re-conversion, no automatic deletion).
-			var plan Plan
-			planOK := commit.PlanJSON != "" && json.Unmarshal([]byte(commit.PlanJSON), &plan) == nil
-			postOK := false
-			var checks *Checks
-			if planOK {
-				checks, herr = m.runner.QuickCheck(ctx, &plan, &Candidate{Path: targetSrc.Path, Size: targetSrc.Stat.Size}, targetSrc.File)
-				if herr == nil && checks != nil && checks.Passed {
-					postOK = true
-				}
-			}
-			if postOK {
-				_ = m.store.UpdateCommit(commit.JobID, map[string]any{
-					"phase": "verified_installed", "checks_json": mustJSON(checks), "postchecked_at": now, "check_version": CurrentCheckVersion,
-				})
-				_, _ = m.store.UpdateJob(commit.JobID, map[string]any{"checks_json": mustJSON(checks)})
-				refreshed := false
-				if m.deps.RefreshTarget != nil {
-					if res, rerr := m.deps.RefreshTarget(ctx, job.FilmID, targetSrc.Path); rerr == nil && res != nil &&
-						res.State == "ok" && !res.MissingCtts && !res.Risk {
-						refreshed = true
-						_ = m.store.UpdateCommit(commit.JobID, map[string]any{"refreshed_at": now})
-					}
-				}
-				status := "success_retained"
-				detail := "重启恢复：复验通过，备份保留待管理员处理"
-				if !refreshed {
-					status = "refresh_pending"
-					detail = "重启恢复：复验通过，兼容性缓存待刷新"
-				}
-				_, _ = m.store.UpdateJob(commit.JobID, map[string]any{
-					"status": status, "error_code": "", "error_detail": detail, "finished_at": now,
-				})
-				notice("任务 %s 重启恢复：正式文件复验通过（未自动删除备份）", job.ID)
+			// Re-prove the installed target read-only, then refresh; the cleanup
+			// policy decides whether the quick evidence authorizes deleting the
+			// retained original backup.
+			checks, plan, targetMeta, _, eerr := m.installedEvidence(ctx, commit, targetSrc, work, targetSHA, backupNow, backupValid)
+			if eerr == nil {
+				m.finishRecoveredInstalled(ctx, job, commit, targetSrc, work, targetMeta, checks, plan, now)
+				notice("任务 %s 重启恢复：正式文件复验通过", job.ID)
 				return
 			}
 			_ = m.store.UpdateCommit(commit.JobID, map[string]any{"phase": "needs_attention"})
@@ -1759,6 +1812,132 @@ func (m *Manager) recoverCommit(ctx context.Context, commit *CommitRecord, notic
 		})
 		notice("提交 %s 目标或备份不一致，需人工复核", commit.JobID)
 	}
+}
+
+// installedEvidence re-proves a commit whose target already reached the
+// installed output, without rebuilding, replacing or deleting anything: the
+// locked target must still hash to the recorded output, its stable identity
+// fields must match OutputMeta (only ctime/atime may have moved on read), the
+// private original backup must match BackupMeta and the recorded original
+// digest, and the read-only QuickCheck must pass. retryable is true only when
+// an environment/tool failure prevented the check from running, so a later
+// startup may succeed.
+func (m *Manager) installedEvidence(ctx context.Context, commit *CommitRecord, targetSrc *LockedSource, work *WorkDir, targetSHA string, backupNow FileMeta, backupValid bool) (*Checks, *Plan, FileMeta, bool, error) {
+	if !isSHA256Hex(commit.OutputSHA256) || targetSHA != commit.OutputSHA256 {
+		return nil, nil, FileMeta{}, false, failf(CodeSourceChanged, "目标摘要与已安装记录不一致")
+	}
+	var outputMeta, backupMeta FileMeta
+	if json.Unmarshal([]byte(commit.OutputMeta), &outputMeta) != nil || outputMeta.Size <= 0 {
+		return nil, nil, FileMeta{}, false, failf(CodeRecoveryRequired, "缺少已安装目标身份记录")
+	}
+	targetMeta, err := m.fs.StatTarget(targetSrc)
+	if err != nil {
+		return nil, nil, FileMeta{}, true, err
+	}
+	if !sameInstalledFileMeta(targetMeta, outputMeta) {
+		return nil, nil, FileMeta{}, false, failf(CodeSourceChanged, "正式文件身份已变化")
+	}
+	if json.Unmarshal([]byte(commit.BackupMeta), &backupMeta) != nil || backupMeta.Size <= 0 {
+		return nil, nil, FileMeta{}, false, failf(CodeRecoveryRequired, "缺少原片备份身份记录")
+	}
+	if work == nil || !backupValid || !isSHA256Hex(commit.OriginalSHA256) ||
+		(backupMeta.SHA256 != "" && backupMeta.SHA256 != commit.OriginalSHA256) ||
+		!sameInstalledFileMeta(backupNow, backupMeta) || !privateInstalledBackup(backupNow, targetSrc.Stat) {
+		return nil, nil, FileMeta{}, false, failf(CodeBackupFailed, "原片备份身份或摘要不一致")
+	}
+	if backupNow.Ino != 0 && backupNow.Dev == targetMeta.Dev && backupNow.Ino == targetMeta.Ino {
+		return nil, nil, FileMeta{}, false, failf(CodeConflict, "备份与目标指向同一 inode")
+	}
+	var plan Plan
+	if commit.PlanJSON == "" || json.Unmarshal([]byte(commit.PlanJSON), &plan) != nil {
+		return nil, nil, FileMeta{}, false, failf(CodeRecoveryRequired, "缺少源侧基准")
+	}
+	checks, cerr := m.quickCheckInstalled(ctx, &plan, targetSrc)
+	if cerr != nil {
+		return checks, &plan, targetMeta, !isExplicitOutputError(CodeOf(cerr)), cerr
+	}
+	if checks == nil || !checks.Passed || checks.CheckVersion != CurrentCheckVersion || !checks.StructureOK ||
+		!checks.CandidateHasCtts || !checks.CttsHasNonzero || !checks.AudioParamsOK || checks.CandidateSize != targetMeta.Size {
+		return checks, &plan, targetMeta, false, failf(CodeCorrupt, "复验证据不完整")
+	}
+	return checks, &plan, targetMeta, false, nil
+}
+
+// finishRecoveredInstalled persists verified_installed evidence, refreshes the
+// 322 cache and applies the 357 cleanup policy. It never rebuilds or replaces
+// the installed output. When the policy allows, the existing cleanup_intent ->
+// DeleteBackup -> cleaned path removes original.bak using the verified identity
+// evidence; otherwise (policy off, require_playback, cancel, any failure) the
+// backup is retained.
+func (m *Manager) finishRecoveredInstalled(ctx context.Context, job *JobRecord, commit *CommitRecord, targetSrc *LockedSource, work *WorkDir, targetMeta FileMeta, checks *Checks, plan *Plan, now string) {
+	jobID := commit.JobID
+	var outputMeta, backupMeta FileMeta
+	_ = json.Unmarshal([]byte(commit.OutputMeta), &outputMeta)
+	_ = json.Unmarshal([]byte(commit.BackupMeta), &backupMeta)
+	checksRaw := mustJSON(checks)
+	if err := m.store.UpdateCommit(jobID, map[string]any{
+		"phase": "verified_installed", "checks_json": checksRaw, "postchecked_at": now, "check_version": CurrentCheckVersion,
+	}); err != nil {
+		_, _ = m.store.UpdateJob(jobID, map[string]any{
+			"status": "needs_attention", "error_code": string(CodeStoreUnavailable), "error_detail": "重启恢复：复验证据落库失败，原片备份仍在",
+		})
+		return
+	}
+	_, _ = m.store.UpdateJob(jobID, map[string]any{"checks_json": checksRaw})
+	job.ChecksJSON = checksRaw
+	if ok, detail := m.refreshCompatibility(ctx, job, targetSrc, targetMeta); !ok {
+		_, _ = m.store.UpdateJob(jobID, map[string]any{
+			"status": "refresh_pending", "error_code": string(CodeRefreshPending), "error_detail": detail,
+		})
+		m.scheduleRefreshRetry(jobID)
+		return
+	}
+	_ = m.store.UpdateCommit(jobID, map[string]any{"refreshed_at": now})
+	m.reconcilePreviewSource(job, targetSrc, targetMeta)
+	if snapshot := m.batchSnapshot(job); snapshot.RequirePlayback {
+		_, _ = m.store.UpdateJob(jobID, map[string]any{
+			"status": "success_retained", "error_code": "", "error_detail": "重启恢复：复验通过，等待管理员确认播放，备份保留",
+		})
+		return
+	}
+	keepBackup := true
+	m.cleanupDecision(ctx, job, work, targetSrc, targetMeta, outputMeta, backupMeta, plan, true, &keepBackup)
+	if !keepBackup && work != nil {
+		_ = m.fs.RemoveWorkDir(work)
+	}
+}
+
+// reconcileInstalledCommit reconciles a needs_attention job whose commit
+// already reached the installed path (for example a false SOURCE_CHANGED from
+// post-install verification). It only promotes the job when the target digest,
+// stable identity, private original backup and read-only QuickCheck all match
+// the persisted ledger; then it follows the normal verified_installed +
+// refresh + cleanup policy path (never a rebuild or a restore). Any mismatch
+// keeps needs_attention and leaves the target and backup untouched.
+func (m *Manager) reconcileInstalledCommit(ctx context.Context, job *JobRecord, commit *CommitRecord, targetSrc *LockedSource, work *WorkDir, targetSHA string, backupNow FileMeta, backupValid bool, notice func(string, ...any), now string) {
+	jobID := commit.JobID
+	if commit.BackupState != "ready" {
+		m.event(jobID, "", "post_verify", "reconcile_skipped", 0, 0)
+		notice("任务 %s 已安装对账跳过：备份状态非 ready，保持 needs_attention", jobID)
+		return
+	}
+	checks, plan, targetMeta, retryable, err := m.installedEvidence(ctx, commit, targetSrc, work, targetSHA, backupNow, backupValid)
+	if err != nil {
+		if retryable {
+			m.event(jobID, "", "post_verify", "reconcile_deferred", 0, 0)
+			notice("任务 %s 已安装对账暂时无法完成（%s），保持 needs_attention，原片与备份未改动", jobID, string(CodeOf(err)))
+			return
+		}
+		// Definitive evidence mismatch: stop retrying the full re-proof and
+		// keep the original needs_attention audit fields untouched.
+		_ = m.store.UpdateCommit(jobID, map[string]any{"phase": "needs_attention"})
+		m.event(jobID, "", "post_verify", "reconcile_rejected", 0, 0)
+		notice("任务 %s 已安装对账未通过（%s），保持 needs_attention，原片与备份未改动", jobID, string(CodeOf(err)))
+		return
+	}
+	m.event(jobID, "", "post_verify", "reconciled", 0, 0)
+	notice("任务 %s 已安装对账通过：正式文件复验通过（未重建、未替换）", jobID)
+	m.finishRecoveredInstalled(ctx, job, commit, targetSrc, work, targetMeta, checks, plan, now)
 }
 
 // backupExistsAt checks the deterministic private work path for a leftover

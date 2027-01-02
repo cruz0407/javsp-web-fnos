@@ -466,6 +466,27 @@ func linuxOpsWithAdvice(root string, rootFD int, advise func(int) error) fsOps {
 		}
 		return nil
 	}
+	verifyInstalledParent := func(src *LockedSource) error {
+		var at unix.Stat_t
+		if err := unix.Fstatat(src.parentFD, src.BaseName, &at, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			return failf(CodeSourceChanged, "目标文件已变化")
+		}
+		// Bind the directory entry to the locked installed inode on every
+		// stable field; only a read-induced ctime/atime refresh is tolerated.
+		if !sameInstalledFileMeta(fileMetaFromUnix(at), metaFromSourceStat(src.Stat, "")) {
+			return failf(CodeSourceChanged, "目标文件身份或元数据已变化")
+		}
+		// ctime alone cannot prove an attribute change survived; re-read the
+		// extended attributes/ACL from the locked fd against the snapshot.
+		if !matchXattrs(src.fd, src.xattrs) {
+			return failf(CodeSourceChanged, "目标文件扩展属性/ACL 已变化")
+		}
+		var pst unix.Stat_t
+		if err := unix.Fstat(src.parentFD, &pst); err != nil || uint64(pst.Dev) != uint64(src.Stat.Dev) || pst.Ino == 0 {
+			return failf(CodeConflict, "目标父目录已变化")
+		}
+		return nil
+	}
 	atomicReplace := func(work *WorkDir, src *LockedSource, candName string) error {
 		fd, err := unix.Openat(work.dirFD, candName, candidateFlags, 0)
 		if err != nil {
@@ -666,6 +687,7 @@ func linuxOpsWithAdvice(root string, rootFD int, advise func(int) error) fsOps {
 		copyBackupRestore: copyBackupRestore, applySourceAttrs: applySourceAttrs,
 		deleteBackup: deleteBackup, releaseWorkPages: releaseWorkPages, removeWorkFile: removeWorkFile, removeWorkDir: removeWorkDir,
 		syncDirs: syncDirs, closeWorkDir: closeWorkDir, verifyParent: verifyParent,
+		verifyInstalledParent: verifyInstalledParent,
 	}
 }
 

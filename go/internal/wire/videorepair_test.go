@@ -557,7 +557,8 @@ func TestVideoRepairAPIIntegrationFlow(t *testing.T) {
 		t.Fatalf("idempotent replay created another batch: %v", replay)
 	}
 
-	// Quick verification must never authorize automatic deletion.
+	// 357: quick verification plus the admin auto-delete policy runs the
+	// existing intent+unlink cleanup once refresh succeeds.
 	deadline := time.Now().Add(60 * time.Second)
 	var jobDetail map[string]any
 	for time.Now().Before(deadline) {
@@ -571,10 +572,10 @@ func TestVideoRepairAPIIntegrationFlow(t *testing.T) {
 		jobDetail = decodeRepairBody(t, payload)
 		job := jobDetail["job"].(map[string]any)
 		status := job["status"].(string)
-		if status == "success_retained" {
+		if status == "success" {
 			break
 		}
-		for _, terminal := range []string{"failed", "skipped", "cancelled", "needs_attention", "cleanup_failed", "cleanup_unknown", "rolled_back"} {
+		for _, terminal := range []string{"failed", "skipped", "cancelled", "needs_attention", "cleanup_failed", "cleanup_unknown", "rolled_back", "success_retained"} {
 			if status == terminal {
 				t.Fatalf("job reached %s: %s", status, payload)
 			}
@@ -582,12 +583,12 @@ func TestVideoRepairAPIIntegrationFlow(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	job := jobDetail["job"].(map[string]any)
-	if job["status"] != "success_retained" {
+	if job["status"] != "success" {
 		t.Fatalf("job did not succeed: %v", job)
 	}
 	backup := jobDetail["backup"].(map[string]any)
-	if backup["state"] != "ready" {
-		t.Fatalf("backup should be retained after quick verification: %v", backup)
+	if backup["state"] != "deleted" {
+		t.Fatalf("policy auto delete should clean the backup after quick verification: %v", backup)
 	}
 	checks := jobDetail["checks"].(map[string]any)
 	if checks["passed"] != true || checks["quick"] != true || checks["decode_backend"] != nil {

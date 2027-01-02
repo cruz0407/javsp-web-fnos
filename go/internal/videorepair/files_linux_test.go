@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -189,6 +190,72 @@ func sourceStatFromUnixFile(path string) SourceStat {
 		return SourceStat{}
 	}
 	return statFromInfo(info)
+}
+
+// 356: a read-only access can refresh ctime on the installed inode. The
+// installed-target verification tolerates that move while every real change
+// stays rejected; the strict pre-replace VerifyParent keeps rejecting ctime.
+func TestLinuxFSVerifyInstalledParentToleratesReadCtimeOnly(t *testing.T) {
+	fs, root := linuxTestFS(t)
+	path := filepath.Join(root, "DEMO-701", "DEMO-701.mp4")
+	src, err := fs.Resolve("DEMO-701/DEMO-701.mp4", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fs.Release(src)
+
+	// Simulate a read-induced metadata refresh: add then remove an allowed
+	// xattr so ctime moves while the xattr set and every other field are equal.
+	if err := unix.Setxattr(path, "user.javsp_probe", []byte("1"), 0); err != nil {
+		t.Skipf("xattr unsupported: %v", err)
+	}
+	if err := unix.Removexattr(path, "user.javsp_probe"); err != nil {
+		t.Fatal(err)
+	}
+	st := sourceStatFromUnixFile(path)
+	if st.CTimeNS == src.Stat.CTimeNS {
+		t.Skip("ctime did not advance on this filesystem")
+	}
+	if st.Dev != src.Stat.Dev || st.Ino != src.Stat.Ino || st.Size != src.Stat.Size ||
+		st.MTimeNS != src.Stat.MTimeNS || st.Mode != src.Stat.Mode || st.UID != src.Stat.UID ||
+		st.GID != src.Stat.GID || st.Nlink != src.Stat.Nlink {
+		t.Fatalf("simulation changed a stable field: %+v vs %+v", st, src.Stat)
+	}
+
+	// Pre-replace protection stays strict.
+	if err := fs.VerifyParent(src); CodeOf(err) != CodeSourceChanged {
+		t.Fatalf("strict VerifyParent must reject a ctime move, got %v", err)
+	}
+	if err := fs.VerifyInstalledParent(src); err != nil {
+		t.Fatalf("installed verification must tolerate a read-induced ctime move, got %v", err)
+	}
+
+	// Real changes remain rejected.
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := fs.VerifyInstalledParent(src); CodeOf(err) != CodeSourceChanged {
+		t.Fatalf("mode change must be rejected, got %v", err)
+	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Setxattr(path, "user.javsp_probe2", []byte("1"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := fs.VerifyInstalledParent(src); CodeOf(err) != CodeSourceChanged {
+		t.Fatalf("xattr change must be rejected, got %v", err)
+	}
+	if err := unix.Removexattr(path, "user.javsp_probe2"); err != nil {
+		t.Fatal(err)
+	}
+	moved := time.Unix(0, src.Stat.MTimeNS+int64(time.Second))
+	if err := os.Chtimes(path, moved, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := fs.VerifyInstalledParent(src); CodeOf(err) != CodeSourceChanged {
+		t.Fatalf("mtime change must be rejected, got %v", err)
+	}
 }
 
 func TestLinuxFSRejectsSpecialModeBits(t *testing.T) {

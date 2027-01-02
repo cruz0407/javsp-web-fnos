@@ -498,6 +498,76 @@ func previewOwned(state map[string]any, target string) bool {
 	return fileDigestHex(target) == expected
 }
 
+// ReconcileRepairedVideoPreviewSource re-binds generated preview state records
+// to a repaired video's new identity (size, mtime) after a verified in-place
+// replacement. preview.jpg is never deleted, edited or regenerated: only a
+// state that is an owned generated preview for exactly this path (owner
+// generated, target present, output_digest still equal to the file on disk,
+// status done) is updated. Manual previews, unknown states, missing targets and
+// a video whose current stat no longer matches size/mtimeNS are left
+// untouched, so ordinary external content changes keep reporting missing. It
+// returns the number of state records updated.
+func (s *Service) ReconcileRepairedVideoPreviewSource(videoPath string, size int64, mtimeNS int64) int {
+	if s == nil || videoPath == "" || size <= 0 || mtimeNS == 0 {
+		return 0
+	}
+	info, err := os.Stat(videoPath)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != size || info.ModTime().UnixNano() != mtimeNS {
+		return 0
+	}
+	entries, err := os.ReadDir(s.previewStateRoot())
+	if err != nil {
+		return 0
+	}
+	updated := 0
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		state := readJSONMap(filepath.Join(s.previewStateRoot(), entry.Name()))
+		if len(state) == 0 || intOf(state["version"], 0) != previewStateVersion {
+			continue
+		}
+		// Only touches states recorded against the exact repaired video path.
+		source := asMap(state["source"])
+		taskID := stringOf(state["task_id"])
+		if source == nil || stringOf(source["path"]) != videoPath || taskID == "" {
+			continue
+		}
+		lock := s.previewTaskLock(taskID)
+		lock.Lock()
+		if s.rebindRepairedPreviewStateLocked(s.loadPreviewState(taskID), videoPath, size, mtimeNS) {
+			updated++
+		}
+		lock.Unlock()
+	}
+	return updated
+}
+
+// rebindRepairedPreviewStateLocked updates a loaded preview state under the
+// per-task lock. It requires status=done, owner=generated and a target whose
+// digest still matches the recorded output_digest (previewOwned), so a manual
+// or replaced preview.jpg is never adopted.
+func (s *Service) rebindRepairedPreviewStateLocked(state map[string]any, videoPath string, size, mtimeNS int64) bool {
+	if len(state) == 0 || stringOf(state["status"]) != "done" || stringOf(state["owner"]) != "generated" {
+		return false
+	}
+	source := asMap(state["source"])
+	if source == nil || stringOf(source["path"]) != videoPath {
+		return false
+	}
+	target := stringOf(state["target"])
+	if target == "" || !previewOwned(state, target) {
+		return false
+	}
+	if int64Of(source["size"], -1) == size && int64Of(source["mtime_ns"], -1) == mtimeNS {
+		return false
+	}
+	state["source"] = map[string]any{"path": videoPath, "size": size, "mtime_ns": mtimeNS}
+	s.writePreviewState(stringOf(state["task_id"]), state)
+	return true
+}
+
 func (s *Service) previewTargetPath(taskID string, item map[string]any, video string, source map[string]any) string {
 	folder := s.previewOutputDirectory(item, video)
 	if folder != "" {

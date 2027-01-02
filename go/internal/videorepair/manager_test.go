@@ -160,20 +160,22 @@ func (h *managerHarness) waitStatus(t *testing.T, jobID string, want ...string) 
 	return nil
 }
 
-func TestManagerQuickCheckRetainsDespiteAutoDelete(t *testing.T) {
+func TestManagerQuickCheckAutoDeletesBackupWhenPolicyAllows(t *testing.T) {
 	runner, _, dir := requireIntegration(t)
 	h := newManagerHarness(t, runner, dir, "broken-high-2997.mp4")
 	originalBytes, _ := os.ReadFile(h.filmPath)
 	h.enable(t, true)
 	_, jobs := h.createBatch(t, true)
 	jobID := jobs[0]["id"].(string)
-	job := h.waitStatus(t, jobID, "success_retained")
+	// 357: quick evidence + policy auto delete + require_playback=false runs
+	// the existing intent+unlink cleanup path after refresh succeeds.
+	job := h.waitStatus(t, jobID, "success")
 	if job.ErrorCode != "" {
 		t.Fatalf("unexpected error: %+v", job)
 	}
 	commit, _ := h.manager.store.GetCommit(jobID)
-	if commit.BackupState != "ready" || commit.DeletedAt != "" {
-		t.Fatalf("quick checks cannot authorize deletion: %+v", commit)
+	if commit.BackupState != "deleted" || commit.DeletedAt == "" || commit.Phase != "cleaned" || commit.CleanupCode != "deleted" {
+		t.Fatalf("quick proof + policy should clean the backup: %+v", commit)
 	}
 	if commit.PostCheckedAt == "" || commit.CheckVersion != CurrentCheckVersion {
 		t.Fatalf("post verification evidence missing: %+v", commit)
@@ -190,9 +192,8 @@ func TestManagerQuickCheckRetainsDespiteAutoDelete(t *testing.T) {
 	if json.Unmarshal([]byte(commit.ChecksJSON), &proof) != nil || !proof.Quick || !proof.Passed || proof.DecodedFrames != 0 {
 		t.Fatal("expected quick proof only")
 	}
-	backup, err := os.ReadFile(filepath.Join(filepath.Dir(h.filmPath), repairDirName, jobID, "original.bak"))
-	if err != nil || string(backup) != string(originalBytes) {
-		t.Fatal("original backup changed")
+	if _, err := os.Lstat(filepath.Join(filepath.Dir(h.filmPath), repairDirName, jobID, "original.bak")); !os.IsNotExist(err) {
+		t.Fatalf("original backup should be deleted after cleanup: %v", err)
 	}
 	if h.refreshCalls == 0 {
 		t.Fatal("compatibility refresh was not called")
@@ -332,23 +333,26 @@ func TestManagerRefreshFailureKeepsBackup(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(filepath.Dir(h.filmPath), repairDirName, jobID, "original.bak")); err != nil {
 		t.Fatal("backup missing after refresh failure")
 	}
-	// Once the cache recovers, the retry still cannot promote quick evidence.
+	// Once the cache recovers, the retry completes and the policy cleans up.
 	h.refreshFail = false
 	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		job, _ := h.manager.store.GetJob(jobID)
-		if job != nil && job.Status == "success_retained" {
+		if job != nil && job.Status == "success" {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
 	job, _ := h.manager.store.GetJob(jobID)
-	if job.Status != "success_retained" {
+	if job.Status != "success" {
 		t.Fatalf("refresh retry did not complete: %+v", job)
 	}
 	commit, _ = h.manager.store.GetCommit(jobID)
-	if commit.BackupState != "ready" {
-		t.Fatalf("refresh retry lost backup: %+v", commit)
+	if commit.BackupState != "deleted" {
+		t.Fatalf("refresh retry should clean the backup per policy: %+v", commit)
+	}
+	if _, err := os.Lstat(filepath.Join(filepath.Dir(h.filmPath), repairDirName, jobID, "original.bak")); !os.IsNotExist(err) {
+		t.Fatalf("backup should be gone after policy cleanup: %v", err)
 	}
 }
 

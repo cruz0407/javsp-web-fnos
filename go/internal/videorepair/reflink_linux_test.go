@@ -72,43 +72,99 @@ func TestReflinkIndependentPrivateBackup(t *testing.T) {
 }
 
 func TestReflinkDeleteGate(t *testing.T) {
-	for _, quick := range []bool{true, false} {
-		m, _, path := newClearTestManager(t)
-		src, err := m.fs.Resolve(xattrRel, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		work, err := m.fs.CreateWorkDir(src, "j_gate")
-		if err != nil {
-			t.Fatal(err)
-		}
-		sha, _, err := m.fs.CopyFromSource(src, work, "original.partial", nil, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := m.fs.RenameWithinWork(work, "original.partial", "original.bak", true); err != nil {
-			t.Fatal(err)
-		}
-		backup, err := m.fs.StatWorkFile(work, "original.bak")
-		if err != nil {
-			t.Fatal(err)
-		}
-		proof := Checks{CheckVersion: CurrentCheckVersion, Quick: quick, Passed: true, StructureOK: true, VideoPayloadOK: !quick, AudioPayloadOK: !quick, DecodedFrames: 90}
-		c := &CommitRecord{JobID: "j_gate", OriginRelative: xattrRel, OriginalSHA256: sha, Phase: "verified_installed", BackupState: "ready", CheckVersion: CurrentCheckVersion, PostCheckedAt: clearTestNow, ChecksJSON: mustJSON(proof)}
-		seedClearBatch(t, m, "b_gate", []clearSeedJob{{id: c.JobID, status: "post_verifying", commit: c}})
-		job, err := m.store.GetJob(c.JobID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		target := metaFromSourceStat(src.Stat, "")
-		keep := true
-		m.cleanupDecision(context.Background(), job, work, src, target, target, backup, nil, true, &keep)
-		_, err = os.Stat(filepath.Join(work.Path, "original.bak"))
-		if keep != quick || quick && err != nil || !quick && !os.IsNotExist(err) || fileDigest(t, path) != sha {
-			t.Fatalf("incorrect deletion gate for quick=%t", quick)
-		}
-		m.fs.CloseWorkDir(work)
-		m.fs.Release(src)
+	cases := []struct {
+		name      string
+		proof     func(quick bool, size int64) Checks
+		quick     bool
+		autoOff   bool
+		wantKeep  bool
+	}{
+		{
+			name: "full decode proof deletes",
+			proof: func(_ bool, size int64) Checks {
+				return Checks{CheckVersion: CurrentCheckVersion, Quick: false, Passed: true, StructureOK: true, VideoPayloadOK: true, AudioPayloadOK: true, DecodedFrames: 90, CandidateSize: size}
+			},
+			wantKeep: false,
+		},
+		{
+			name: "complete quick proof deletes per 357",
+			proof: func(_ bool, size int64) Checks {
+				return Checks{CheckVersion: CurrentCheckVersion, Quick: true, Passed: true, StructureOK: true,
+					CandidateHasCtts: true, CttsHasNonzero: true, AudioParamsOK: true, CandidateSize: size}
+			},
+			quick:    true,
+			wantKeep: false,
+		},
+		{
+			name: "incomplete quick proof retains",
+			proof: func(_ bool, size int64) Checks {
+				return Checks{CheckVersion: CurrentCheckVersion, Quick: true, Passed: true, StructureOK: true, CandidateSize: size}
+			},
+			quick:    true,
+			wantKeep: true,
+		},
+		{
+			name: "policy off retains even with full proof",
+			proof: func(_ bool, size int64) Checks {
+				return Checks{CheckVersion: CurrentCheckVersion, Passed: true, StructureOK: true, VideoPayloadOK: true, AudioPayloadOK: true, DecodedFrames: 90, CandidateSize: size}
+			},
+			autoOff:  true,
+			wantKeep: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m, _, path := newClearTestManager(t)
+			if tc.autoOff {
+				p, err := m.store.Policy()
+				if err != nil {
+					t.Fatal(err)
+				}
+				p.AutoDeleteVerifiedBackup = false
+				if err := m.store.UpdatePolicyCAS(p.Version, p, "admin"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			src, err := m.fs.Resolve(xattrRel, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			work, err := m.fs.CreateWorkDir(src, "j_gate")
+			if err != nil {
+				t.Fatal(err)
+			}
+			sha, _, err := m.fs.CopyFromSource(src, work, "original.partial", nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := m.fs.RenameWithinWork(work, "original.partial", "original.bak", true); err != nil {
+				t.Fatal(err)
+			}
+			backup, err := m.fs.StatWorkFile(work, "original.bak")
+			if err != nil {
+				t.Fatal(err)
+			}
+			backup.SHA256 = sha
+			target := metaFromSourceStat(src.Stat, "")
+			proof := tc.proof(tc.quick, target.Size)
+			c := &CommitRecord{JobID: "j_gate", OriginRelative: xattrRel, OriginalSHA256: sha, OutputSHA256: sha,
+				OriginalMeta: mustJSON(target), OutputMeta: mustJSON(target), BackupMeta: mustJSON(backup),
+				Phase: "verified_installed", BackupState: "ready", CheckVersion: CurrentCheckVersion, PostCheckedAt: clearTestNow, ChecksJSON: mustJSON(proof)}
+			seedClearBatch(t, m, "b_gate", []clearSeedJob{{id: c.JobID, status: "post_verifying", commit: c}})
+			job, err := m.store.GetJob(c.JobID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			keep := true
+			m.cleanupDecision(context.Background(), job, work, src, target, target, backup, nil, true, &keep)
+			_, err = os.Stat(filepath.Join(work.Path, "original.bak"))
+			backupGone := os.IsNotExist(err)
+			if keep != tc.wantKeep || backupGone != !tc.wantKeep || fileDigest(t, path) != sha {
+				t.Fatalf("wrong deletion gate: keep=%t backupGone=%t wantKeep=%t", keep, backupGone, tc.wantKeep)
+			}
+			m.fs.CloseWorkDir(work)
+			m.fs.Release(src)
+		})
 	}
 }
 

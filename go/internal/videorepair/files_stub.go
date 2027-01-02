@@ -228,6 +228,19 @@ func sandboxOps(root string) fsOps {
 		}
 		return nil
 	}
+	// The portable sandbox has no POSIX ctime/xattr observation; it re-checks
+	// every field statFromInfo exposes and keeps the same strict binding.
+	verifyInstalledParent := func(src *LockedSource) error {
+		info, err := os.Lstat(src.Path)
+		if err != nil {
+			return failf(CodeSourceChanged, "目标文件已变化")
+		}
+		st := statFromInfo(info)
+		if !sameInstalledFileMeta(metaFromSourceStat(st, ""), metaFromSourceStat(src.Stat, "")) {
+			return failf(CodeSourceChanged, "目标文件身份或元数据已变化")
+		}
+		return nil
+	}
 	atomicReplace := func(work *WorkDir, src *LockedSource, candName string) error {
 		if err := verifyParent(src); err != nil {
 			return err
@@ -346,5 +359,6 @@ func sandboxOps(root string) fsOps {
 		copyBackupRestore: copyBackupRestore, applySourceAttrs: applySourceAttrs,
 		deleteBackup: deleteBackup, removeWorkFile: removeWorkFile, removeWorkDir: removeWorkDir,
 		syncDirs: syncDirs, closeWorkDir: closeWorkDir, verifyParent: verifyParent,
+		verifyInstalledParent: verifyInstalledParent,
 	}
 }
