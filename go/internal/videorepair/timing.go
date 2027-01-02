@@ -279,7 +279,16 @@ func meanTicksParts(timescale int64, rate Rate) (q, rem int64, ok bool) {
 const (
 	mp4MaxMoovBytes = 128 << 20
 	mp4MaxSamples   = 4_000_000
-	mp4MaxBoxCount  = 200_000
+	// stts entries may legally be one per frame (the 29.97 family is often
+	// timebase-quantised into alternating 33/34 ms deltas), so they scale with
+	// the legal sample count, not with the tiny box count. At the ~30 fps
+	// whitelist ceiling a 6 h video has ~648k frames; allowing up to 4M entries
+	// (32 MiB of sttsEntry) covers long recordings while the payload-length
+	// check in parseStts bounds allocation to what the moov actually contains
+	// (moov itself is capped at 128 MiB). mp4MaxBoxCount remains only for the
+	// number of container boxes.
+	mp4MaxSttsEntries = mp4MaxSamples
+	mp4MaxBoxCount    = 200_000
 	// Long legal recordings write one stsc run per chunk (or even redundant
 	// one-chunk entries). At the whitelisted ~30 fps ceiling a 6-hour video has
 	// at most ~648k frames/chunks, so 1,000,000 entries leaves headroom while
@@ -564,22 +573,39 @@ func parseStts(moov []byte, ref boxRef) ([]sttsEntry, int64, int64, error) {
 	if len(payload) < 8 {
 		return nil, 0, 0, failf(CodeCorrupt, "stts 过短")
 	}
-	count := int(binary.BigEndian.Uint32(payload[4:8]))
-	if count < 0 || count > mp4MaxBoxCount || 8+count*8 > len(payload) {
-		return nil, 0, 0, failf(CodeCorrupt, "stts 条目异常")
+	// Validate the declared table length against the real box payload in int64
+	// before allocating anything: a uint32 count must neither overflow the
+	// 8+count*8 check nor drive an allocation larger than the box contains.
+	count64 := int64(binary.BigEndian.Uint32(payload[4:8]))
+	maxByPayload := int64(len(payload)-8) / 8
+	if count64 > maxByPayload {
+		return nil, 0, 0, failf(CodeCorrupt, "stts 表被截断")
 	}
-	entries := make([]sttsEntry, 0, count)
+	if count64 > mp4MaxSttsEntries {
+		return nil, 0, 0, failf(CodeCorrupt, "stts 条目数超出上限")
+	}
+	count := int(count64)
+	entries := make([]sttsEntry, count)
 	var totalCount, totalTicks int64
 	for i := 0; i < count; i++ {
 		at := 8 + i*8
 		c := binary.BigEndian.Uint32(payload[at : at+4])
 		d := binary.BigEndian.Uint32(payload[at+4 : at+8])
-		entries = append(entries, sttsEntry{Count: c, Delta: d})
-		totalCount += int64(c)
-		totalTicks += int64(c) * int64(d)
-		if totalCount > mp4MaxSamples || totalTicks < 0 {
+		entries[i] = sttsEntry{Count: c, Delta: d}
+		// Guard both the per-entry product and the running sum against int64
+		// overflow for corrupt huge count/delta pairs.
+		if c != 0 && int64(d) > math.MaxInt64/int64(c) {
+			return nil, 0, 0, failf(CodeCorrupt, "stts 时长溢出")
+		}
+		term := int64(c) * int64(d)
+		if totalTicks > math.MaxInt64-term {
+			return nil, 0, 0, failf(CodeCorrupt, "stts 时长溢出")
+		}
+		totalTicks += term
+		if int64(c) > mp4MaxSamples-totalCount {
 			return nil, 0, 0, failf(CodeCorrupt, "stts 样本数异常")
 		}
+		totalCount += int64(c)
 	}
 	return entries, totalCount, totalTicks, nil
 }

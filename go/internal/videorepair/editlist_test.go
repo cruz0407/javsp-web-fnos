@@ -3,6 +3,7 @@ package videorepair
 import (
 	"encoding/binary"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -510,6 +511,133 @@ func TestApplyCandidateVideoEditSkipPatchesElstInPlace(t *testing.T) {
 				t.Fatalf("unexpected number of changed bytes: %d", changed)
 			}
 		})
+	}
+}
+
+func TestApplyCandidateVideoEditSkipWith270kSttsEntries(t *testing.T) {
+	// Regression for ACHJ-089: a 29.97 candidate remuxed through mkvmerge+ffmpeg
+	// carries one stts entry per frame with alternating 33/34 ms deltas
+	// (270303 entries > the old 200k box-count cap). Parsing, candidate display
+	// times and the edit-skip rewrite must all succeed.
+	const frames = 270303
+	const timescale = 1000
+	const movieTS = 1000
+	const shift = 2
+
+	// 2997/100 rounded cumulatively to 1 ms ticks: deltas alternate 33/34 ms
+	// and every frame gets its own entry (no run merging), the exact shape that
+	// produced >200k stts entries after the remux.
+	at := func(i int64) int64 { return (i*1000*100 + 2997/2) / 2997 }
+	dts := make([]int64, frames)
+	stts := make([]sttsEntry, frames)
+	for i := 0; i < frames; i++ {
+		dts[i] = at(int64(i))
+		delta := uint32(at(int64(i+1)) - at(int64(i)))
+		if delta != 33 && delta != 34 {
+			t.Fatalf("unexpected fixture delta %d at frame %d", delta, i)
+		}
+		stts[i] = sttsEntry{Count: 1, Delta: delta}
+	}
+	ticks := at(frames)
+	if len(stts) != frames {
+		t.Fatalf("fixture stts entries = %d want %d", len(stts), frames)
+	}
+	cttsEntries := make([]cttsEntry, frames)
+	for i := 0; i < frames; i++ {
+		target := (i + shift) % frames
+		offset := dts[target] - dts[i]
+		if offset < math.MinInt32 || offset > math.MaxInt32 {
+			t.Fatalf("ctts offset %d out of int32 range", offset)
+		}
+		cttsEntries[i] = cttsEntry{Count: 1, Offset: int32(offset)}
+	}
+	track := &trackBox{
+		handler: "vide", mdhdTS: timescale, sampleCnt: frames, sttsCount: frames,
+		stts: stts, sttsTicks: ticks,
+		ctts: &cttsInfo{Version: 1, Entries: cttsEntries, Total: frames, NonZero: true},
+		elst: &elstInfo{Entries: []elstEntry{{SegmentDuration: 100, MediaTime: 0, Rate: 0x00010000}}},
+	}
+	fullSeg := (track.sttsTicks*movieTS + track.mdhdTS/2) / track.mdhdTS
+	data := buildCandidateMP4(t, 0, track, 0, fullSeg)
+
+	moov, _, _, err := parseContainerFileFromReader(byteReaderAt(data), int64(len(data)))
+	if err != nil {
+		t.Fatalf("parse candidate containers: %v", err)
+	}
+	tracks, err := parseTracks(moov)
+	if err != nil {
+		t.Fatalf("parseTracks with %d stts entries: %v", frames, err)
+	}
+	var video *trackBox
+	for _, tr := range tracks {
+		if tr.handler == "vide" {
+			video = tr
+		}
+	}
+	if video == nil {
+		t.Fatal("candidate video track missing")
+	}
+	if len(video.stts) != frames || video.sttsCount != frames || video.sampleCnt != frames || video.sttsTicks != ticks {
+		t.Fatalf("parsed stts entries=%d count=%d samples=%d ticks=%d, want %d/%d/%d/%d",
+			len(video.stts), video.sttsCount, video.sampleCnt, video.sttsTicks, frames, frames, frames, ticks)
+	}
+	displaySorted, maxEnd, err := candidateDisplayTimes(video)
+	if err != nil {
+		t.Fatalf("candidateDisplayTimes with %d entries: %v", frames, err)
+	}
+	if len(displaySorted) != frames || displaySorted[shift] != dts[shift] {
+		t.Fatalf("display times len=%d sorted[%d]=%d want %d", len(displaySorted), shift, displaySorted[shift], dts[shift])
+	}
+
+	path := filepath.Join(t.TempDir(), "candidate.part")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := &Runner{}
+	if err := r.applyCandidateVideoEditSkip(path, &Plan{EditSkipFrames: shift}); err != nil {
+		t.Fatalf("applyCandidateVideoEditSkip with %d stts entries: %v", frames, err)
+	}
+	patched, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(patched) != len(data) {
+		t.Fatalf("in-place patch changed file size %d -> %d", len(data), len(patched))
+	}
+	patchedMoov, _, _, err := parseContainerFileFromReader(byteReaderAt(patched), int64(len(patched)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	patchedTracks, err := parseTracks(patchedMoov)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var patchedVideo *trackBox
+	for _, tr := range patchedTracks {
+		if tr.handler == "vide" {
+			patchedVideo = tr
+		}
+	}
+	if patchedVideo == nil || patchedVideo.elst == nil || len(patchedVideo.elst.Entries) != 1 {
+		t.Fatal("patched candidate lost its video edit list")
+	}
+	entry := patchedVideo.elst.Entries[0]
+	if len(patchedVideo.stts) != frames || patchedVideo.sttsCount != frames {
+		t.Fatalf("patched stts entries=%d count=%d want %d", len(patchedVideo.stts), patchedVideo.sttsCount, frames)
+	}
+	if entry.MediaTime != displaySorted[shift] {
+		t.Fatalf("patched media_time = %d want %d", entry.MediaTime, displaySorted[shift])
+	}
+	wantSeg := ((maxEnd - displaySorted[shift])*movieTS + patchedVideo.mdhdTS/2) / patchedVideo.mdhdTS
+	if entry.SegmentDuration != wantSeg {
+		t.Fatalf("patched segment_duration = %d want %d", entry.SegmentDuration, wantSeg)
+	}
+	if err := validateCandidateVideoEdit(patchedVideo, movieTS, shift); err != nil {
+		t.Fatalf("patched candidate edit must validate: %v", err)
+	}
+	first, _, _, dups, err := displayTimeline(patchedVideo, Rate{Num: 2997, Den: 100}, shift)
+	if err != nil || dups != 0 || first != 0 {
+		t.Fatalf("patched candidate timeline must pass: first=%d dups=%d err=%v", first, dups, err)
 	}
 }
 

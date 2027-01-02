@@ -443,6 +443,119 @@ func wrapTestBox(typ string, payload []byte) ([]byte, boxRef) {
 	return data, boxRef{start: 0, header: 8, end: len(data)}
 }
 
+func makeSttsTestBox(entries []sttsEntry, declared uint32) ([]byte, boxRef) {
+	payload := make([]byte, 8+len(entries)*8)
+	binary.BigEndian.PutUint32(payload[4:8], declared)
+	for i, entry := range entries {
+		at := 8 + i*8
+		binary.BigEndian.PutUint32(payload[at:at+4], entry.Count)
+		binary.BigEndian.PutUint32(payload[at+4:at+8], entry.Delta)
+	}
+	return wrapTestBox("stts", payload)
+}
+
+func TestParseSttsAcceptsLargeLegalTable(t *testing.T) {
+	// Real 29.97 candidates after mkvmerge+ffmpeg remux can carry one stts entry
+	// per frame with alternating 33/34 ms deltas (~270k entries for ACHJ-089).
+	// The old 200k box-count cap rejected them as CORRUPT_CONTAINER.
+	const frames = 270303
+	payload := make([]byte, 8+frames*8)
+	binary.BigEndian.PutUint32(payload[4:8], frames)
+	var wantTicks int64
+	for i := 0; i < frames; i++ {
+		delta := uint32(33)
+		if i%2 == 1 {
+			delta = 34
+		}
+		at := 8 + i*8
+		binary.BigEndian.PutUint32(payload[at:at+4], 1)
+		binary.BigEndian.PutUint32(payload[at+4:at+8], delta)
+		wantTicks += int64(delta)
+	}
+	data, ref := wrapTestBox("stts", payload)
+	entries, count, ticks, err := parseStts(data, ref)
+	if err != nil {
+		t.Fatalf("legal stts with %d entries must parse: %v", frames, err)
+	}
+	if len(entries) != frames || count != frames || ticks != wantTicks {
+		t.Fatalf("entries=%d count=%d ticks=%d, want %d/%d/%d", len(entries), count, ticks, frames, frames, wantTicks)
+	}
+	if entries[0] != (sttsEntry{Count: 1, Delta: 33}) || entries[1] != (sttsEntry{Count: 1, Delta: 34}) {
+		t.Fatalf("unexpected leading entries: %+v %+v", entries[0], entries[1])
+	}
+	last := entries[frames-1]
+	if last != (sttsEntry{Count: 1, Delta: 33}) {
+		t.Fatalf("last entry = %+v", last)
+	}
+}
+
+func TestParseSttsRejectsMalformedTruncatedAndOverflow(t *testing.T) {
+	cases := []struct {
+		name       string
+		entries    []sttsEntry
+		declared   uint32
+		wantDetail string
+	}{
+		{name: "truncated table", entries: []sttsEntry{{Count: 1, Delta: 33}}, declared: 2, wantDetail: "stts 表被截断"},
+		{name: "count field beyond payload", entries: nil, declared: 0xffffffff, wantDetail: "stts 表被截断"},
+		{name: "total samples above cap single", entries: []sttsEntry{{Count: mp4MaxSamples + 1, Delta: 33}}, declared: 1, wantDetail: "stts 样本数异常"},
+		{name: "total samples above cap sum", entries: []sttsEntry{{Count: 2_500_000, Delta: 33}, {Count: 1_500_001, Delta: 33}}, declared: 2, wantDetail: "stts 样本数异常"},
+		{name: "huge count uint32 no overflow", entries: []sttsEntry{{Count: 0xffffffff, Delta: 1}}, declared: 1, wantDetail: "stts 样本数异常"},
+		{name: "ticks multiplication overflow", entries: []sttsEntry{{Count: 0xffffffff, Delta: 0xffffffff}}, declared: 1, wantDetail: "stts 时长溢出"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			data, ref := makeSttsTestBox(tc.entries, tc.declared)
+			if _, _, _, err := parseStts(data, ref); err == nil || CodeOf(err) != CodeCorrupt || !strings.Contains(DetailOf(err), tc.wantDetail) {
+				t.Fatalf("got %v, want CORRUPT_CONTAINER detail %q", err, tc.wantDetail)
+			}
+		})
+	}
+	t.Run("short header", func(t *testing.T) {
+		data, ref := wrapTestBox("stts", []byte{0, 0, 0, 0})
+		if _, _, _, err := parseStts(data, ref); err == nil || CodeOf(err) != CodeCorrupt || !strings.Contains(DetailOf(err), "stts 过短") {
+			t.Fatalf("short stts must be rejected, got %v", err)
+		}
+	})
+	t.Run("payload shorter than one entry", func(t *testing.T) {
+		payload := make([]byte, 8)
+		binary.BigEndian.PutUint32(payload[4:8], 1)
+		data, ref := wrapTestBox("stts", payload)
+		if _, _, _, err := parseStts(data, ref); err == nil || CodeOf(err) != CodeCorrupt || !strings.Contains(DetailOf(err), "stts 表被截断") {
+			t.Fatalf("declared entry with empty payload must be truncated, got %v", err)
+		}
+	})
+}
+
+func TestParseSttsEntryCapBoundary(t *testing.T) {
+	// Exactly the cap is accepted; one entry above the cap is rejected without
+	// parsing or allocating the entry slice. The same 32 MiB payload is reused
+	// so the test checks both sides of the boundary with one allocation.
+	count := mp4MaxSttsEntries
+	payload := make([]byte, 8+(count+1)*8)
+	for i := 0; i < count; i++ {
+		at := 8 + i*8
+		binary.BigEndian.PutUint32(payload[at:at+4], 1)
+		binary.BigEndian.PutUint32(payload[at+4:at+8], 1)
+	}
+	binary.BigEndian.PutUint32(payload[4:8], uint32(count+1))
+	data, ref := wrapTestBox("stts", payload)
+	if _, _, _, err := parseStts(data, ref); err == nil || CodeOf(err) != CodeCorrupt || !strings.Contains(DetailOf(err), "stts 条目数超出上限") {
+		t.Fatalf("entries above cap must be rejected, got %v", err)
+	}
+	// Rewrite the declared count to the exact cap and trim the unused entry
+	// payload via a box ref that still contains it (extra trailing bytes are
+	// not an error; only declared entries are read).
+	binary.BigEndian.PutUint32(data[12:16], uint32(count))
+	entries, total, ticks, err := parseStts(data, ref)
+	if err != nil {
+		t.Fatalf("entry count equal to cap must be accepted: %v", err)
+	}
+	if len(entries) != count || total != mp4MaxSamples || ticks != mp4MaxSamples {
+		t.Fatalf("entries=%d total=%d ticks=%d, want %d/%d/%d", len(entries), total, ticks, count, mp4MaxSamples, mp4MaxSamples)
+	}
+}
+
 func makeStscTestBox(entries []stscEntry, declared uint32) ([]byte, boxRef) {
 	payload := make([]byte, 8+len(entries)*12)
 	binary.BigEndian.PutUint32(payload[4:8], declared)
