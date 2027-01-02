@@ -109,14 +109,14 @@ function LibraryStack({ admin }: { admin: boolean }) {
     <Suspense fallback={<State title="正在加载页面" mode="loading" />}><Outlet /></Suspense>
   </>;
 }
-const navigationSections: Record<string, string> = { '/library': '浏览', '/repairs': '浏览', '/scrape': '媒体管理', '/ai-scrape': '工具与设置' };
+const navigationSections: Record<string, string> = { '/library': '浏览', '/scrape': '媒体管理', '/ai-scrape': '工具与设置' };
 const links = [
   { to: '/library', name: '影片库', Icon: Clapperboard, primary: true },
-  { to: '/repairs', name: '转换与修复', Icon: Wrench, admin: true },
   { to: '/discover', name: '发现', Icon: Compass, primary: true },
   { to: '/image-search', name: '图搜', Icon: Image },
   { to: '/scrape', name: '整理与刮削', Icon: FolderInput, primary: true },
   { to: '/fnos-bridge', name: '飞牛同步', Icon: RefreshCw },
+  { to: '/repairs', name: '转换与修复', Icon: Wrench, admin: true },
   { to: '/downloads', name: '下载管理', Icon: Download, primary: true },
   { to: '/ai-scrape', name: 'AI 助手', Icon: Sparkles, admin: true },
   { to: '/settings', name: '系统设置', Icon: SettingsIcon, admin: true },
