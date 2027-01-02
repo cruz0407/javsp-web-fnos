@@ -28,6 +28,43 @@ func TestXattrInheritedVendorACL(t *testing.T) {
 	}
 }
 
+func TestXattrClearInheritedAttrs(t *testing.T) {
+	got := map[string][]byte{
+		"user.extra": {}, "user.test": []byte("inherited"), "security.NTACL": {1, 2},
+		"trusted.vendor": {3}, trimACL: {9}, accessACL: {7},
+	}
+	want := map[string][]byte{"user.test": []byte("source"), "security.NTACL": {4}, trimACL: {5}, accessACL: {6}}
+	removed := map[string]bool{}
+	remove := func(k string) error { removed[k] = true; delete(got, k); return nil }
+	if err := clearInheritedAttrs(got, want, remove); err != nil {
+		t.Fatal(err)
+	}
+	if len(removed) != 2 || !removed["user.extra"] || !removed["trusted.vendor"] {
+		t.Fatal("only inherited extras may be removed")
+	}
+	for _, k := range []string{accessACL, trimACL, "user.test", "security.NTACL"} {
+		if _, ok := got[k]; !ok {
+			t.Fatalf("dedicated or source attribute removed: %s", k)
+		}
+	}
+	for k, v := range want {
+		got[k] = bytes.Clone(v)
+	}
+	if !maps.EqualFunc(got, want, bytes.Equal) {
+		t.Fatal("source attributes were not restored exactly")
+	}
+	fail := func(string) error { return errors.New("private failure") }
+	err := clearInheritedAttrs(map[string][]byte{"user.extra": {1}}, want, fail)
+	if CodeOf(err) != CodeConflict || strings.Contains(err.Error(), "user.extra") || strings.Contains(err.Error(), "private") {
+		t.Fatal("failed cleanup not safely rejected")
+	}
+	called := false
+	err = clearInheritedAttrs(map[string][]byte{"security.selinux": {1}}, nil, func(string) error { called = true; return nil })
+	if CodeOf(err) != CodeConflict || called || strings.Contains(err.Error(), "security.selinux") {
+		t.Fatal("unsafe inherited attribute was cleared instead of rejected")
+	}
+}
+
 func TestXattrListBoundsAndRace(t *testing.T) {
 	var names strings.Builder
 	for i := 0; i < maxXattrCount+1; i++ {

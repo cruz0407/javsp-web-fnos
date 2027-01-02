@@ -58,6 +58,30 @@ func restoreSystemAttrs(attrs map[string][]byte, set func(string, []byte) error,
 	return write("security.NTACL")
 }
 
+// Clear attributes inherited by a private staging inode (candidate.part or
+// restore.part) when the source snapshot does not carry them. accessACL and
+// trimACL stay with their dedicated clear/restore flow; attributes present in
+// want are left for the caller to overwrite with the source value. The locked
+// source inode is never passed here. Protected names remain rejected even
+// though the candidate snapshot already checked them.
+func clearInheritedAttrs(existing, want map[string][]byte, remove func(string) error) error {
+	for k := range existing {
+		if k == accessACL || k == trimACL {
+			continue
+		}
+		if unsafeXattr(k) {
+			return failf(CodeConflict, "源或候选包含无法安全移植的受保护属性")
+		}
+		if _, ok := want[k]; ok {
+			continue
+		}
+		if remove(k) != nil {
+			return failf(CodeConflict, "无法清除待替换文件继承的扩展属性，原文件未替换")
+		}
+	}
+	return nil
+}
+
 // snapshotXattrs only handles regular files.
 func snapshotXattrs(list []byte, get func(string, []byte) (int, error)) (map[string][]byte, error) {
 	attrs := make(map[string][]byte)

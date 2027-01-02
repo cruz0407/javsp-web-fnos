@@ -35,7 +35,13 @@ func matchXattrs(fd int, want map[string][]byte) bool {
 
 const candidateFlags = unix.O_RDONLY | unix.O_NOFOLLOW | unix.O_CLOEXEC | unix.O_NONBLOCK
 
-// Used both after verification and for restore.part. On failure the private
+// removeCandidateAttr is unix.Fremovexattr. Linux tests replace it to simulate
+// an inherited attribute that cannot be removed.
+var removeCandidateAttr = unix.Fremovexattr
+
+// Used both after verification and for restore.part. It only mutates the
+// private staging inode inside work.dirFD (candidate or restore copy); the
+// locked source fd and its xattrs snapshot are read-only inputs. On failure the
 // staging file is discarded by releaseWork; original.bak stays private (0600).
 func prepareWithAttrs(work *WorkDir, src *LockedSource, name string, ts unix.Timespec) error {
 	work.prepared = FileMeta{}
@@ -52,20 +58,22 @@ func prepareWithAttrs(work *WorkDir, src *LockedSource, name string, ts unix.Tim
 	if err != nil {
 		return err
 	}
-	for k, v := range existing {
-		if k == accessACL || k == trimACL {
-			continue
-		}
-		if expected, ok := src.xattrs[k]; !ok || !bytes.Equal(v, expected) {
-			return failf(CodeConflict, "待替换文件扩展属性与源文件冲突")
-		}
-	}
 	// A default ACL on the media directory can propagate through both private
 	// directories. Remove its access ACL before chmod can widen the inherited mask.
 	if _, ok := existing[accessACL]; ok {
 		if err := unix.Fremovexattr(fd, accessACL); err != nil {
 			return failf(CodeConflict, "无法清除待替换文件继承的 ACL")
 		}
+	}
+	// A staging inode created by ffmpeg/mkvmerge or the restore copy can inherit
+	// user, vendor, SMB or other allowed attributes from the work directory or
+	// filesystem. Remove inherited attributes absent from the source snapshot;
+	// same-name attributes are overwritten with the source value below. Only the
+	// candidate fd is changed here, never the locked source.
+	if err := clearInheritedAttrs(existing, src.xattrs, func(k string) error {
+		return removeCandidateAttr(fd, k)
+	}); err != nil {
+		return err
 	}
 	// Write user metadata while the staging inode is still writable, including
 	// for read-only sources. Never chmod after restoring the POSIX ACL mask.
@@ -94,6 +102,17 @@ func prepareWithAttrs(work *WorkDir, src *LockedSource, name string, ts unix.Tim
 			return err
 		}
 		return unix.Fremovexattr(fd, trimACL)
+	}); err != nil {
+		return err
+	}
+	// chown/chmod and vendor ACL restoration can synthesize extra metadata on
+	// some filesystems. Remove anything that reappeared before the exact readback.
+	current, err := readXattrs(fd)
+	if err != nil {
+		return err
+	}
+	if err := clearInheritedAttrs(current, src.xattrs, func(k string) error {
+		return removeCandidateAttr(fd, k)
 	}); err != nil {
 		return err
 	}
